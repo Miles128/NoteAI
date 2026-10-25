@@ -49,12 +49,10 @@ function applyUiPrefs(cfg: any) {
 }
 
 function ensureVisibleInspectorTab() {
-    if (!window.InspectorModule || !window.InspectorModule.getCurrentTab) return;
-    var current = window.InspectorModule.getCurrentTab();
-    if (current === 'ai' && !featureEnabled(_config, 'chat')) {
-        window.InspectorModule.switchTab?.('properties');
-    } else if (current === 'semantic' && !featureEnabled(_config, 'semantic')) {
-        window.InspectorModule.switchTab?.('properties');
+    if (!window.InspectorModule) return;
+    // 「问答」Tab 同时承载 AI 与 CLI：关闭 AI 时保留入口并自动切到 CLI，不让 CLI 被连带隐藏
+    if (!featureEnabled(_config, 'chat') && window.InspectorModule.setChatMode) {
+        window.InspectorModule.setChatMode('cli');
     }
 }
 

@@ -385,6 +385,7 @@ declare global {
             loadProperties?(filePath: any): void;
             loadBacklinks?(filePath: any): void;
             loadSemantic?(filePath: any): void;
+            setChatMode?(mode: any): void;
             init?(): void;
             getCurrentTab?(): any;
         } | undefined;

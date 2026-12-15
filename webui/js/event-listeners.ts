@@ -134,6 +134,8 @@ function initRagEventListener() {
         } else if (data.type === 'component_installed') {
             var compEvent = new CustomEvent('component_installed', { detail: data });
             document.dispatchEvent(compEvent);
+        } else if (data.type === 'book_chat_chunk' || data.type === 'book_chat_done' || data.type === 'book_chat_error') {
+            document.dispatchEvent(new CustomEvent(data.type, { detail: data }));
         } else if (data.type === 'rag_chat_chunk' || data.type === 'rag_chat_done'
             || data.type === 'rag_retrieval'
             || data.type === 'rag_error' || data.type === 'rag_index_built') {

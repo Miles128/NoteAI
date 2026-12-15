@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from config import is_ignored_dir
-from config.constants import ABSTRACT_FOLDER, NOTES_FOLDER, RAW_FOLDER
+from config.constants import ABSTRACT_FOLDER, BOOKS_FOLDER, NOTES_FOLDER, RAW_FOLDER
 from config.settings import workspace_manager
 from sidecar.handlers.base import BaseHandler
 from utils.logger import logger
@@ -24,7 +24,7 @@ FILE_TREE_IGNORED_DIRS = {
     ".ai_memory",
     ".obsidian",
 }
-ALLOWED_ROOT_DIRS = {NOTES_FOLDER, RAW_FOLDER, ABSTRACT_FOLDER}
+ALLOWED_ROOT_DIRS = {NOTES_FOLDER, RAW_FOLDER, ABSTRACT_FOLDER, BOOKS_FOLDER}
 
 
 def _is_readme_note(path: Path) -> bool:
@@ -88,6 +88,8 @@ class WorkspaceHandler(BaseHandler):
                 "workspace_path": path,
                 "notes_folder": str(Path(path) / NOTES_FOLDER),
                 "organized_folder": str(Path(path) / ABSTRACT_FOLDER),
+                "raw_folder": str(Path(path) / RAW_FOLDER),
+                "books_folder": str(Path(path) / BOOKS_FOLDER),
                 "saved_workspace": True,
                 "needs_workspace_rules_setup": needs_workspace_rules_setup(path),
                 "needs_schema_setup": needs_workspace_rules_setup(path),
@@ -101,6 +103,10 @@ class WorkspaceHandler(BaseHandler):
             self.file_previewer.workspace_path = path
             self._setup_watcher(path)
             self._invalidate_cache()
+            # 切换工作区时补齐 Notes/wiki/Raw/books 等标准目录。
+            setup_ok, setup_msg = self._setup_workspace()
+            if not setup_ok:
+                return {"success": False, "message": setup_msg}
             save_ok, save_msg = workspace_manager.save_workspace(path)
             if not save_ok:
                 return {"success": False, "message": save_msg}

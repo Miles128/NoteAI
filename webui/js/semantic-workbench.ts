@@ -41,6 +41,7 @@ function isEnabled() {
 
 function show(category: any) {
     if (!isEnabled()) return;
+    if (window.BooksModule && window.BooksModule.close) window.BooksModule.close();
     if (category) _category = category;
     _visible = true;
     var notePanel = document.getElementById('note-list-panel');

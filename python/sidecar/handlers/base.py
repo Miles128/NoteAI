@@ -57,7 +57,7 @@ class BaseHandler:
 
     @property
     def _setup_workspace(self):
-        return self._server.setup_workspace_folders
+        return self._server.config.setup_workspace_folders
 
     @property
     def _do_cascade_survey_update(self):

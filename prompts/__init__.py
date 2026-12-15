@@ -48,6 +48,11 @@ SEMANTIC_EXTRACT_PROMPT = get_prompt("semantic_extract", "EXTRACTION_PROMPT")
 SEMANTIC_BATCH_EXTRACT_PROMPT = get_prompt("semantic_extract", "BATCH_EXTRACTION_PROMPT")
 SEMANTIC_REPAIR_SUFFIX = get_prompt("semantic_extract", "REPAIR_SUFFIX")
 
+BOOK_OUTLINE_PROMPT = get_prompt("book_outline", "BOOK_OUTLINE_PROMPT")
+BOOK_STYLE_PROMPT = get_prompt("book_chapter", "BOOK_STYLE_PROMPT")
+BOOK_CHAPTER_PROMPT = get_prompt("book_chapter", "BOOK_CHAPTER_PROMPT")
+BOOK_CHAT_PROMPT = get_prompt("book_chat", "BOOK_CHAT_PROMPT")
+
 __all__ = [
     "get_prompt",
     "CONTENT_SUMMARIZE_PROMPT",
@@ -80,4 +85,8 @@ __all__ = [
     "SEMANTIC_EXTRACT_PROMPT",
     "SEMANTIC_BATCH_EXTRACT_PROMPT",
     "SEMANTIC_REPAIR_SUFFIX",
+    "BOOK_OUTLINE_PROMPT",
+    "BOOK_STYLE_PROMPT",
+    "BOOK_CHAPTER_PROMPT",
+    "BOOK_CHAT_PROMPT",
 ]

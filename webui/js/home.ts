@@ -336,6 +336,7 @@ function scheduleRefresh() {
 }
 
 function show() {
+    if (window.BooksModule && window.BooksModule.close) window.BooksModule.close();
     var contentPanel = document.getElementById('content-panel');
     var home = document.getElementById('home-dashboard');
     var graph = document.getElementById('graph-panel');

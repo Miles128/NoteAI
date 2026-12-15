@@ -386,7 +386,7 @@ def discover_cross_refs_for_file(
 
 def _iter_md_files(workspace: Path) -> list[Path]:
     """收集所有 MD 文件（排除隐藏文件和忽略目录）"""
-    excluded = {"AI Wiki", ".git", ".obsidian", ".trash", "wiki"}
+    excluded = {"AI Wiki", ".git", ".obsidian", ".trash", "wiki", config.BOOKS_FOLDER}
     files = []
     for folder in workspace.iterdir():
         if not folder.is_dir():

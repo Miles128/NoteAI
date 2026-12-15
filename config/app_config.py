@@ -119,6 +119,11 @@ class AppConfig:
             return ""
         return str(Path(self.workspace_path) / RAW_FOLDER)
 
+    def get_books_folder(self) -> str:
+        if not self.workspace_path:
+            return ""
+        return str(Path(self.workspace_path) / BOOKS_FOLDER)
+
     def get_workspace_app_folder(self) -> str:
         if not self.workspace_path:
             return ""
@@ -141,11 +146,13 @@ class AppConfig:
             notes_folder = workspace / NOTES_FOLDER
             organized_folder = workspace / ABSTRACT_FOLDER
             raw_folder = workspace / RAW_FOLDER
+            books_folder = workspace / BOOKS_FOLDER
             noteai_folder = workspace / WORKSPACE_APP_FOLDER
 
             notes_folder.mkdir(parents=True, exist_ok=True)
             organized_folder.mkdir(parents=True, exist_ok=True)
             raw_folder.mkdir(parents=True, exist_ok=True)
+            books_folder.mkdir(parents=True, exist_ok=True)
             (noteai_folder / "logs").mkdir(parents=True, exist_ok=True)
             (noteai_folder / RAG_INDEX_FOLDER).mkdir(parents=True, exist_ok=True)
 

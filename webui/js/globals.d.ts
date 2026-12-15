@@ -44,6 +44,22 @@ declare global {
         deleteTopic(topicName: string): Promise<any>;
         moveFile(filePath: string, targetFolder: string): Promise<any>;
 
+        // 书库 / 阅读器
+        bookList(): Promise<any>;
+        bookGet(bookId: string): Promise<any>;
+        bookChapter(bookId: string, chapterId: string): Promise<any>;
+        bookCreate(payload: any): Promise<any>;
+        bookOutlineGenerate(bookId: string): Promise<any>;
+        bookOutlineSave(bookId: string, toc: any[]): Promise<any>;
+        bookGenerateAll(bookId: string): Promise<any>;
+        bookGenerateChapter(bookId: string, chapterId: string): Promise<any>;
+        bookCancelGeneration(bookId: string): Promise<any>;
+        bookStatus(bookId: string): Promise<any>;
+        bookReview(bookId: string): Promise<any>;
+        bookPublish(bookId: string): Promise<any>;
+        bookChat(payload: any): Promise<any>;
+        bookExportMarkdown(bookId: string): Promise<any>;
+
         // 配置
         testApiConfig(cfg?: Partial<ApiConfig>): Promise<any>;
         getOnboardingStatus(): Promise<any>;
@@ -292,6 +308,38 @@ declare global {
         togglePendingView(): void;
         toggleEditMode(): void;
         toggleGraphPanel(): void;
+        toggleBooksPanel(): void;
+        BooksModule: {
+            init(): void;
+            toggle(): void;
+            show(): void;
+            hide(): void;
+            close(): void;
+            loadBooks(force?: boolean): Promise<any>;
+            openBook(bookId: string): Promise<any>;
+            openChapter(chapterId: string): Promise<any>;
+            prevChapter(): Promise<any>;
+            nextChapter(): Promise<any>;
+            generateOutline(): Promise<any>;
+            generateAll(): Promise<any>;
+            cancelGeneration(): Promise<any>;
+            createBookPrompt(): void;
+            createFromTopic(topic: string): Promise<any>;
+            cancelCreate(): void;
+            submitCreate(auto?: boolean): Promise<any>;
+            refreshStatus(fromPoll?: boolean): Promise<any>;
+            openReview(): Promise<any>;
+            closeReview(): void;
+            publishBook(): Promise<any>;
+            toggleChat(): void;
+            closeChat(): void;
+            sendChat(): Promise<any>;
+            askSelection(text: string): void;
+            toggleBookmark(chapterId?: string): void;
+            exportMarkdown(): Promise<any>;
+            openCitation(citation: any): void;
+            reset(): void;
+        } | undefined;
         toggleSearchModal(): void;
         toggleAIPanel(): void;
         AssistantModule: {

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sidecar.semantic.store_base import SemanticStoreBase
 
@@ -49,7 +49,7 @@ class AuditStore(SemanticStoreBase):
 
     def change_counts(self, *, days: int = 7) -> list[dict]:
         """Aggregate change events per kind inside the window (read-only)."""
-        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        cutoff = (datetime.now(UTC) - timedelta(days=days)).isoformat()
         with self.connect() as conn:
             self._ensure_change_log(conn)
             rows = conn.execute(
@@ -72,7 +72,7 @@ class AuditStore(SemanticStoreBase):
         object_kind: str | None = None,
     ) -> tuple[list[dict], int]:
         """Return recent change events newest-first (read-only)."""
-        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        cutoff = (datetime.now(UTC) - timedelta(days=days)).isoformat()
         where = "created_at >= ?"
         args: list = [cutoff]
         if object_kind:
@@ -105,7 +105,7 @@ class AuditStore(SemanticStoreBase):
 
     def topics_with_changes(self, *, days: int = 7, limit: int = 50) -> list[str]:
         """Topics that have change-log rows inside the window, newest first (read-only)."""
-        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        cutoff = (datetime.now(UTC) - timedelta(days=days)).isoformat()
         with self.connect() as conn:
             self._ensure_change_log(conn)
             rows = conn.execute(
@@ -124,7 +124,7 @@ class AuditStore(SemanticStoreBase):
         limit: int = 60,
     ) -> list[dict]:
         """Change-log rows for one topic inside the window, newest first (read-only)."""
-        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        cutoff = (datetime.now(UTC) - timedelta(days=days)).isoformat()
         with self.connect() as conn:
             self._ensure_change_log(conn)
             rows = conn.execute(

@@ -2,6 +2,7 @@ from .app_config import AppConfig, config
 from .constants import (
     ABSTRACT_FOLDER,
     API_CONFIG_FILE,
+    BOOKS_FOLDER,
     IGNORED_DIRS,
     NOTES_FOLDER,
     PROJECT_CONFIG_PATH,
@@ -25,6 +26,7 @@ __all__ = [
     "NOTES_FOLDER",
     "ABSTRACT_FOLDER",
     "RAW_FOLDER",
+    "BOOKS_FOLDER",
     "WORKSPACE_APP_FOLDER",
     "RAG_INDEX_FOLDER",
     "IGNORED_DIRS",

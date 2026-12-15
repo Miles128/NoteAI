@@ -1,7 +1,7 @@
 import json
 import os
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -94,7 +94,7 @@ def test_topic_meta_reads_wiki_meta_and_state(workspace: Path) -> None:
     )
     _write_state(workspace, topic, "2020-01-01T00:00:00+00:00", documents=2)
     note = _make_note(workspace, topic)
-    _set_mtime(note, datetime(2019, 1, 1, tzinfo=timezone.utc).timestamp())
+    _set_mtime(note, datetime(2019, 1, 1, tzinfo=UTC).timestamp())
 
     result = _make_handler()._topic_meta({"topic": topic})
 
@@ -157,7 +157,7 @@ def test_topic_tree_includes_stale_topics(workspace: Path) -> None:
     stale_note = _make_note(workspace, stale_topic)
     _set_mtime(stale_note, time.time())
     fresh_note = _make_note(workspace, fresh_topic)
-    _set_mtime(fresh_note, datetime(2020, 1, 1, tzinfo=timezone.utc).timestamp())
+    _set_mtime(fresh_note, datetime(2020, 1, 1, tzinfo=UTC).timestamp())
 
     result = _make_handler()._get_topic_tree_3tier({})
 

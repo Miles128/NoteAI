@@ -7,7 +7,7 @@ import re
 import sqlite3
 import time
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from prompts import (
     SEMANTIC_BATCH_EXTRACT_PROMPT,
@@ -515,7 +515,7 @@ def extract_document_semantics(
 
     def extract_single(block: dict) -> None:
         nonlocal failures
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         try:
             prompt = build_extraction_prompt(
                 block_id=block["id"],
@@ -564,7 +564,7 @@ def extract_document_semantics(
                     parsed_group = validate_batch_extraction(
                         parse_extraction_json(repaired), group, rejections=rejections
                     )
-                now = datetime.now(timezone.utc).isoformat()
+                now = datetime.now(UTC).isoformat()
                 for pending_block in group:
                     save_result(pending_block, parsed_group[pending_block["id"]], now)
             except Exception:

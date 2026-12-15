@@ -8,7 +8,7 @@ import sqlite3
 import tempfile
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -91,7 +91,7 @@ def compile_note_semantics(workspace: str | Path, file_path: str | Path) -> dict
     if not isinstance(tags, list):
         tags = []
     blocks = parse_semantic_blocks(document_id, raw)
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     store.replace_document(
         document={
             "id": document_id,

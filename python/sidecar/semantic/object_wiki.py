@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from config.constants import ABSTRACT_FOLDER
@@ -142,7 +142,7 @@ def build_object_page(store: SemanticStore, kind: str, object_id: str) -> dict:
     snapshot = _load_object(store, kind, object_id)
     obj = snapshot["object"]
     target = object_collection_target(store, kind)
-    generated = datetime.now(timezone.utc).isoformat()
+    generated = datetime.now(UTC).isoformat()
     lines = [
         "---",
         f'title: "{obj["canonical_name"]}"',
@@ -185,7 +185,7 @@ def build_object_collection(store: SemanticStore, kind: str) -> dict:
         ).fetchall()
     snapshots = [_load_object(store, kind, row["id"]) for row in rows]
     target = object_collection_target(store, kind)
-    generated = datetime.now(timezone.utc).isoformat()
+    generated = datetime.now(UTC).isoformat()
     title = _COLLECTION_NAMES[kind]
     body = [
         f"# {title}",

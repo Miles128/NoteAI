@@ -4,9 +4,7 @@ import functools
 import logging
 import traceback
 from collections.abc import Callable
-from typing import Any, Protocol, TypeVar
-
-T = TypeVar("T")
+from typing import Any, Protocol
 
 _log = logging.getLogger("NoteAI")
 
@@ -50,7 +48,7 @@ def log_exception(
     log_fn(msg)
 
 
-def swallow(
+def swallow[T](
     context: str = "",
     level: str = "warning",
     *,

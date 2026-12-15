@@ -181,9 +181,7 @@ def hybrid_search(
     dense_future = _HYBRID_POOL.submit(_dense_search, collection, query_dense, candidates, top_k)
     sparse_future = None
     if fts_active:
-        sparse_future = _HYBRID_POOL.submit(
-            fts_search, collection, query_text, top_k, candidates
-        )
+        sparse_future = _HYBRID_POOL.submit(fts_search, collection, query_text, top_k, candidates)
 
     dense_results = dense_future.result()
     sparse_scores: dict[str, float] = {}

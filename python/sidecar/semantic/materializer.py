@@ -6,7 +6,7 @@ import sqlite3
 import time
 from collections.abc import Callable
 from functools import partial
-from typing import Any, TypeVar
+from typing import Any
 
 from sidecar.semantic.object_wiki import materialize_object_collection
 from sidecar.semantic.store import SemanticStore
@@ -15,10 +15,9 @@ from sidecar.semantic.wiki import materialize_topic_wiki_page, top_level_topic
 
 _LOCK_RETRIES = 4
 _LOCK_DELAY = 0.05
-_T = TypeVar("_T")
 
 
-def _retry_lock(operation: Callable[[], _T]) -> _T:
+def _retry_lock[T](operation: Callable[[], T]) -> T:
     for attempt in range(_LOCK_RETRIES):
         try:
             return operation()

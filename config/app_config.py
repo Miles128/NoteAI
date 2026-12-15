@@ -12,6 +12,7 @@ from utils.error_handler import log_exception
 from .constants import (
     ABSTRACT_FOLDER,
     API_CONFIG_FILE,
+    BOOKS_FOLDER,
     NOTES_FOLDER,
     PROJECT_CONFIG_PATH,
     RAG_INDEX_FOLDER,
@@ -30,6 +31,7 @@ class AppConfig:
     NOTES_FOLDER: str = NOTES_FOLDER
     ABSTRACT_FOLDER: str = ABSTRACT_FOLDER
     RAW_FOLDER: str = RAW_FOLDER
+    BOOKS_FOLDER: str = BOOKS_FOLDER
     WORKSPACE_APP_FOLDER: str = WORKSPACE_APP_FOLDER
     RAG_INDEX_FOLDER: str = RAG_INDEX_FOLDER
 

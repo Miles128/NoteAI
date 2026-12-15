@@ -3,7 +3,6 @@ from pathlib import Path
 import numpy as np
 import pytest
 import zvec
-from sidecar.rag.index_core import _metadata_path
 from sidecar.rag.index import (
     _empty_metadata,
     _filter_candidates,
@@ -17,6 +16,7 @@ from sidecar.rag.index import (
     index_exists,
     is_usable_chunk,
 )
+from sidecar.rag.index_core import _metadata_path
 
 
 class TestIsUsableChunk:
@@ -406,11 +406,13 @@ class TestMetadataMigration:
         legacy = _metadata_path(str(ws))
         legacy.parent.mkdir(parents=True, exist_ok=True)
         legacy.write_text(
-            json.dumps({
-                "topics": {"t": ["c1"]},
-                "tags": {"x": ["c1"]},
-                "files": {"a.md": ["c1"]},
-            }),
+            json.dumps(
+                {
+                    "topics": {"t": ["c1"]},
+                    "tags": {"x": ["c1"]},
+                    "files": {"a.md": ["c1"]},
+                }
+            ),
             encoding="utf-8",
         )
 

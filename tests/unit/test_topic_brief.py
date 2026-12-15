@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -19,7 +19,7 @@ def brief_handler(tmp_path: Path):
     config.workspace_path = str(workspace)
     store = SemanticStore(workspace)
     store.initialize()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     with store.connect() as conn:
         conn.execute(
             """INSERT INTO semantic_change_log(id, change_kind, object_kind, object_id,

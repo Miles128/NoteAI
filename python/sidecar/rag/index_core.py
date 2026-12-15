@@ -159,13 +159,9 @@ def _ensure_fts_index(workspace: str, collection: zvec.Collection, *, force: boo
     if manifest.get("fts_indexed") and not force:
         return
     try:
-        collection.create_index(
-            "content", zvec.FtsIndexParam(tokenizer_name="jieba")
-        )
+        collection.create_index("content", zvec.FtsIndexParam(tokenizer_name="jieba"))
     except Exception as exc:  # noqa: BLE001
-        log_exception(
-            "[rag/index] FTS index create failed", exc, level="warning", logger=logger
-        )
+        log_exception("[rag/index] FTS index create failed", exc, level="warning", logger=logger)
         return
     manifest["fts_indexed"] = True
     _write_manifest(workspace, manifest)
@@ -365,11 +361,7 @@ def filter_usable_chunks(results: list[dict]) -> list[dict]:
 def index_exists(workspace: str) -> bool:
     if not _collection_path(workspace).exists():
         return False
-    return (
-        manifest_path(workspace).exists()
-        or _manifest_path(workspace).exists()
-        or _metadata_path(workspace).exists()
-    )
+    return manifest_path(workspace).exists() or _manifest_path(workspace).exists() or _metadata_path(workspace).exists()
 
 
 def _empty_metadata() -> dict[str, Any]:

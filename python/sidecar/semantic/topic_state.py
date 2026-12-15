@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from sidecar.semantic.ids import content_hash, stable_id
@@ -57,7 +57,7 @@ def build_topic_state(store: SemanticStore, topic: str) -> dict:
         "topic_id": stable_id("top", topic.casefold()),
         "topic": topic,
         "input_hash": input_hash,
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
         "documents": document_payload,
         "objects": object_payload,
         "stats": {

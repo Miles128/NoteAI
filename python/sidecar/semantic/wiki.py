@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 import re
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from config.constants import ABSTRACT_FOLDER, TOPIC_SEP
@@ -117,7 +117,7 @@ def build_topic_wiki_page(store: SemanticStore, topic: str) -> dict:
     top = top_level_topic(topic)
     state = build_topic_state(store, top)
     target = _target_path(store, top)
-    generated_at = datetime.now(timezone.utc).isoformat()
+    generated_at = datetime.now(UTC).isoformat()
     # Every topic under `top` keeps a section, mirroring the previous
     # one-file-per-topic behaviour.
     prefix = top + TOPIC_SEP

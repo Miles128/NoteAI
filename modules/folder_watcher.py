@@ -9,7 +9,7 @@ import json
 import threading
 import time
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -73,7 +73,7 @@ def add_watched_folder(workspace: str, folder_path: str, recursive: bool = True)
             "path": norm,
             "recursive": bool(recursive),
             "enabled": True,
-            "added_at": datetime.now(timezone.utc).isoformat(),
+            "added_at": datetime.now(UTC).isoformat(),
         }
     )
     save_watched_folders(workspace, folders)

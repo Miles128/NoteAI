@@ -1,5 +1,6 @@
 import hashlib
 import re
+from pathlib import Path
 
 from utils.text_utils import parse_frontmatter
 
@@ -21,7 +22,30 @@ def chunk_file(file_path: str, text: str) -> list[dict]:
     elif not isinstance(tags, list):
         tags = []
 
-    return _split_by_headings(body, file_path, topic, tags)
+    chunks = _split_by_headings(body, file_path, topic, tags)
+    _annotate_doc_kind(chunks, file_path, meta)
+    return chunks
+
+
+def _annotate_doc_kind(chunks: list[dict], file_path: str, meta: dict) -> None:
+    """为 chunk 补充文档类别与书籍定位元数据（note / survey / book）。"""
+    rel = (file_path or "").replace("\\", "/")
+    if rel.startswith("books/"):
+        parts = rel.split("/")
+        book_id = str(meta.get("book_id") or (parts[1] if len(parts) > 2 else ""))
+        chapter_id = str(meta.get("chapter_id") or Path(rel).stem)
+        chapter_order = str(meta.get("order") or "")
+        doc_kind = "book"
+    else:
+        book_id = ""
+        chapter_id = ""
+        chapter_order = ""
+        doc_kind = "survey" if Path(rel).stem.endswith("综述") else "note"
+    for chunk in chunks:
+        chunk["doc_kind"] = doc_kind
+        chunk["book_id"] = book_id
+        chunk["chapter_id"] = chapter_id
+        chunk["chapter_order"] = chapter_order
 
 
 def _split_by_headings(body: str, file_path: str, topic, tags) -> list[dict]:

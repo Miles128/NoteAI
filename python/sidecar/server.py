@@ -17,12 +17,13 @@ from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
 from config import config, is_ignored_dir
-from config.settings import NOTES_FOLDER
+from config.settings import BOOKS_FOLDER, NOTES_FOLDER
 from modules.file_converter import FileConverterManager
 from modules.file_preview import FilePreviewer
 from modules.folder_watcher import FolderWatcher, load_watched_folders
 from sidecar import job_status
 from sidecar.handlers import (
+    BookHandler,
     CliAgentHandler,
     ComponentHandler,
     ConfigHandler,
@@ -100,13 +101,14 @@ class SidecarServer(PathHelpersMixin):
         self._intel_handler = IntelHandler(self)
         self._job_handler = JobHandler(self)
         self._rag_handler = RagHandler(self)
-        # 首次问答前才检查 RAG 索引（启动阶段不动 zvec/bm25s）
+        # 首次问答前才检查 RAG 索引（启动阶段不动 zvec/fastembed）
         self._rag_index_check_pending = False
         self._semantic_handler = SemanticHandler(self)
         self._reliability_handler = ReliabilityHandler(self)
         self._ingest_handler = IngestHandler(self)
         self._kb_handler = KbHandler(self)
         self._cli_agent_handler = CliAgentHandler(self)
+        self._book_handler = BookHandler(self)
         self._build_router()
 
     def start(self):
@@ -142,6 +144,7 @@ class SidecarServer(PathHelpersMixin):
         self._ingest_handler.register_routes(self._router)
         self._kb_handler.register_routes(self._router)
         self._cli_agent_handler.register_routes(self._router)
+        self._book_handler.register_routes(self._router)
 
     def _send_response(self, resp):
         with self._stdout_lock:
@@ -274,7 +277,7 @@ class SidecarServer(PathHelpersMixin):
                 label="知识库整理巡检",
             )
         if config.ingest_auto_enabled and config.rag_enabled and workspace and Path(workspace).exists():
-            # 延后到首次问答前检查，启动阶段不加载 zvec/bm25s
+            # 延后到首次问答前检查，启动阶段不加载 zvec/fastembed
             self._rag_index_check_pending = True
 
     def _run_startup_lint(self):
@@ -407,7 +410,12 @@ class SidecarServer(PathHelpersMixin):
 
     @staticmethod
     def _is_hidden_or_ignored(rel_parts: tuple[str, ...]) -> bool:
-        return any(part.startswith(".") for part in rel_parts) or any(is_ignored_dir(part) for part in rel_parts)
+        # books/ 是成品书稿，不参与素材监听/自动分类/链接发现等素材管线。
+        return (
+            any(part.startswith(".") for part in rel_parts)
+            or any(is_ignored_dir(part) for part in rel_parts)
+            or any(part.lower() == BOOKS_FOLDER for part in rel_parts)
+        )
 
     def _is_relevant_workspace_change(self, file_path, is_directory=False):
         path = Path(file_path)

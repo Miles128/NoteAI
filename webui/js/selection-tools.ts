@@ -14,7 +14,7 @@
         if (!node) return null;
         var el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
         if (!el) return null;
-        return el.closest('.preview-content, .tiptap-prose, .tiptap-editor-content');
+        return el.closest('.preview-content, .tiptap-prose, .tiptap-editor-content, .book-reader-content');
     }
 
     function _isIgnoredTarget(target: any) {
@@ -40,7 +40,8 @@
         var range = sel.getRangeAt(0);
         var rect = range.getBoundingClientRect();
         if (!rect || (!rect.width && !rect.height)) return null;
-        return { text: text, rect: rect };
+        var inBook = !!(anchorScope.closest && anchorScope.closest('.book-reader-content'));
+        return { text: text, rect: rect, inBook: inBook };
     }
 
     function _ensureBar() {
@@ -52,6 +53,7 @@
             '<button type="button" data-action="rag" data-ai-feature="writing"></button>',
             '<button type="button" data-action="local"></button>',
             '<button type="button" data-action="web" data-ai-feature="writing"></button>',
+            '<button type="button" data-action="book" data-ai-feature="writing" hidden></button>',
             '<button type="button" data-action="copy"></button>'
         ].join('');
         document.body.appendChild(_bar);
@@ -68,6 +70,8 @@
                 searchNotes(_selectedText);
             } else if (action === 'web') {
                 askKnowledge(_selectedText, 'web');
+            } else if (action === 'book') {
+                askBook(_selectedText);
             } else if (action === 'copy') {
                 copySelection(_selectedText);
             }
@@ -81,10 +85,12 @@
         var rag = bar.querySelector('[data-action="rag"]');
         var local = bar.querySelector('[data-action="local"]');
         var web = bar.querySelector('[data-action="web"]');
+        var book = bar.querySelector('[data-action="book"]');
         var copy = bar.querySelector('[data-action="copy"]');
         if (rag) rag.textContent = _t('selectionTools.askKb', '问知识库');
         if (local) local.textContent = _t('selectionTools.searchNotes', '搜笔记');
         if (web) web.textContent = _t('selectionTools.webSearch', '联网搜索');
+        if (book) book.textContent = _t('selectionTools.askBook', '问本书');
         if (copy) copy.textContent = _t('selectionTools.copy', '复制');
     }
 
@@ -102,6 +108,8 @@
         _lastRangeRect = info.rect;
         var bar = _ensureBar();
         _labelButtons();
+        var bookBtn = bar.querySelector('[data-action="book"]');
+        if (bookBtn) bookBtn.hidden = !info.inBook;
         bar.hidden = false;
         bar.classList.add('is-visible');
         requestAnimationFrame(function() {
@@ -160,6 +168,15 @@
             window.openSearchModal(selected);
         } else if (typeof window.toggleSearchModal === 'function') {
             window.toggleSearchModal();
+        }
+    }
+
+    function askBook(text: any) {
+        if (window.AIGate && !window.AIGate.guard('writing')) return;
+        var selected = _normalizeSelectionText(text);
+        if (!selected) return;
+        if (window.BooksModule && window.BooksModule.askSelection) {
+            window.BooksModule.askSelection(selected);
         }
     }
 

@@ -13,10 +13,13 @@ class RagChatChunkBatcher:
     发送在锁外执行（锁内取数据），避免与 stdout 锁形成反向等待。
     """
 
-    def __init__(self, send_response, *, flush_interval: float = 0.05, max_chars: int = 200):
+    def __init__(
+        self, send_response, *, flush_interval: float = 0.05, max_chars: int = 200, event_type: str = "rag_chat_chunk"
+    ):
         self._send_response = send_response
         self._interval = flush_interval
         self._max_chars = max_chars
+        self._event_type = event_type
         self._buffer: list[str] = []
         self._lock = threading.Lock()
         self._timer: threading.Timer | None = None
@@ -60,7 +63,7 @@ class RagChatChunkBatcher:
             return payload
 
     def _emit(self, payload: str) -> None:
-        self._send_response({"id": "event", "result": {"type": "rag_chat_chunk", "token": payload}})
+        self._send_response({"id": "event", "result": {"type": self._event_type, "token": payload}})
 
     def flush(self) -> None:
         """流结束强制发送剩余 token 并停表。"""

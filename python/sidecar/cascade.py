@@ -97,6 +97,9 @@ def collect_topic_notes(topic: str, include_content: bool = True) -> list[dict]:
             continue
         if "wiki" in md_file.parts:
             continue
+        # 成品书稿不参与综述素材收集，避免「写书 → 被 ingest → 再生成综述」的循环。
+        if config.BOOKS_FOLDER in md_file.parts:
+            continue
         if md_file.name.endswith("_综述.md") or md_file.name.endswith("综述.md"):
             continue
         try:

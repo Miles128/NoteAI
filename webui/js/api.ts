@@ -319,6 +319,22 @@ var API_DEFS: ApiDef[] = [
     { name: 'deleteTopic', method: 'delete_topic', params: function(topicName) { return { topic_name: topicName }; }, write: true },
     { name: 'moveFile', method: 'move_file', params: function(filePath, targetFolder) { return { file_path: filePath, target_folder: targetFolder }; }, write: true },
 
+    // ---- 书库 / 阅读器 ----
+    { name: 'bookList', method: 'book_list', params: function() { return {}; } },
+    { name: 'bookGet', method: 'book_get', params: function(bookId) { return { book_id: bookId }; } },
+    { name: 'bookChapter', method: 'book_chapter', params: function(bookId, chapterId) { return { book_id: bookId, chapter_id: chapterId }; } },
+    { name: 'bookCreate', method: 'book_create', params: function(payload) { return payload || {}; }, write: true },
+    { name: 'bookOutlineGenerate', method: 'book_outline_generate', params: function(bookId) { return { book_id: bookId }; }, write: true },
+    { name: 'bookOutlineSave', method: 'book_outline_save', params: function(bookId, toc) { return { book_id: bookId, toc: toc }; }, write: true },
+    { name: 'bookGenerateAll', method: 'book_generate_all', params: function(bookId) { return { book_id: bookId }; }, write: true },
+    { name: 'bookGenerateChapter', method: 'book_generate_chapter', params: function(bookId, chapterId) { return { book_id: bookId, chapter_id: chapterId }; }, write: true },
+    { name: 'bookCancelGeneration', method: 'book_cancel_generation', params: function(bookId) { return { book_id: bookId }; }, write: true },
+    { name: 'bookStatus', method: 'book_status', params: function(bookId) { return { book_id: bookId }; } },
+    { name: 'bookReview', method: 'book_review', params: function(bookId) { return { book_id: bookId }; }, write: true },
+    { name: 'bookPublish', method: 'book_publish', params: function(bookId) { return { book_id: bookId }; }, write: true },
+    { name: 'bookChat', method: 'book_chat', params: function(payload) { return payload || {}; } },
+    { name: 'bookExportMarkdown', method: 'book_export_markdown', params: function(bookId) { return { book_id: bookId }; }, write: true },
+
     // ---- 配置 ----
     { name: 'getApiConfig', method: 'get_api_config' },
     { name: 'saveApiConfig', method: 'save_api_config', params: function(cfg) { return cfg; }, write: true },

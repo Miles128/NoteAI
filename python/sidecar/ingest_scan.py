@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from config import is_ignored_dir
-from config.settings import NOTES_FOLDER, RAW_FOLDER
+from config.settings import BOOKS_FOLDER, NOTES_FOLDER, RAW_FOLDER
 from modules.file_converter import FileConverterManager
 from utils.topic.file_ops import check_topic_needs_processing
 from utils.wiki_store import topic_from_notes_path
@@ -22,7 +22,7 @@ def scan_convert_pending(workspace: str) -> list[str]:
         rel = f.relative_to(ws)
         if any(part.startswith(".") for part in rel.parts):
             continue
-        if RAW_FOLDER in rel.parts:
+        if RAW_FOLDER in rel.parts or BOOKS_FOLDER in rel.parts:
             continue
         if f.suffix.lower() in supported:
             pending.append(str(f))

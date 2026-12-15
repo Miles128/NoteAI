@@ -8,6 +8,7 @@ async function openWorkspace() {
     if (result && result.success) {
         updateWorkspaceDisplay(result.workspace_path);
         window.updateStatus(result.message);
+        try { window.dispatchEvent(new CustomEvent('noteai:workspace-changed')); } catch (e) {}
         if (window.TreeModule && window.TreeModule.loadFileTree) {
             await window.TreeModule.loadFileTree(true);
         }

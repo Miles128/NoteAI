@@ -19,6 +19,7 @@ function togglePendingView() {
 
 function showPendingViewContent() {
     if (window.SemanticWorkbenchModule && window.SemanticWorkbenchModule.deactivate) window.SemanticWorkbenchModule.deactivate();
+    if (window.BooksModule && window.BooksModule.close) window.BooksModule.close();
     // Hide ALL other right-panel views — no splits
     // pending-view lives inside content-panel. Reading a note hides that parent,
     // so restore it before switching its child views.

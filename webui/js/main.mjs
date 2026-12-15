@@ -160,6 +160,7 @@ async function loadModules() {
         import('./ingest.ts'),
         import('./job-center.ts'),
         import('./home.ts'),
+        import('./books.ts'),
         import('./note-draft.ts'),
         import('./quick-create.ts'),
         import('./event-listeners.ts'),
@@ -177,6 +178,9 @@ async function loadModules() {
 
     window.HomeDashboardModule = window.HomeDashboardModule || {};
     if (window.HomeDashboardModule.init) window.HomeDashboardModule.init();
+
+    window.BooksModule = window.BooksModule || {};
+    if (window.BooksModule.init) window.BooksModule.init();
 
     window.NoteDraftModule = window.NoteDraftModule || {};
 

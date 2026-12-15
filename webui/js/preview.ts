@@ -51,6 +51,7 @@ function showContentView() {
 
 function showPreviewView() {
     if (window.SemanticWorkbenchModule && window.SemanticWorkbenchModule.deactivate) window.SemanticWorkbenchModule.deactivate();
+    if (window.BooksModule && window.BooksModule.close) window.BooksModule.close();
     const contentPanel = document.getElementById('content-panel');
     const previewPanel = document.getElementById('preview-panel');
     const pendingView = document.getElementById('pending-view');

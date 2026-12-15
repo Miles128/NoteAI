@@ -2,7 +2,7 @@ import re
 from pathlib import Path
 
 from config.constants import TOPIC_SEP
-from config.settings import ABSTRACT_FOLDER, NOTES_FOLDER, config
+from config.settings import ABSTRACT_FOLDER, BOOKS_FOLDER, NOTES_FOLDER, config
 from utils.logger import logger
 from utils.text_utils import (
     parse_frontmatter,
@@ -318,6 +318,15 @@ def _auto_assign_existing_file(full_path: Path, workspace: str, use_llm=True):  
     return _save_pending_assignment(full_path, workspace, title, tags, all_candidates, source, format_optimized)
 
 
+def _is_books_path(path: Path, workspace: str) -> bool:
+    """成品书稿目录不进入自动分类管线。"""
+    try:
+        rel_parts = path.relative_to(workspace).parts
+    except ValueError:
+        rel_parts = path.parts
+    return BOOKS_FOLDER in rel_parts
+
+
 def auto_assign_topic_for_file(file_path, use_llm=True):
     workspace = config.workspace_path
     if not workspace:
@@ -327,6 +336,8 @@ def auto_assign_topic_for_file(file_path, use_llm=True):
 
     full_path = Path(file_path)
     if not full_path.exists():
+        return None
+    if _is_books_path(full_path, workspace):
         return None
 
     return _auto_assign_existing_file(full_path, workspace, use_llm)
@@ -341,6 +352,9 @@ def auto_process_md_file(file_path, send_event=None, mark_wiki_sync=None):  # no
         mark_wiki_sync: 可选回调，用于标记需要 wiki 同步，签名为 mark_wiki_sync()
     """
     path = Path(file_path)
+    workspace = config.workspace_path
+    if workspace and _is_books_path(path, workspace):
+        return
     try:
         text = path.read_text(encoding="utf-8")
     except Exception as e:

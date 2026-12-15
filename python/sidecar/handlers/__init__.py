@@ -1,4 +1,5 @@
 from .base import BaseHandler
+from .book_handler import BookHandler
 from .cli_agent_handler import CliAgentHandler
 from .component_handler import ComponentHandler
 from .config_handler import ConfigHandler
@@ -32,4 +33,5 @@ __all__ = [
     "IngestHandler",
     "KbHandler",
     "CliAgentHandler",
+    "BookHandler",
 ]

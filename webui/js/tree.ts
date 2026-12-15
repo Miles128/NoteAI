@@ -180,6 +180,22 @@ function showTreeContextMenu(e: any, itemEl: any) {
     }
 
     if (isFolder) {
+        var topicName = '';
+        if (path && typeof path === 'string') {
+            var parts = path.split('/');
+            if (parts.length === 2 && parts[0] === 'Notes' && parts[1]) topicName = parts[1];
+        }
+        if (topicName) {
+            items.push({
+                label: window.t('books.createFromTopic'),
+                icon: Icons.get('docLines'),
+                action: function() {
+                    if (window.BooksModule && window.BooksModule.createFromTopic) {
+                        window.BooksModule.createFromTopic(topicName);
+                    }
+                }
+            });
+        }
         items.push({
             label: window.t('tree.deleteTopicFolder'),
             icon: Icons.get('trash'),
@@ -823,6 +839,7 @@ window.toggleGraphPanel = function() {
         var panel = document.getElementById('graph-panel');
         if (!panel) return;
         if (panel.style.display === 'none') {
+            if (window.BooksModule && window.BooksModule.close) window.BooksModule.close();
             var contentPanel = document.getElementById('content-panel');
             var previewPanel = document.getElementById('preview-panel');
             var pendingView = document.getElementById('pending-view');

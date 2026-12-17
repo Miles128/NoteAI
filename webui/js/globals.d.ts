@@ -181,6 +181,7 @@ declare global {
     interface StorageKeys {
         GRAPH_LAYOUT: string;
         GRAPH_LAYOUT_MODE: string;
+        GRAPH_SEMANTIC_LAYOUT: string;
         THEME: string;
         ACCENT_COLOR: string;
         DOWNLOADER_CONFIG: string;
@@ -568,6 +569,10 @@ declare global {
         current_topic?: string;
         files?: string[];
         related_file?: string;
+        suggestion?: string;
+        suggested_title?: string;
+        suggested_name?: string;
+        primary_file?: string;
         score?: number;
         coverage?: number;
         content_score?: number;
@@ -603,6 +608,8 @@ declare global {
         currentTopic: string;
         files: string[];
         topics: string[];
+        suggestedTitle: string;
+        suggestedName: string;
         actionKind: string;
     }
 
@@ -916,6 +923,13 @@ declare global {
         togglePendingView(): void;
         toggleEditMode(): void;
         toggleGraphPanel(): void;
+        switchViewMode(mode: string): void;
+        ViewMode: {
+            currentMode(): 'notes' | 'graph' | 'chat';
+            sync(): 'notes' | 'graph' | 'chat';
+            switchMode(mode: string): void;
+            closeGraphIfOpen(): void;
+        } | undefined;
         toggleBooksPanel(): void;
         BooksModule: {
             init(): void;
@@ -1319,6 +1333,8 @@ declare global {
         semanticGraphCycleLayout(): void;
         semanticGraphExportSvg(): void;
         semanticGraphExportPng(): void;
+        semanticGraphToggleScopeFilter(force?: boolean): void;
+        semanticGraphToggleExportMenu(force?: boolean): void;
         showTreeContextMenu(e: MouseEvent, itemEl: HTMLElement): void;
         togglePendingLinksPanel(force?: boolean): void;
         switchGraphMode(mode: string): void;

@@ -414,8 +414,53 @@ body {
     display: flex;
     align-items: center;
     justify-content: center;
+    gap: 10px;
     min-width: 0;
     padding: 0 12px;
+}
+
+.titlebar-view-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    flex-shrink: 0;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--surface);
+    -webkit-app-region: no-drag;
+}
+
+.titlebar-view-btn {
+    min-width: 46px;
+    height: 22px;
+    padding: 0 10px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+
+.titlebar-view-btn:hover {
+    color: var(--text);
+    background: var(--surface-hover);
+}
+
+.titlebar-view-btn.is-active {
+    color: var(--on-primary);
+    background: var(--primary);
+    font-weight: 600;
+}
+
+.titlebar-view-btn:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring);
 }
 
 .titlebar-right {
@@ -430,6 +475,7 @@ body {
     display: inline-flex;
     align-items: center;
     gap: 2px;
+    min-width: 0;
     -webkit-app-region: no-drag;
 }
 
@@ -438,6 +484,8 @@ body {
     font-weight: 500;
     color: var(--text-secondary);
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     padding: 4px 10px;
     background: transparent;
     border-radius: var(--btn-radius);
@@ -490,24 +538,27 @@ body {
 
 .titlebar-btn#titlebar-pending-btn {
     position: relative;
+    width: auto;
+    min-width: 30px;
+    padding: 0 7px;
+    gap: 4px;
 }
 
 .pending-badge {
-    position: absolute;
-    top: 3px;
-    right: 3px;
-    min-width: 14px;
-    height: 13px;
-    padding: 0 3px;
-    border-radius: 7px;
+    display: inline-block;
+    min-width: 0;
+    height: auto;
+    padding: 0;
+    border-radius: 0;
     background: transparent;
-    color: var(--text-subtle);
+    color: var(--text-muted);
     border: none;
-    font-size: 9.5px;
+    font-size: 11px;
     font-weight: 600;
-    line-height: 13px;
+    line-height: 1;
     text-align: center;
     pointer-events: none;
+    font-variant-numeric: tabular-nums;
 }
 
 .titlebar-btn svg {
@@ -537,6 +588,7 @@ body {
 #titlebar-pending-btn svg.pending-icon-normal,
 #titlebar-pending-btn svg.pending-icon-alert {
     display: block;
+    flex: 0 0 auto;
 }
 
 #titlebar-pending-btn svg.pending-icon-alert {
@@ -968,28 +1020,16 @@ body {
     display: flex;
 }
 
-/* ── 专注问答：同一面板升格为居中弹窗，会话与流式输出不中断 ── */
-.ai-focus-backdrop {
-    display: none;
-    position: fixed;
-    inset: 0;
-    background: var(--overlay-bg);
-    z-index: 9490;
-    opacity: 0;
-    transition: opacity 0.16s ease;
-}
-
-.ai-focus-backdrop.is-visible {
-    display: block;
-    opacity: 1;
-}
-
+/* ── 独立浮窗对话：不遮挡主界面，主区域仍可点击编辑；会话与流式输出不中断 ── */
 #ai-panel.ai-panel-focus {
     position: fixed !important;
-    inset: 0 !important;
-    margin: auto !important;
-    width: min(880px, 92vw) !important;
-    height: min(80vh, 760px) !important;
+    top: calc(var(--titlebar-height) + 12px) !important;
+    right: 12px !important;
+    bottom: calc(var(--statusbar-height) + 12px) !important;
+    left: auto !important;
+    margin: 0 !important;
+    width: min(480px, calc(100vw - 24px)) !important;
+    height: auto !important;
     min-width: 0;
     max-width: none;
     max-height: none;
@@ -2384,6 +2424,16 @@ body {
     font-size: 12px;
     color: var(--text-muted);
     margin-bottom: 12px;
+}
+
+.pending-item-suggestion {
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text);
+    background: var(--surface-hover);
+    border-radius: 6px;
+    padding: 6px 10px;
+    margin: 6px 0 12px;
 }
 
 .pending-item-matches {

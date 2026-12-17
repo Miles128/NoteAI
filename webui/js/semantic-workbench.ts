@@ -74,8 +74,7 @@ function show(category?: string) {
     });
     var switcher = document.getElementById('semantic-object-switch');
     if (switcher) switcher.style.display = _category === 'objects' ? 'flex' : 'none';
-    var graphButton = document.getElementById('titlebar-graph-btn');
-    if (graphButton) graphButton.classList.remove('active');
+    if (window.ViewMode && window.ViewMode.sync) window.ViewMode.sync();
     if (typeof window._deactivatePendingBtn === 'function') window._deactivatePendingBtn();
     configureStatusFilter();
     loadOverview();

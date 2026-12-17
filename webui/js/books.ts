@@ -72,6 +72,7 @@ function showBooksPanel() {
 
     panel.style.display = 'flex';
     _booksVisible = true;
+    if (window.ViewMode && window.ViewMode.sync) window.ViewMode.sync();
     var btn = booksEl('titlebar-books-btn');
     if (btn) btn.classList.add('active');
     loadBooks(true);

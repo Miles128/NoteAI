@@ -124,23 +124,21 @@ window.AssistantModule = (function() {
             }
         });
 
-        var backdrop = document.getElementById('ai-focus-backdrop');
-        if (backdrop) {
-            backdrop.addEventListener('click', function() {
-                if (_focusMode) _setFocusMode(false);
-            });
-        }
     }
 
     function init() {
         ensureAiBindings();
     }
 
-    /** 进入 / 退出专注问答弹窗；复用同一个侧栏 DOM，会话与流式输出不中断 */
+    function _syncViewMode() {
+        if (window.ViewMode && typeof window.ViewMode.sync === 'function') window.ViewMode.sync();
+    }
+
+    /** 进入 / 退出独立浮窗对话；复用同一个侧栏 DOM，会话与流式输出不中断 */
     function _setFocusMode(on: boolean) {
         var panel = document.getElementById('ai-panel');
-        var backdrop = document.getElementById('ai-focus-backdrop');
-        if (!panel || !_panelVisible) return;
+        if (!panel) return;
+        if (on && !_panelVisible) return;
 
         _focusMode = on;
         if (on) {
@@ -155,20 +153,18 @@ window.AssistantModule = (function() {
             panel.style.removeProperty('width');
             panel.style.removeProperty('height');
             panel.classList.add('ai-panel-focus');
-            if (backdrop) backdrop.classList.add('is-visible');
-            document.body.classList.add('ai-focus-open');
         } else {
             panel.classList.remove('ai-panel-focus');
-            if (backdrop) backdrop.classList.remove('is-visible');
-            document.body.classList.remove('ai-focus-open');
             if (_focusSnap) {
                 if (_focusSnap.width) panel.style.width = _focusSnap.width;
                 if (_focusSnap.height) panel.style.height = _focusSnap.height;
                 _focusSnap = null;
             }
         }
+        _syncViewMode();
 
         _scrollToBottom();
+        if (!on) return;
         window.requestAnimationFrame(function() {
             var el = document.getElementById('ai-input');
             if (!el) return;
@@ -195,17 +191,16 @@ window.AssistantModule = (function() {
 
         ensureAiBindings();
 
-        _panelVisible = !_panelVisible;
-        if (_panelVisible) {
+        if (!_panelVisible) {
+            if (window.ViewMode && typeof window.ViewMode.closeGraphIfOpen === 'function') {
+                window.ViewMode.closeGraphIfOpen();
+            }
+            _panelVisible = true;
             _freezeForAIPanel(panel);
             panel.classList.add('ai-panel-visible');
             _setRightAreaAiOpen(true);
             if (_focusMode) _setFocusMode(true);
-            var toggleBtn = document.getElementById('titlebar-ai-toggle-btn');
-            if (toggleBtn) {
-                toggleBtn.classList.add('active');
-                toggleBtn.setAttribute('aria-pressed', 'true');
-            }
+            _syncViewMode();
             _scrollToBottom();
             window.requestAnimationFrame(function() {
                 var el = document.getElementById('ai-input');
@@ -218,14 +213,11 @@ window.AssistantModule = (function() {
             });
         } else {
             if (_focusMode) _setFocusMode(false);
+            _panelVisible = false;
             _thawAILayout(panel);
             panel.classList.remove('ai-panel-visible');
             _setRightAreaAiOpen(false);
-            var toggleBtn = document.getElementById('titlebar-ai-toggle-btn');
-            if (toggleBtn) {
-                toggleBtn.classList.remove('active');
-                toggleBtn.setAttribute('aria-pressed', 'false');
-            }
+            _syncViewMode();
         }
     }
 

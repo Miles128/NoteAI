@@ -64,6 +64,11 @@
             </button>
             </div>
         <div class="titlebar-center" data-tauri-drag-region>
+            <div class="titlebar-view-switch" id="view-mode-switch" role="group" aria-label="视图切换" data-i18n-aria="titlebar.viewSwitch">
+                <button type="button" class="titlebar-view-btn is-active" data-view-mode="notes" aria-pressed="true" onclick="switchViewMode('notes')" data-i18n="titlebar.viewNotes" data-i18n-title="titlebar.viewNotes">笔记</button>
+                <button type="button" class="titlebar-view-btn" data-view-mode="graph" aria-pressed="false" onclick="switchViewMode('graph')" data-i18n="titlebar.viewGraph" data-i18n-title="titlebar.viewGraph">图形</button>
+                <button type="button" class="titlebar-view-btn" data-view-mode="chat" aria-pressed="false" onclick="switchViewMode('chat')" data-i18n="titlebar.viewChat" data-i18n-title="titlebar.viewChat">对话</button>
+            </div>
             <div class="titlebar-file-name-wrapper">
                 <div class="titlebar-file-name" id="titlebar-file-name"></div>
                 <button class="titlebar-btn titlebar-close-preview" id="titlebar-close-preview-btn" onclick="closePreviewPanel()" data-i18n-title="titlebar.closePreview" style="display: none;">
@@ -101,19 +106,6 @@
                     <line x1="8" y1="11" x2="16" y2="11"></line>
                 </svg>
             </button>
-            <button class="titlebar-btn" id="titlebar-graph-btn" onclick="toggleGraphPanel()" data-i18n-title="titlebar.relationGraph">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="12" cy="12" r="2"></circle>
-                    <circle cx="4" cy="6" r="2"></circle>
-                    <circle cx="20" cy="6" r="2"></circle>
-                    <circle cx="4" cy="18" r="2"></circle>
-                    <circle cx="20" cy="18" r="2"></circle>
-                    <line x1="12" y1="10" x2="5.5" y2="7.5"></line>
-                    <line x1="12" y1="10" x2="18.5" y2="7.5"></line>
-                    <line x1="12" y1="14" x2="5.5" y2="16.5"></line>
-                    <line x1="12" y1="14" x2="18.5" y2="16.5"></line>
-                </svg>
-            </button>
             <button class="titlebar-btn" id="titlebar-search-btn" onclick="toggleSearchModal()" data-i18n-title="titlebar.search">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                     <circle cx="11" cy="11" r="8"></circle>
@@ -124,12 +116,6 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43-.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path>
                     <circle cx="12" cy="12" r="3"></circle>
-                </svg>
-            </button>
-            <button class="titlebar-btn ai-panel-toggle-btn" id="titlebar-ai-toggle-btn" onclick="toggleAIPanel()" data-i18n-title="titlebar.aiAssistant" aria-pressed="false" aria-label="AI assistant sidebar">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
-                    <line x1="15" y1="3" x2="15" y2="21"></line>
                 </svg>
             </button>
         </div>
@@ -367,41 +353,84 @@
                     </div>
                     <div class="graph-semantic-controls" id="graph-semantic-controls" style="display:none;">
                         <div class="graph-semantic-group">
+                            <div class="semantic-scope-wrap">
+                                <button type="button" class="graph-toolbar-btn graph-toolbar-btn-text" id="semantic-graph-scope-btn" onclick="semanticGraphToggleScopeFilter()" data-i18n-title="graph.semantic.scope" title="">
+                                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg>
+                                    <span data-i18n="graph.semantic.scopeShort"></span>
+                                </button>
+                                <div class="semantic-scope-popover" id="semantic-scope-popover" hidden>
+                                    <label class="graph-semantic-control">
+                                        <span data-i18n="graph.semantic.scope"></span>
+                                        <select id="semantic-graph-scope">
+                                            <option value="auto" data-i18n="graph.semantic.scopeAuto"></option>
+                                            <option value="all" data-i18n="graph.semantic.scopeAll"></option>
+                                            <option value="doc" data-i18n="graph.semantic.scopeDoc"></option>
+                                        </select>
+                                    </label>
+                                    <label class="graph-semantic-control">
+                                        <span data-i18n="graph.semantic.limit"></span>
+                                        <input type="number" id="semantic-graph-limit" value="80" min="20" max="300" step="10">
+                                    </label>
+                                    <label class="graph-semantic-control graph-semantic-check">
+                                        <input type="checkbox" id="semantic-graph-docs">
+                                        <span data-i18n="graph.semantic.docs"></span>
+                                    </label>
+                                </div>
+                            </div>
+                            <label class="graph-semantic-control semantic-search-control">
+                                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><line x1="20" y1="20" x2="16.5" y2="16.5"></line></svg>
+                                <input type="search" id="semantic-graph-search" data-i18n-placeholder="graph.semantic.searchPlaceholder" placeholder="搜索对象，回车定位" autocomplete="off" spellcheck="false">
+                            </label>
+                            <label class="graph-semantic-control semantic-density-control" data-i18n-title="graph.semantic.densityTitle" title="">
+                                <span data-i18n="graph.semantic.density"></span>
+                                <input type="range" id="semantic-graph-density" min="20" max="100" step="1" value="60">
+                                <span id="semantic-graph-density-val">60%</span>
+                            </label>
+                            <label class="graph-semantic-control semantic-node-size-control" data-i18n-title="graph.semantic.nodeSizeTitle" title="">
+                                <span data-i18n="graph.semantic.nodeSize"></span>
+                                <input type="range" id="semantic-graph-node-size" min="40" max="150" step="5" value="80">
+                                <span id="semantic-graph-node-size-val">80%</span>
+                            </label>
                             <label class="graph-semantic-control">
-                                <span data-i18n="graph.semantic.scope"></span>
-                                <select id="semantic-graph-scope">
-                                    <option value="auto" data-i18n="graph.semantic.scopeAuto"></option>
-                                    <option value="all" data-i18n="graph.semantic.scopeAll"></option>
-                                    <option value="doc" data-i18n="graph.semantic.scopeDoc"></option>
+                                <span data-i18n="graph.semantic.labels"></span>
+                                <select id="semantic-graph-labels">
+                                    <option value="auto" data-i18n="graph.semantic.labelAuto"></option>
+                                    <option value="all" data-i18n="graph.semantic.labelAll"></option>
+                                    <option value="none" data-i18n="graph.semantic.labelNone"></option>
                                 </select>
-                            </label>
-                            <label class="graph-semantic-control">
-                                <span data-i18n="graph.semantic.limit"></span>
-                                <input type="number" id="semantic-graph-limit" value="80" min="20" max="300" step="10">
-                            </label>
-                            <label class="graph-semantic-control graph-semantic-check">
-                                <input type="checkbox" id="semantic-graph-docs">
-                                <span data-i18n="graph.semantic.docs"></span>
                             </label>
                         </div>
                         <div class="graph-semantic-actions">
-                            <button class="graph-toolbar-btn graph-toolbar-btn-text" onclick="semanticGraphRefresh()" data-i18n-title="graph.semantic.refresh" title="">
-                                <span data-i18n="graph.semantic.refresh"></span>
-                            </button>
-                            <button class="graph-toolbar-btn graph-toolbar-btn-text" id="semantic-graph-relation-btn" onclick="semanticGraphToggleRelationFilter()" data-i18n-title="graph.semantic.relationFilter" title="">
-                                <span data-i18n="graph.semantic.relations"></span>
-                            </button>
-                            <button class="graph-toolbar-btn graph-toolbar-btn-text" id="semantic-graph-pending-btn" onclick="semanticGraphTogglePending()" data-i18n-title="graph.semantic.pendingTitle" title="">
-                                <span data-i18n="graph.semantic.pendingShort"></span>
-                            </button>
-                            <button class="graph-toolbar-btn graph-toolbar-btn-text" id="semantic-graph-layout-btn" onclick="semanticGraphCycleLayout()" data-i18n-title="graph.semantic.layoutTitle" title="">
+                            <button class="graph-toolbar-btn graph-toolbar-btn-text semantic-icon-btn" id="semantic-graph-layout-btn" onclick="semanticGraphCycleLayout()" data-i18n-title="graph.semantic.layoutTitle" title="">
+                                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.5"></circle><circle cx="18" cy="6" r="2.5"></circle><circle cx="12" cy="18" r="2.5"></circle><path d="M8.2 7.4 10.8 16M15.8 7.4 13.2 16M8.5 6h7"></path></svg>
                                 <span data-i18n="graph.semantic.layout.force"></span>
                             </button>
-                            <button class="graph-toolbar-btn graph-toolbar-btn-text" onclick="semanticGraphExportSvg()" data-i18n-title="graph.semantic.exportSvg" title="">SVG</button>
-                            <button class="graph-toolbar-btn graph-toolbar-btn-text" onclick="semanticGraphExportPng()" data-i18n-title="graph.semantic.exportPng" title="">PNG</button>
-                            <button class="graph-toolbar-btn graph-toolbar-btn-text" id="semantic-graph-path-btn" onclick="semanticGraphTogglePathMode()" data-i18n-title="graph.semantic.path" title="">
-                                <span data-i18n="graph.semantic.path"></span>
+                            <button class="graph-toolbar-btn semantic-icon-btn" id="semantic-graph-relation-btn" onclick="semanticGraphToggleRelationFilter()" data-i18n-title="graph.semantic.relationFilter" title="">
+                                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16M7 12h10M10 19h4"></path></svg>
+                                <span class="graph-btn-badge" id="semantic-graph-relation-badge" style="display:none;">0</span>
                             </button>
+                            <button class="graph-toolbar-btn semantic-icon-btn" id="semantic-graph-pending-btn" onclick="semanticGraphTogglePending()" data-i18n-title="graph.semantic.pendingTitle" title="">
+                                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
+                                <span class="graph-btn-badge" id="semantic-graph-pending-badge" style="display:none;">0</span>
+                            </button>
+                            <button class="graph-toolbar-btn" id="semantic-graph-path-btn" onclick="semanticGraphTogglePathMode()" data-i18n-title="graph.semantic.path" title="">
+                                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="19" r="2"></circle><circle cx="19" cy="5" r="2"></circle><path d="M6.5 17.5c2-4 4.5-6.5 11-11"></path></svg>
+                            </button>
+                            <button class="graph-toolbar-btn" id="semantic-graph-fit-btn" data-i18n-title="graph.semantic.fitView" title="">
+                                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3"></path></svg>
+                            </button>
+                            <button class="graph-toolbar-btn" id="semantic-graph-refresh-btn" onclick="semanticGraphRefresh()" data-i18n-title="graph.semantic.refresh" title="">
+                                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
+                            </button>
+                            <div class="semantic-export-wrap">
+                                <button class="graph-toolbar-btn" id="semantic-graph-more-btn" onclick="semanticGraphToggleExportMenu()" data-i18n-title="graph.semantic.moreActions" title="">
+                                    <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7"></circle><circle cx="12" cy="12" r="1.7"></circle><circle cx="19" cy="12" r="1.7"></circle></svg>
+                                </button>
+                                <div class="semantic-export-menu" id="semantic-export-menu" hidden>
+                                    <button type="button" class="semantic-export-item" onclick="semanticGraphExportSvg()" data-i18n="graph.semantic.exportSvg"></button>
+                                    <button type="button" class="semantic-export-item" onclick="semanticGraphExportPng()" data-i18n="graph.semantic.exportPng"></button>
+                                </div>
+                            </div>
                         </div>
                     </div>
                     <div class="graph-panel-main">
@@ -418,16 +447,31 @@
                                 </div>
                                 <div class="semantic-filter-list" id="semantic-filter-list"></div>
                             </div>
-                            <div class="semantic-neighbor-panel" id="semantic-neighbor-panel" style="display:none;">
+                            <div class="semantic-neighbor-panel is-detail" id="semantic-neighbor-panel" style="display:none;">
                                 <div class="semantic-neighbor-header">
-                                    <span class="semantic-neighbor-title" id="semantic-neighbor-title"></span>
+                                    <div class="semantic-neighbor-title-wrap">
+                                        <span class="semantic-neighbor-title" id="semantic-neighbor-title"></span>
+                                        <span class="semantic-neighbor-subtitle" id="semantic-neighbor-subtitle"></span>
+                                    </div>
                                     <span class="semantic-neighbor-actions">
                                         <button type="button" class="semantic-filter-action" id="semantic-neighbor-reset" style="display:none;" data-i18n="graph.semantic.clearCenter"></button>
+                                        <button type="button" class="semantic-filter-action" id="semantic-neighbor-expand" data-i18n="graph.semantic.expandAround" data-i18n-title="graph.semantic.expandAroundTitle" title=""></button>
                                         <button type="button" class="semantic-filter-action" id="semantic-neighbor-open" data-i18n="graph.semantic.openInWorkbench" data-i18n-title="graph.semantic.openInWorkbenchTitle" title=""></button>
                                         <button type="button" class="semantic-filter-action" id="semantic-neighbor-close" data-i18n-title="common.close" title="">×</button>
                                     </span>
                                 </div>
-                                <div class="semantic-neighbor-list" id="semantic-neighbor-list"></div>
+                                <div class="semantic-neighbor-scroll">
+                                    <p class="semantic-detail-desc" id="semantic-detail-desc" hidden></p>
+                                    <div class="semantic-detail-metrics" id="semantic-detail-metrics"></div>
+                                    <div class="semantic-detail-section" id="semantic-detail-breakdown-wrap" hidden>
+                                        <h4><span data-i18n="graph.semantic.relationBreakdown"></span><span id="semantic-detail-breakdown-count"></span></h4>
+                                        <div class="semantic-detail-breakdown" id="semantic-detail-breakdown"></div>
+                                    </div>
+                                    <div class="semantic-detail-section">
+                                        <h4><span data-i18n="graph.semantic.oneHopNeighbors"></span><span id="semantic-neighbor-count"></span></h4>
+                                        <div class="semantic-neighbor-list" id="semantic-neighbor-list"></div>
+                                    </div>
+                                </div>
                             </div>
                             <div class="semantic-neighbor-panel" id="semantic-pending-panel" style="display:none;">
                                 <div class="semantic-neighbor-header">
@@ -693,7 +737,6 @@
                 </div>
             </div>
 
-        <div class="ai-focus-backdrop" id="ai-focus-backdrop"></div>
         <div class="ai-panel inspector-panel" id="ai-panel">
             <div class="ai-panel-top-resizer" id="ai-resizer-top"></div>
             <div class="ai-resizer ai-resizer-left" id="ai-resizer-left"></div>

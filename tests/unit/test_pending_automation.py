@@ -128,6 +128,56 @@ def test_ingest_retry_runs_once_per_failure(workspace: Path, monkeypatch) -> Non
     assert stats["ingest_retries"] == 0
 
 
+def test_stale_survey_is_auto_refreshed_and_attempts_cleared(workspace: Path, monkeypatch) -> None:
+    monkeypatch.setattr(config, "pending_auto_enabled", True, raising=False)
+    monkeypatch.setattr(config, "ai_enabled", True, raising=False)
+    monkeypatch.setattr(config, "ai_compile_enabled", True, raising=False)
+    monkeypatch.setattr(config, "api_key", "test-key", raising=False)
+    app_dir = workspace / ".noteai"
+    app_dir.mkdir(parents=True, exist_ok=True)
+    (app_dir / "lint_report.json").write_text(
+        json.dumps({"issues": [{"kind": "stale_survey", "topic": "AI > 测试", "file_path": "wiki/测试_综述.md"}]}),
+        encoding="utf-8",
+    )
+    calls: list[str] = []
+    monkeypatch.setattr(
+        "sidecar.cascade_runner.run_cascade_survey_update",
+        lambda topic, send_response=None: calls.append(topic) or {"success": True},
+    )
+
+    stats = auto_resolve_pending(str(workspace))
+
+    assert stats["survey_refreshes"] == 1
+    assert calls == ["AI > 测试"]
+    state = json.loads((app_dir / "pending_automation_state.json").read_text(encoding="utf-8"))
+    assert "survey:AI > 测试" not in state["attempts"]
+
+
+def test_stale_survey_retry_is_capped(workspace: Path, monkeypatch) -> None:
+    monkeypatch.setattr(config, "pending_auto_enabled", True, raising=False)
+    monkeypatch.setattr(config, "ai_enabled", True, raising=False)
+    monkeypatch.setattr(config, "ai_compile_enabled", True, raising=False)
+    monkeypatch.setattr(config, "api_key", "test-key", raising=False)
+    app_dir = workspace / ".noteai"
+    app_dir.mkdir(parents=True, exist_ok=True)
+    (app_dir / "lint_report.json").write_text(
+        json.dumps({"issues": [{"kind": "stale_survey", "topic": "AI > 测试", "file_path": "wiki/测试_综述.md"}]}),
+        encoding="utf-8",
+    )
+    calls: list[str] = []
+    monkeypatch.setattr(
+        "sidecar.cascade_runner.run_cascade_survey_update",
+        lambda topic, send_response=None: calls.append(topic) or {"success": False},
+    )
+
+    auto_resolve_pending(str(workspace))
+    auto_resolve_pending(str(workspace))
+    stats = auto_resolve_pending(str(workspace))
+
+    assert calls == ["AI > 测试", "AI > 测试"]
+    assert stats["survey_refreshes"] == 0
+
+
 def test_disabled_flag_skips_everything(workspace: Path, monkeypatch) -> None:
     monkeypatch.setattr(config, "pending_auto_enabled", False, raising=False)
     save_links({"links": [{"from": "Notes/a.md", "to": "Notes/b.md", "status": "pending"}]})

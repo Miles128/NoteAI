@@ -66,6 +66,8 @@ async function loadModules() {
     const { TreeModule } = window;
     window.TreeModule = TreeModule;
 
+    await import('./view-mode.ts');
+
     await import('./note-list.ts');
     window.NoteListModule = window.NoteListModule || {};
     if (window.NoteListModule.init) window.NoteListModule.init();

@@ -19,6 +19,7 @@ _STATE_FILE = "pending_automation_state.json"
 _MAX_FAILURE_ATTEMPTS = 2
 # 单轮自动重试综述的主题上限，避免一次维护触发过多 LLM 调用。
 _MAX_CASCADE_PER_RUN = 2
+_MAX_SURVEY_REFRESH_PER_RUN = 2
 
 
 def _state_path(root: Path) -> Path:
@@ -135,6 +136,45 @@ def _auto_retry_cascade_failures(
     return retried
 
 
+def _auto_retry_stale_surveys(
+    root: Path,
+    attempts: dict[str, int],
+    send_response: Callable[[dict], None] | None = None,
+) -> int:
+    if not (config.ai_enabled and config.ai_compile_enabled and config.api_key):
+        return 0
+    from sidecar.cascade_runner import run_cascade_survey_update
+    from sidecar.kb_lint import load_lint_report
+
+    stale_topics: list[str] = []
+    seen: set[str] = set()
+    for issue in load_lint_report(str(root)).get("issues") or []:
+        if (issue.get("kind") or "") != "stale_survey":
+            continue
+        topic = (issue.get("topic") or "").strip()
+        if not topic or topic in seen:
+            continue
+        seen.add(topic)
+        stale_topics.append(topic)
+
+    retried = 0
+    for topic in stale_topics:
+        if retried >= _MAX_SURVEY_REFRESH_PER_RUN:
+            break
+        key = f"survey:{topic}"
+        if attempts.get(key, 0) >= _MAX_FAILURE_ATTEMPTS:
+            continue
+        _bump(attempts, key)
+        retried += 1
+        try:
+            result = run_cascade_survey_update(topic, send_response=send_response)
+            if isinstance(result, dict) and result.get("success") and not result.get("skipped"):
+                attempts.pop(key, None)
+        except Exception as exc:
+            logger.warning(f"[pending_auto] 自动重写综述失败 {topic}: {exc}")
+    return retried
+
+
 def _auto_retry_ingest(
     attempts: dict[str, int],
     retry_ingest: Callable[[], object] | None,
@@ -163,6 +203,7 @@ def _prune_attempts(root: Path, attempts: dict[str, int]) -> None:
     from sidecar.cascade_runner import load_cascade_failures
     from sidecar.convert_failures import load_convert_failures
     from sidecar.ingest_pipeline import load_ingest_state
+    from sidecar.kb_lint import load_lint_report
 
     live: set[str] = set()
     for failure in load_convert_failures():
@@ -174,11 +215,16 @@ def _prune_attempts(root: Path, attempts: dict[str, int]) -> None:
         topic = (failure.get("topic") or "").strip()
         if topic:
             live.add(f"cascade:{topic}")
+    for issue in load_lint_report(str(root)).get("issues") or []:
+        if (issue.get("kind") or "") == "stale_survey":
+            topic = (issue.get("topic") or "").strip()
+            if topic:
+                live.add(f"survey:{topic}")
     state = load_ingest_state()
     live.add(f"ingest:{state.get('updated_at') or state.get('ts') or ''}")
 
     for key in list(attempts):
-        if key.startswith(("convert:", "cascade:", "ingest:")) and key not in live:
+        if key.startswith(("convert:", "cascade:", "survey:", "ingest:")) and key not in live:
             attempts.pop(key, None)
 
 
@@ -203,6 +249,7 @@ def auto_resolve_pending(
         "topics": _auto_resolve_topics(ws),
         "convert_retries": _auto_retry_convert_failures(root, attempts, converter),
         "cascade_retries": _auto_retry_cascade_failures(attempts, send_response),
+        "survey_refreshes": _auto_retry_stale_surveys(root, attempts, send_response),
         "ingest_retries": _auto_retry_ingest(attempts, retry_ingest),
     }
     _prune_attempts(root, attempts)

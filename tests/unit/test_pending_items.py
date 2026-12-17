@@ -99,6 +99,60 @@ def test_filter_stale_lint_issues(workspace: Path) -> None:
     assert live == []
 
 
+def test_collect_pending_includes_suggestions_and_related_file(workspace: Path) -> None:
+    import json
+
+    save_pending([{"file": "Notes/无候选.md", "title": "无候选", "candidates": []}])
+    topic_dir = workspace / "Notes" / "AI"
+    topic_dir.mkdir()
+    (workspace / "Notes" / "AI 学习").mkdir()
+    body = "这是一段完全重复的正文内容，应该被知识库整理巡检识别。" * 8
+    for name in ("原文.md", "副本.md"):
+        (topic_dir / name).write_text(f"---\ntopic: AI\n---\n\n{body}\n", encoding="utf-8")
+    run_kb_lint(str(workspace), auto_repair=False)
+    graph_dir = workspace / ".noteai"
+    graph_dir.mkdir(parents=True, exist_ok=True)
+    (graph_dir / "chunk_similarity_graph.json").write_text(
+        json.dumps(
+            {
+                "chunks": [],
+                "candidates": [
+                    {
+                        "files": ["Notes/AI/原文.md", "Notes/AI/副本.md"],
+                        "score": 0.9,
+                        "reason": "chunk_overlap",
+                        "pairs": [],
+                    }
+                ],
+                "topic_candidates": [
+                    {
+                        "topics": ["AI", "AI 学习"],
+                        "score": 0.9,
+                        "name_score": 0.9,
+                        "content_score": 0.9,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    items = collect_pending_items(str(workspace))
+    topic = next(i for i in items if i["type"] == "topic")
+    duplicate = next(i for i in items if i.get("lint_kind") == "duplicate_content")
+    merge = next(i for i in items if i["type"] == "merge_candidate")
+    topic_merge = next(i for i in items if i["type"] == "topic_merge_candidate")
+
+    assert "手动选择" in topic["suggestion"]
+    assert duplicate["related_file"] in {"Notes/AI/原文.md", "Notes/AI/副本.md"}
+    assert "整合" in duplicate["suggestion"]
+    assert merge["primary_file"] == merge["files"][0]
+    assert merge["suggested_title"].endswith("（整合）")
+    assert merge["suggested_title"] in merge["suggestion"]
+    assert topic_merge["suggested_name"] == "AI"
+    assert "AI" in topic_merge["suggestion"]
+
+
 def test_collect_pending_drops_missing_convert_failures(workspace: Path) -> None:
     record_convert_failure("Raw/missing.pdf", "转换失败")
     items = collect_pending_items(str(workspace))

@@ -265,7 +265,14 @@ class TopicsHandler(BaseHandler, Topics3TierMixin):
         )
         auto_count = sum(
             int(automated.get(key) or 0)
-            for key in ("links", "topics", "convert_retries", "cascade_retries", "ingest_retries")
+            for key in (
+                "links",
+                "topics",
+                "convert_retries",
+                "cascade_retries",
+                "survey_refreshes",
+                "ingest_retries",
+            )
         )
         if cleaned or placement.get("moved_count") or placement.get("errors") or auto_count:
             self._send_response(

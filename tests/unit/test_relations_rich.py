@@ -123,9 +123,7 @@ def test_relation_type_constants_match_prd_contract() -> None:
     assert {"SAME_AS", "COMPARES_WITH", "CONTRADICTS"} == rt.SYMMETRIC_RELATION_TYPES
     assert {"CAUSES"} == rt.PENDING_RELATION_TYPES
     assert {"IS_A", "PART_OF"} == rt.CLOSURE_RELATION_TYPES
-    assert {"COMPARES_WITH", "SAME_AS", "CONTRADICTS", "SUPPORTS"}.isdisjoint(
-        rt.SHORTEST_PATH_RELATION_TYPES
-    )
+    assert {"COMPARES_WITH", "SAME_AS", "CONTRADICTS", "SUPPORTS"}.isdisjoint(rt.SHORTEST_PATH_RELATION_TYPES)
     assert {"MENTIONED_IN", "IS_A"} <= rt.RAG_EVIDENCE_RELATION_TYPES
     assert rt.describe_relation_types()[0]["code"] == "IS_A"
 

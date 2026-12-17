@@ -161,4 +161,3 @@ class TestCheckGates:
         gate = check_gates(_report([], recall=0.9), baseline=_report([], recall=0.9), min_recall=0.8)
         assert gate["ok"] is True
         assert gate["failures"] == []
-

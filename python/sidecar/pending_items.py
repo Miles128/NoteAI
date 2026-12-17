@@ -43,6 +43,38 @@ def _lint_action(kind: str) -> str:
     return "none"
 
 
+def _note_stem(path: str) -> str:
+    return Path(path).stem if path else ""
+
+
+def _lint_suggestion(
+    kind: str,
+    *,
+    file_path: str = "",
+    related_file: str = "",
+    topic: str = "",
+    suggested_score: float = 0.0,
+) -> str:
+    if kind in ("duplicate_content", "near_duplicate"):
+        left = _note_stem(file_path)
+        right = _note_stem(related_file)
+        if left and right:
+            return f"建议整合《{left}》与《{right}》，保留一篇并标记为已处理"
+        return "建议整合重复笔记，保留一篇"
+    if kind == "misplaced_note":
+        if topic:
+            score = f"（相似度 {suggested_score:.0%}）" if suggested_score else ""
+            return f"建议移至「{topic}」{score}"
+        return "建议移至更匹配的主题"
+    if kind == "orphan_topic":
+        return "建议为该笔记指定主题并移入对应目录"
+    if kind == "stale_survey":
+        return "建议重写该主题综述以反映最新笔记"
+    if kind == "broken_link":
+        return "建议移除无效链接或修正为已有笔记名"
+    return ""
+
+
 def run_pending_cleanups_if_due(
     workspace: str | None = None,
     *,
@@ -102,14 +134,19 @@ def collect_pending_items(workspace: str | None = None) -> list[dict]:
         rel = p.get("file", "")
         if rel:
             topic_files.add(rel)
+        candidates = p.get("candidates", []) or []
+        suggestion = (
+            f"建议归入候选主题「{candidates[0]}」" if candidates else "未匹配到候选主题，建议手动选择或新建主题"
+        )
         items.append(
             {
                 "type": "topic",
                 "file": rel,
                 "title": p.get("title", ""),
-                "candidates": p.get("candidates", []),
+                "candidates": candidates,
                 "source": p.get("source", ""),
                 "action": "resolve_topic",
+                "suggestion": suggestion,
             }
         )
 
@@ -126,6 +163,8 @@ def collect_pending_items(workspace: str | None = None) -> list[dict]:
         rel = (issue.get("file_path") or "").strip()
         if kind == "orphan_topic" and rel in topic_files:
             continue
+        related = (issue.get("related_file") or "").strip()
+        suggested_score = float(issue.get("suggested_score") or 0.0)
         items.append(
             {
                 "type": "lint",
@@ -133,10 +172,18 @@ def collect_pending_items(workspace: str | None = None) -> list[dict]:
                 "severity": issue.get("severity", "info"),
                 "message": issue.get("message", ""),
                 "file_path": rel,
+                "related_file": related,
                 "topic": issue.get("topic", ""),
                 "current_topic": issue.get("current_topic", ""),
-                "suggested_score": issue.get("suggested_score", 0.0),
+                "suggested_score": suggested_score,
                 "action": _lint_action(kind),
+                "suggestion": _lint_suggestion(
+                    kind,
+                    file_path=rel,
+                    related_file=related,
+                    topic=str(issue.get("topic") or ""),
+                    suggested_score=suggested_score,
+                ),
             }
         )
 
@@ -164,10 +211,17 @@ def collect_pending_items(workspace: str | None = None) -> list[dict]:
                         "right": (right.get("content") or "")[:60],
                     }
                 )
+            primary_title = _note_stem(files[0])
+            suggested_title = f"{primary_title}（整合）" if primary_title else ""
+            suggestion = f"建议以《{primary_title}》为主稿整合其余 {len(files) - 1} 篇"
+            if suggested_title:
+                suggestion += f"，标题《{suggested_title}》"
             items.append(
                 {
                     "type": "merge_candidate",
                     "files": files,
+                    "primary_file": files[0],
+                    "suggested_title": suggested_title,
                     "score": candidate.get("score", 0.0),
                     "content_score": candidate.get("content_score", 0.0),
                     "title_score": candidate.get("title_score", 0.0),
@@ -176,6 +230,7 @@ def collect_pending_items(workspace: str | None = None) -> list[dict]:
                     "reason": candidate.get("reason", "semantic"),
                     "matches": matches,
                     "action": "review_merge_group",
+                    "suggestion": suggestion,
                 }
             )
 
@@ -204,6 +259,7 @@ def collect_pending_items(workspace: str | None = None) -> list[dict]:
                             "rule": payload.get("rule", ""),
                             "entity_id": payload.get("entity_id", ""),
                             "action": "open_entity_quality",
+                            "suggestion": "建议在语义工作台复核该实体，合并别名或规范实体信息",
                         }
                     )
         except Exception:
@@ -219,14 +275,17 @@ def collect_pending_items(workspace: str | None = None) -> list[dict]:
                 for topic in topics
             ):
                 continue
+            suggested_name = min(topics, key=lambda name: (len(name), name))
             items.append(
                 {
                     "type": "topic_merge_candidate",
                     "topics": topics,
+                    "suggested_name": suggested_name,
                     "score": candidate.get("score", 0.0),
                     "name_score": candidate.get("name_score", 0.0),
                     "content_score": candidate.get("content_score", 0.0),
                     "action": "review_topic_merge",
+                    "suggestion": f"建议将「{topics[0]}」与「{topics[1]}」合并为「{suggested_name}」",
                 }
             )
 
@@ -241,6 +300,7 @@ def collect_pending_items(workspace: str | None = None) -> list[dict]:
                 "error": fail.get("error", ""),
                 "ts": fail.get("ts", 0),
                 "action": "retry_cascade",
+                "suggestion": "自动重试未成功，建议检查 AI 配置后手动重试，或忽略该主题",
             }
         )
 
@@ -261,6 +321,7 @@ def collect_pending_items(workspace: str | None = None) -> list[dict]:
                 "error": fail.get("error", ""),
                 "ts": fail.get("ts", 0),
                 "action": "retry_convert",
+                "suggestion": "自动重试未成功，建议检查源文件是否完整后手动重试，或忽略",
             }
         )
 
@@ -277,6 +338,7 @@ def collect_pending_items(workspace: str | None = None) -> list[dict]:
                 "progress": ingest.get("progress"),
                 "action": "retry_ingest" if ingest.get("status") != "running" else "none",
                 "ts": ingest.get("updated_at", 0),
+                "suggestion": "建议点击重试重新入库" if ingest.get("status") != "running" else "",
             }
         )
 

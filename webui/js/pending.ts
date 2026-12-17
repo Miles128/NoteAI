@@ -185,6 +185,9 @@ function renderPendingTopicItem(item: PendingViewItem, idx: number) {
     var html = '<div class="pending-item" data-pending-idx="' + idx + '" data-file="' + encodeURIComponent(item.file || '') + '">';
     html += '<span class="pending-item-type type-topic">' + window.t('pending.typeTopic') + '</span>';
     html += '<div class="pending-item-title">' + title + '</div>';
+    if (item.suggestion) {
+        html += '<div class="pending-item-suggestion">' + window.escapeHtml(item.suggestion) + '</div>';
+    }
 
     html += '<div class="pending-item-assign">';
     html += '<select class="pending-topic-select" data-action="select-topic">';
@@ -250,9 +253,12 @@ function renderPendingInfoItem(item: PendingViewItem, idx: number, kind: string)
     }
     if (kind === 'cascade' && item.error) detail = item.error;
     if (kind === 'convert' && item.error) detail = (item.file || '') + (item.file && item.error ? ' · ' : '') + item.error;
-    var html = '<div class="pending-item pending-item-info" data-pending-idx="' + idx + '" data-topic="' + encodeURIComponent(item.topic || '') + '" data-topics="' + encodeURIComponent(JSON.stringify(item.topics || [])) + '" data-current-topic="' + encodeURIComponent(item.current_topic || '') + '" data-file="' + encodeURIComponent(item.file || item.file_path || '') + '" data-files="' + encodeURIComponent(JSON.stringify(item.files || [])) + '" data-related-file="' + encodeURIComponent(item.related_file || '') + '" data-action-kind="' + window.escapeAttr(item.action || '') + '">';
+    var html = '<div class="pending-item pending-item-info" data-pending-idx="' + idx + '" data-topic="' + encodeURIComponent(item.topic || '') + '" data-topics="' + encodeURIComponent(JSON.stringify(item.topics || [])) + '" data-current-topic="' + encodeURIComponent(item.current_topic || '') + '" data-file="' + encodeURIComponent(item.file || item.file_path || '') + '" data-files="' + encodeURIComponent(JSON.stringify(item.files || [])) + '" data-related-file="' + encodeURIComponent(item.related_file || '') + '" data-suggested-title="' + encodeURIComponent(item.suggested_title || '') + '" data-suggested-name="' + encodeURIComponent(item.suggested_name || '') + '" data-action-kind="' + window.escapeAttr(item.action || '') + '">';
     html += '<span class="pending-item-type type-' + kind + '">' + window.t(labelKey) + '</span>';
     html += '<div class="pending-item-title">' + window.escapeHtml(title || window.t('pending.itemNeedsReview')) + '</div>';
+    if (item.suggestion) {
+        html += '<div class="pending-item-suggestion">' + window.escapeHtml(item.suggestion) + '</div>';
+    }
     if (detail && detail !== title) {
         html += '<div class="pending-item-path">' + window.escapeHtml(detail) + '</div>';
     }
@@ -314,6 +320,8 @@ function _findPendingItem(el: Element): PendingItemInfo | null {
         currentTopic: decodeURIComponent(item.getAttribute('data-current-topic') || ''),
         files: JSON.parse(decodeURIComponent(item.getAttribute('data-files') || '%5B%5D')),
         topics: JSON.parse(decodeURIComponent(item.getAttribute('data-topics') || '%5B%5D')),
+        suggestedTitle: decodeURIComponent(item.getAttribute('data-suggested-title') || ''),
+        suggestedName: decodeURIComponent(item.getAttribute('data-suggested-name') || ''),
         actionKind: item.getAttribute('data-action-kind') || ''
     };
 }
@@ -393,7 +401,7 @@ function reviewMergeGroup(info: PendingItemInfo) {
         window.updateStatus(window.t('pending.mergeExcludeTooFew'));
         return;
     }
-    var title = window.prompt(window.t('pending.mergeTitlePrompt'), window.Path_stem(selected[0]) + '（整合）');
+    var title = window.prompt(window.t('pending.mergeTitlePrompt'), info.suggestedTitle || (window.Path_stem(selected[0]) + '（整合）'));
     if (title === null) return;
     var deleteAuthorized = window.confirm(window.t('pending.deleteOriginalsOnce') + '\n\n' + selected.join('\n'));
     window.api.mergeNoteGroup(selected, title, deleteAuthorized).then(function(result) {
@@ -410,12 +418,19 @@ function reviewMergeGroup(info: PendingItemInfo) {
 }
 
 function reviewTopicMerge(info: PendingItemInfo) {
-    if (!window.api || !window.api.suggestTopicMergeNames || !info.topics || info.topics.length !== 2) return;
+    if (!window.api || !info.topics || info.topics.length !== 2) return;
+    var suggestP: Promise<SuggestTopicMergeNamesResult | null> = window.api
+        .suggestTopicMergeNames(info.topics)
+        .catch(function() { return null; });
     window.updateStatus(window.t('pending.namingTopic'));
-    window.api.suggestTopicMergeNames(info.topics).then(function(result) {
-        if (!result || !result.success || !result.names || !result.names.length) throw new Error((result && result.message) || window.t('pending.operationFailed'));
-        var choices = result.names.map(function(item: TopicMergeSuggestion, index: number) { return (index + 1) + '. ' + item.name + ' — ' + item.reason; }).join('\n');
-        const newTopic = window.prompt(window.t('pending.chooseMergedTopic') + '\n\n' + choices, result.names[0].name);
+    suggestP.then(function(result) {
+        var names: TopicMergeSuggestion[] = (result && result.success && result.names) ? result.names.slice() : [];
+        if (!names.length && info.suggestedName) names = [{ name: info.suggestedName, reason: '' }];
+        if (!names.length) throw new Error((result && result.message) || window.t('pending.operationFailed'));
+        var choices = names.map(function(item: TopicMergeSuggestion, index: number) {
+            return (index + 1) + '. ' + item.name + (item.reason ? ' — ' + item.reason : '');
+        }).join('\n');
+        const newTopic = window.prompt(window.t('pending.chooseMergedTopic') + '\n\n' + choices, names[0].name);
         if (!newTopic) return null;
         if (!window.api.previewTopicMerge) return window.api.mergeSimilarTopics(info.topics, newTopic);
         return window.api.previewTopicMerge(info.topics, newTopic).then(function(preview: TopicMergePreview) {

@@ -155,6 +155,7 @@ var _earlyGlobals = [
     'togglePendingView',
     'toggleEditMode',
     'toggleGraphPanel',
+    'switchViewMode',
     'toggleSearchModal',
     'toggleAIPanel',
     'closeSettingsPanel',

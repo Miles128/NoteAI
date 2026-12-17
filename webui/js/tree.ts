@@ -770,11 +770,9 @@ function selectFile(path: string, fileName: string) {
         }
     }
 
-    var selectGraphPanel = document.getElementById('graph-panel');
     if (graphPanel && graphPanel.style.display !== 'none') {
         graphPanel.style.display = 'none';
-        var graphBtn = document.getElementById('titlebar-graph-btn');
-        if (graphBtn) graphBtn.classList.remove('active');
+        if (window.ViewMode && window.ViewMode.sync) window.ViewMode.sync();
     }
 
     if (window.PreviewModule && window.PreviewModule.loadFilePreview) {
@@ -856,6 +854,7 @@ window.toggleGraphPanel = function() {
         var panel = document.getElementById('graph-panel');
         if (!panel) return;
         if (panel.style.display === 'none') {
+            if (window.AssistantModule && window.AssistantModule.close) window.AssistantModule.close();
             if (window.BooksModule && window.BooksModule.close) window.BooksModule.close();
             var contentPanel = document.getElementById('content-panel');
             var previewPanel = document.getElementById('preview-panel');
@@ -893,6 +892,7 @@ window.toggleGraphPanel = function() {
                 }
             }
         }
+        if (window.ViewMode && window.ViewMode.sync) window.ViewMode.sync();
 };
 window.togglePendingLinksPanel = function() {
     if (window.SemanticWorkbenchModule && window.SemanticWorkbenchModule.show) {

@@ -1,13 +1,34 @@
 // ============================================================================
-// semantic-graph.js —— 语义关系星云图（实体/概念/文档共现网络）
-// 职责：语义图谱模式下的 D3 力导向渲染、scope 控件、缩放交互与点击导航。
+// semantic-graph.ts —— 语义关系星云图（实体/概念/文档共现网络）
+// 职责：语义图谱模式下的 D3 渲染、物理布局编排、scope 控件、缩放交互与点击导航。
 // 对外：window.SemanticGraphModule
-//   数据:  load / getState
-//   交互:  zoomIn / zoomOut / zoomReset / refresh / setModeActive
+//   数据:  load / refresh
+//   交互:  zoomIn / zoomOut / zoomReset / setModeActive
 // 依赖（调用时动态读取，无加载期耦合）：
 //   window.api.getSemanticGraphData、window.AppState、window.t
 //   window.SemanticWorkbenchModule.openObject、window.TreeModule.selectFile
+// 布局 / 几何 / 标签纯函数拆至 semantic-graph-layout.ts。
 // ============================================================================
+import {
+    SemanticLayoutMode,
+    SemanticLabelMode,
+    SemanticLayoutConfig,
+    loadSemanticLayoutConfig,
+    saveSemanticLayoutConfig,
+    semanticNodeRadius,
+    semanticEdgeWidth,
+    semanticBaseEdgeOpacity,
+    semanticEdgePath,
+    semanticFitTransform,
+    buildSemanticSimulation,
+    computeAutoLabels,
+    computeFocusLabelSet,
+    setSemanticNodeScale,
+    semanticShortName,
+    semanticLabelFontSize,
+    semanticIsHubLabel,
+    endId,
+} from './semantic-graph-layout';
 
 // ============================================================================
 // 类型声明
@@ -67,6 +88,7 @@ interface SemanticRelationType {
     label?: string;
     dimension?: string;
     pending?: boolean;
+    directed?: boolean;
 }
 
 /** 关系维度的边样式 */
@@ -89,6 +111,15 @@ interface SemanticGraphNode {
     description?: string;
     x?: number;
     y?: number;
+    fx?: number | null;
+    fy?: number | null;
+    vx?: number;
+    vy?: number;
+    index?: number;
+    weight?: number;
+    _deg?: number;
+    _autoLabel?: boolean;
+    _dragging?: boolean;
 }
 
 /** 图谱边：端点可能是 id 字符串，也可能已被力导向替换成节点对象 */
@@ -99,6 +130,8 @@ interface SemanticGraphEdge {
     weight?: number;
     pending?: boolean;
     pending_ids?: string[];
+    _curve?: number;
+    _arrow?: boolean;
 }
 
 /** get_semantic_graph_data 的返回（前端只读取 nodes / edges） */
@@ -222,50 +255,90 @@ var _state = {
     relationTypes: null as SemanticRelationType[] | null,
     // 双击节点展开一跳：以该对象为中心并入邻居。
     centerId: '',
-    // 宏观布局：force（力导向）| hierarchy（分层）| cluster（主题聚类）| category（类别分组）。
-    layout: 'force'
+    // 宏观布局：force（紧凑星云）| hierarchy（分层）| cluster（主题聚类）| category（类别分组）。
+    layout: 'force' as SemanticLayoutMode
 };
 
+var _layoutConfig: SemanticLayoutConfig = loadSemanticLayoutConfig();
+var _renderNodes: SemanticGraphNode[] = [];
+var _renderLinks: SemanticGraphEdge[] = [];
+var _renderWidth = 800;
+var _renderHeight = 560;
+var _dragBehavior: any = null;
 var _data: SemanticGraphData | null = null;
 var _typeMap: Record<string, SemanticRelationType> = {};
 var _selectedNode: SemanticGraphNode | null = null;
+var _hoverNode: SemanticGraphNode | null = null;
 var _pendingFocus: string | null = null;
 var _svg: SemanticGraphSelection | null = null;
 var _simulation: SemanticGraphSimulation | null = null;
 var _zoom: SemanticGraphZoom | null = null;
 var _rootG: SemanticGraphSelection | null = null;
+var _hullsG: SemanticGraphSelection | null = null;
 var _nodesG: SemanticGraphSelection | null = null;
 var _edgesG: SemanticGraphSelection | null = null;
+var _edgeHitG: SemanticGraphSelection | null = null;
 var _linkEls: SemanticGraphSelection | null = null;
+var _edgeHitEls: SemanticGraphSelection | null = null;
 var _nodeEls: SemanticGraphSelection | null = null;
+var _hullItems: Array<{
+    key: string;
+    nodes: SemanticGraphNode[];
+    bbox: { x1: number; y1: number; x2: number; y2: number } | null;
+    rect: SemanticGraphSelection;
+    label: SemanticGraphSelection;
+}> = [];
 // 两节点路径模式：依次点击起点、终点后高亮最短路（PRD §10.3）。
 var _pathMode = false;
 var _pathStart: SemanticGraphNode | null = null;
+var _pathHighlight: { nodeIds: Record<string, boolean>; hops: SemanticGraphPathHop[] } | null = null;
+var _tooltipTimer: number | null = null;
+var _currentZoomK = 1;
+var _resizeObserver: ResizeObserver | null = null;
+var _resizeTimer: number | null = null;
 
-var _ENTITY_COLORS: Record<string, string> = {
-    product: '#5B7DB1',
-    artifact: '#8fa9d0',
-    model: '#4a90d9',
-    organization: '#2f6fb3',
-    person: '#1f4e79',
-    protocol: '#9bb8e0',
-    other: '#86a9d6'
-};
-var _CONCEPT_COLOR = '#7c4dff';
-var _DOC_COLOR = '#9aa0a6';
-var _EDGE_COLOR = 'rgba(120,140,170,0.35)';
-var _HIGHLIGHT_EDGE_COLOR = 'rgba(90,120,200,0.7)';
 var _PATH_COLOR = '#e85d3a';
 
-// 关系维度 → 边样式（层级/功能/时序/对比/结构/演化，PRD §10.3）。
-var _DIMENSION_STYLES: Record<string, SemanticDimensionStyle> = {
-    '层级': { color: '#5B7DB1', dash: null },
-    '功能': { color: '#3F9E6B', dash: null },
-    '时序': { color: '#D9913C', dash: null },
-    '对比': { color: '#C45B83', dash: '5 3' },
-    '结构': { color: '#9AA0A6', dash: '2 3' },
-    '演化': { color: '#8A6AD4', dash: '7 3' }
+// 主题感知颜色全部走 CSS 自定义属性（variables.css 中定义 dark / light / paper 三套），
+// 避免 JS 硬编码导致主题切换或导出时颜色不一致。
+var _DIMENSION_ORDER = ['层级', '功能', '时序', '对比', '结构', '演化'];
+var _DIMENSION_DASH: Record<string, string | null> = {
+    '层级': null,
+    '功能': null,
+    '时序': null,
+    '对比': '5 3',
+    '结构': '2 3',
+    '演化': '7 3'
 };
+var _DIMENSION_TOKEN: Record<string, string> = {
+    '层级': '--graph-edge-hierarchy',
+    '功能': '--graph-edge-function',
+    '时序': '--graph-edge-sequence',
+    '对比': '--graph-edge-contrast',
+    '结构': '--graph-edge-structure',
+    '演化': '--graph-edge-evolution'
+};
+var _DIMENSION_FALLBACK: Record<string, string> = {
+    '层级': '#7AA2D6',
+    '功能': '#5FBF8B',
+    '时序': '#E0A65A',
+    '对比': '#D985A6',
+    '结构': '#8D97A8',
+    '演化': '#A68CE8'
+};
+var _ENTITY_TOKEN: Record<string, string> = {
+    product: '--graph-node-entity-product',
+    artifact: '--graph-node-entity-artifact',
+    model: '--graph-node-entity-model',
+    organization: '--graph-node-entity-organization',
+    person: '--graph-node-entity-person',
+    protocol: '--graph-node-entity-protocol',
+    other: '--graph-node-entity-other'
+};
+
+function _cssVar(token: string, fallback: string) {
+    return 'var(' + token + ', ' + fallback + ')';
+}
 var _DIMENSION_I18N: Record<string, string> = {
     '层级': 'graph.dimension.hierarchy',
     '功能': 'graph.dimension.function',
@@ -316,9 +389,16 @@ function _buildRequest(): SemanticGraphRequest {
 }
 
 function _nodeColor(d: SemanticGraphNode) {
-    if (d.kind === 'concept') return _CONCEPT_COLOR;
-    if (d.kind === 'doc') return _DOC_COLOR;
-    return (d.entity_type && _ENTITY_COLORS[d.entity_type]) || _ENTITY_COLORS.other;
+    if (d.kind === 'concept') return _cssVar('--graph-node-concept', '#B29AF7');
+    if (d.kind === 'doc') return _cssVar('--graph-node-doc', '#909CB0');
+    var key = d.entity_type && _ENTITY_TOKEN[d.entity_type] ? d.entity_type : 'other';
+    return _cssVar(_ENTITY_TOKEN[key], '#7A9CC6');
+}
+
+function _nodeLabelFill(d: SemanticGraphNode) {
+    if (d.kind === 'doc') return _cssVar('--graph-node-label-doc', '#8b8f94');
+    if (semanticIsHubLabel(d)) return _cssVar('--graph-node-label-hub', '#eef0f3');
+    return _cssVar('--graph-node-label', '#c6ccd5');
 }
 
 // ---- 关系类型（13 类单一事实源，后端 describe_relation_types 序列化）----
@@ -331,13 +411,13 @@ function _typeLabel(item: SemanticRelationType | null | undefined) {
 }
 
 function _dimensionColor(dimension?: string) {
-    var style = dimension ? _DIMENSION_STYLES[dimension] : null;
-    return style ? style.color : _EDGE_COLOR;
+    var dim = dimension && _DIMENSION_TOKEN[dimension] ? dimension : _FALLBACK_DIMENSION;
+    return _cssVar(_DIMENSION_TOKEN[dim], _DIMENSION_FALLBACK[dim]);
 }
 
 function _dimensionDash(dimension?: string) {
-    var style = dimension ? _DIMENSION_STYLES[dimension] : null;
-    return style ? style.dash : null;
+    if (!dimension) return null;
+    return _DIMENSION_DASH[dimension] !== undefined ? _DIMENSION_DASH[dimension] : null;
 }
 
 function _edgeColor(edge: SemanticGraphEdge | null | undefined) {
@@ -419,26 +499,23 @@ function _visibleGraph(data: SemanticGraphData | null) {
 }
 
 function _nodeRadius(d: SemanticGraphNode) {
-    if (d.kind === 'doc') return Math.max(3, Math.min(8, 2 + Math.sqrt(d.count || 1) * 0.6));
-    return Math.max(5, Math.min(22, 3 + Math.sqrt(d.count || 1) * 1.8));
+    return semanticNodeRadius(d);
 }
 
 function _edgeWidth(d: SemanticGraphEdge) {
-    return Math.max(0.5, Math.min(3.5, Math.sqrt(d.weight || 1) * 0.8));
+    return semanticEdgeWidth(d.weight);
 }
 
 function _edgeOpacity(d: SemanticGraphEdge) {
-    return d.pending ? 0.32 : 0.55;
+    return semanticBaseEdgeOpacity(d);
 }
 
 function _nodeFontSize(d: SemanticGraphNode) {
-    var r = _nodeRadius(d);
-    return (d.kind === 'doc') ? '7px' : (r > 14 ? '9px' : '8px');
+    return semanticLabelFontSize(d) + 'px';
 }
 
 function _displayName(d: SemanticGraphNode) {
-    var name = d.name || d.id;
-    return name.length > 14 ? name.slice(0, 13) + '…' : name;
+    return semanticShortName(d.name || d.id, 11);
 }
 
 function _nodeRelationBreakdown(d: SemanticGraphNode): SemanticRelationBreakdown[] {
@@ -491,6 +568,8 @@ function _hideNeighbors() {
     var panel = _neighborPanel();
     if (panel) panel.style.display = 'none';
     _selectedNode = null;
+    _hideTooltip();
+    _applyFocus();
 }
 
 function _bindNeighborPanel() {
@@ -503,6 +582,11 @@ function _bindNeighborPanel() {
     if (openBtn) openBtn.addEventListener('click', function() {
         var selected = _selectedNode;
         if (selected && _isObjectKind(selected.kind)) _openInWorkbench(selected.kind, selected.object_id);
+    });
+    var expandBtn = document.getElementById('semantic-neighbor-expand');
+    if (expandBtn) expandBtn.addEventListener('click', function() {
+        var selected = _selectedNode;
+        if (selected) _expandAround(selected);
     });
     var resetBtn = document.getElementById('semantic-neighbor-reset');
     if (resetBtn) resetBtn.addEventListener('click', function() { clearCenter(); });
@@ -536,7 +620,8 @@ function _openInWorkbench(kind: 'entity' | 'concept', objectId?: string) {
 }
 
 function _selectNode(d: SemanticGraphNode) {
-    _highlight(d);
+    _selectedNode = d;
+    _applyFocus();
     if (d.kind === 'entity' || d.kind === 'concept') _showNeighbors(d);
 }
 
@@ -573,8 +658,11 @@ function _renderNeighbors(listEl: HTMLElement, neighbors: SemanticNeighbor[]) {
         var arrow = document.createElement('span');
         arrow.className = 'semantic-neighbor-arrow';
         arrow.textContent = _directionArrow(relations);
+        var labelSpan = document.createElement('span');
+        labelSpan.className = 'semantic-neighbor-label';
+        labelSpan.textContent = nb.name || nb.id;
         nameRow.appendChild(arrow);
-        nameRow.appendChild(document.createTextNode(nb.name || nb.id));
+        nameRow.appendChild(labelSpan);
 
         var meta = document.createElement('span');
         meta.className = 'semantic-neighbor-meta';
@@ -606,17 +694,80 @@ function _renderNeighbors(listEl: HTMLElement, neighbors: SemanticNeighbor[]) {
     });
 }
 
+function _degreeOfId(id: string) {
+    var count = 0;
+    _renderLinks.forEach(function(l: SemanticGraphEdge) {
+        if (endId(l.source) === id || endId(l.target) === id) count++;
+    });
+    return count;
+}
+
+function _fillDetailMeta(d: SemanticGraphNode) {
+    var titleEl = document.getElementById('semantic-neighbor-title');
+    var subtitleEl = document.getElementById('semantic-neighbor-subtitle');
+    var descEl = document.getElementById('semantic-detail-desc');
+    var metricsEl = document.getElementById('semantic-detail-metrics');
+    var bdWrap = document.getElementById('semantic-detail-breakdown-wrap');
+    var bdEl = document.getElementById('semantic-detail-breakdown');
+    var bdCountEl = document.getElementById('semantic-detail-breakdown-count');
+    var neighborCountEl = document.getElementById('semantic-neighbor-count');
+    if (titleEl) titleEl.textContent = d.name || d.id;
+    if (subtitleEl) {
+        var sub = _nodeKindLabel(d.kind);
+        if (d.kind === 'entity' && d.entity_type) sub += ' · ' + d.entity_type;
+        if (d.kind !== 'doc' && d.topic) sub += ' · ' + d.topic;
+        subtitleEl.textContent = sub;
+    }
+    if (descEl) {
+        descEl.textContent = d.description || '';
+        descEl.hidden = !d.description;
+    }
+    if (metricsEl) {
+        var count = Number(d.count) || 0;
+        var conf = (typeof d.confidence === 'number' && d.confidence > 0)
+            ? Math.round(d.confidence * 100) + '%'
+            : '—';
+        var deg = typeof d._deg === 'number' ? d._deg : _degreeOfId(d.id);
+        metricsEl.innerHTML =
+            '<div><b>' + count + '</b><span>' + _escHtml(t('graph.semantic.mentionShort')) + '</span></div>' +
+            '<div><b>' + _escHtml(conf) + '</b><span>' + _escHtml(t('graph.semantic.confidence')) + '</span></div>' +
+            '<div><b>' + deg + '</b><span>' + _escHtml(t('graph.semantic.degreeShort')) + '</span></div>';
+    }
+    if (neighborCountEl) neighborCountEl.textContent = '';
+    if (bdWrap && bdEl) {
+        var breakdown = _localBreakdown(d).slice(0, 6);
+        if (!breakdown.length) {
+            bdWrap.hidden = true;
+            bdEl.innerHTML = '';
+        } else {
+            var maxWeight = Math.max.apply(null, breakdown.map(function(b) { return b.weight; })) || 1;
+            var html = '';
+            breakdown.forEach(function(item) {
+                var color = _dimensionColor(_typeDimension(item.code));
+                var pct = Math.max(4, Math.round((item.weight / maxWeight) * 100));
+                html += '<div class="semantic-detail-bd-row">' +
+                    '<span class="semantic-detail-bd-swatch" style="background:' + color + '"></span>' +
+                    '<span class="semantic-detail-bd-label">' + _escHtml(_typeLabel(_typeMap[item.code] || { code: item.code })) + '</span>' +
+                    '<span class="semantic-detail-bd-track"><i style="width:' + pct + '%;background:' + color + '"></i></span>' +
+                    '<span class="semantic-detail-bd-val">' + item.weight + '</span></div>';
+            });
+            bdEl.innerHTML = html;
+            bdWrap.hidden = false;
+            if (bdCountEl) bdCountEl.textContent = String(breakdown.length);
+        }
+    }
+}
+
 function _showNeighbors(d: SemanticGraphNode) {
     if (!d || !d.object_id || (d.kind !== 'entity' && d.kind !== 'concept')) return;
     var panel = _neighborPanel();
     var listEl = document.getElementById('semantic-neighbor-list');
-    var titleEl = document.getElementById('semantic-neighbor-title');
     if (!panel || !listEl) return;
     var list: HTMLElement = listEl;
     _selectedNode = d;
     togglePendingPanel(false);
-    panel.style.display = 'block';
-    if (titleEl) titleEl.textContent = (d.name || d.id) + ' · ' + t('graph.semantic.neighbors');
+    panel.style.display = 'flex';
+    _fillDetailMeta(d);
     var resetBtn = document.getElementById('semantic-neighbor-reset');
     if (resetBtn) resetBtn.style.display = _state.centerId ? '' : 'none';
     list.textContent = '';
@@ -636,7 +787,10 @@ function _showNeighbors(d: SemanticGraphNode) {
         if (_selectedNode !== d) return;
         list.textContent = '';
         if (!result || !result.success) throw new Error((result && result.message) || t('common.unknownError'));
-        _renderNeighbors(list, result.neighbors || []);
+        var neighbors = result.neighbors || [];
+        _renderNeighbors(list, neighbors);
+        var neighborCountEl = document.getElementById('semantic-neighbor-count');
+        if (neighborCountEl) neighborCountEl.textContent = String(neighbors.length);
     }).catch(function(err: Error) {
         if (_selectedNode !== d) return;
         list.textContent = '';
@@ -825,7 +979,7 @@ function togglePendingPanel(force?: boolean) {
     var panel = _pendingPanel();
     if (!panel) return;
     var open = typeof force === 'boolean' ? force : panel.style.display === 'none';
-    panel.style.display = open ? 'block' : 'none';
+    panel.style.display = open ? 'flex' : 'none';
     var btn = document.getElementById('semantic-graph-pending-btn');
     if (btn) btn.classList.toggle('active', open);
     if (open) {
@@ -857,99 +1011,6 @@ function _showPendingForEdge(edge: SemanticGraphEdge) {
     togglePendingPanel(true);
 }
 
-// ---- 宏观布局：分层（IS_A/PART_OF）与主题聚类 ----
-
-function _hierarchyLevels(nodes: SemanticGraphNode[], links: SemanticGraphEdge[]) {
-    var parents: Record<string, string[]> = {};
-    nodes.forEach(function(n: SemanticGraphNode) { parents[n.id] = []; });
-    links.forEach(function(l: SemanticGraphEdge) {
-        if (l.relation_type !== 'IS_A' && l.relation_type !== 'PART_OF') return;
-        var source = typeof l.source === 'object' ? l.source.id : l.source;
-        var target = typeof l.target === 'object' ? l.target.id : l.target;
-        if (parents[source] && parents[target]) parents[source].push(target);
-    });
-    var levels: Record<string, number> = {};
-    nodes.forEach(function(n: SemanticGraphNode) { levels[n.id] = 0; });
-    // 松弛求层级，最多 8 层并自然截断环。
-    for (var pass = 0; pass < 8; pass++) {
-        var changed = false;
-        nodes.forEach(function(n: SemanticGraphNode) {
-            (parents[n.id] || []).forEach(function(parent: string) {
-                var next = (levels[parent] || 0) + 1;
-                if (next < 8 && levels[n.id] < next) {
-                    levels[n.id] = next;
-                    changed = true;
-                }
-            });
-        });
-        if (!changed) break;
-    }
-    return levels;
-}
-
-// 类别分组键：文档 / 概念 / 实体（实体再按 entity_type 细分）。
-function _categoryKey(n: SemanticGraphNode) {
-    if (n.kind === 'doc') return 'doc';
-    if (n.kind === 'concept') return 'concept';
-    return 'entity:' + (n.entity_type || 'other');
-}
-
-function _clusterCenters(
-    nodes: SemanticGraphNode[],
-    width: number,
-    height: number,
-    keyFn: (n: SemanticGraphNode) => string
-) {
-    var keys: Record<string, boolean> = {};
-    nodes.forEach(function(n: SemanticGraphNode) {
-        var key = keyFn(n);
-        if (key) keys[key] = true;
-    });
-    var groups = Object.keys(keys);
-    var centers: Record<string, { x: number; y: number }> = {};
-    groups.forEach(function(key: string, index: number) {
-        var angle = (index / Math.max(1, groups.length)) * Math.PI * 2;
-        centers[key] = {
-            x: width / 2 + Math.cos(angle) * width * 0.28,
-            y: height / 2 + Math.sin(angle) * height * 0.28
-        };
-    });
-    return centers;
-}
-
-function _applyLayout(sim: SemanticGraphSimulation, nodes: SemanticGraphNode[], links: SemanticGraphEdge[], width: number, height: number) {
-    if (_state.layout === 'hierarchy') {
-        var levels = _hierarchyLevels(nodes, links);
-        var maxLevel = 0;
-        nodes.forEach(function(n: SemanticGraphNode) { maxLevel = Math.max(maxLevel, levels[n.id] || 0); });
-        var top = 48;
-        var bottom = Math.max(top + 40, height - 48);
-        var step = maxLevel > 0 ? (bottom - top) / maxLevel : 0;
-        sim.force('layerY', window.d3.forceY(function(d: SemanticGraphNode) {
-            return maxLevel > 0 ? top + (levels[d.id] || 0) * step : height / 2;
-        }).strength(1.1));
-        sim.force('layerX', window.d3.forceX(width / 2).strength(0.02));
-        var linkForce = sim.force('link');
-        if (linkForce) linkForce.distance(70).strength(0.08);
-        return;
-    }
-    if (_state.layout === 'cluster' || _state.layout === 'category') {
-        var keyFn: (n: SemanticGraphNode) => string = _state.layout === 'category'
-            ? _categoryKey
-            : function(n: SemanticGraphNode) { return n.topic || ''; };
-        var centers = _clusterCenters(nodes, width, height, keyFn);
-        var keyOf = keyFn;
-        sim.force('clusterX', window.d3.forceX(function(d: SemanticGraphNode) {
-            var center = centers[keyOf(d)];
-            return center ? center.x : width / 2;
-        }).strength(function(d: SemanticGraphNode) { return centers[keyOf(d)] ? 0.2 : 0.02; }));
-        sim.force('clusterY', window.d3.forceY(function(d: SemanticGraphNode) {
-            var center = centers[keyOf(d)];
-            return center ? center.y : height / 2;
-        }).strength(function(d: SemanticGraphNode) { return centers[keyOf(d)] ? 0.2 : 0.02; }));
-    }
-}
-
 function _updateLayoutLabel() {
     var btn = document.getElementById('semantic-graph-layout-btn');
     if (!btn) return;
@@ -959,7 +1020,7 @@ function _updateLayoutLabel() {
 }
 
 function cycleLayout() {
-    var order = ['force', 'hierarchy', 'cluster', 'category'];
+    var order: SemanticLayoutMode[] = ['force', 'hierarchy', 'cluster', 'category'];
     var index = order.indexOf(_state.layout);
     _state.layout = order[(index + 1) % order.length];
     _updateLayoutLabel();
@@ -983,6 +1044,16 @@ function _svgSize() {
     };
 }
 
+function _themeBgColor() {
+    try {
+        var bg = window.getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+        if (bg) return bg;
+        var bodyBg = window.getComputedStyle(document.body).backgroundColor;
+        if (bodyBg && bodyBg !== 'rgba(0, 0, 0, 0)') return bodyBg;
+    } catch (_e) { /* 忽略 */ }
+    return '#ffffff';
+}
+
 function _serializeSvg() {
     if (!_svg) return '';
     var source = _svg.node() as SVGSVGElement;
@@ -993,14 +1064,31 @@ function _serializeSvg() {
     var clones = clone.querySelectorAll('*');
     for (var i = 0; i < originals.length && i < clones.length; i++) {
         var cs = window.getComputedStyle(originals[i] as Element);
-        (clones[i] as Element).setAttribute(
+        var cloneEl = clones[i] as Element;
+        ['fill', 'stroke'].forEach(function(attr: string) {
+            var v = cloneEl.getAttribute(attr);
+            if (v && v.indexOf('var(') >= 0) {
+                cloneEl.setAttribute(attr, attr === 'fill' ? cs.fill : cs.stroke);
+            }
+        });
+        cloneEl.setAttribute(
             'style',
             'font-family:' + cs.fontFamily +
             ';font-size:' + cs.fontSize +
+            ';font-weight:' + cs.fontWeight +
             ';fill:' + cs.fill +
+            ';fill-opacity:' + cs.fillOpacity +
             ';stroke:' + cs.stroke +
             ';stroke-width:' + cs.strokeWidth +
-            ';opacity:' + cs.opacity
+            ';stroke-opacity:' + cs.strokeOpacity +
+            ';stroke-dasharray:' + cs.strokeDasharray +
+            ';stroke-linecap:' + cs.strokeLinecap +
+            ';stroke-linejoin:' + cs.strokeLinejoin +
+            ';paint-order:' + cs.paintOrder +
+            ';text-anchor:' + cs.textAnchor +
+            ';opacity:' + cs.opacity +
+            ';display:' + cs.display +
+            ';visibility:' + cs.visibility
         );
     }
     var size = _svgSize();
@@ -1009,7 +1097,7 @@ function _serializeSvg() {
     rect.setAttribute('y', '0');
     rect.setAttribute('width', String(size.width));
     rect.setAttribute('height', String(size.height));
-    rect.setAttribute('fill', '#ffffff');
+    rect.setAttribute('fill', _themeBgColor());
     clone.insertBefore(rect, clone.firstChild);
     return '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(clone);
 }
@@ -1048,7 +1136,7 @@ function exportPng() {
             canvas.height = Math.round(size.height * scale);
             var ctx = canvas.getContext('2d');
             if (!ctx) return;
-            ctx.fillStyle = '#ffffff';
+            ctx.fillStyle = _themeBgColor();
             ctx.fillRect(0, 0, canvas.width, canvas.height);
             ctx.setTransform(scale, 0, 0, scale, 0, 0);
             ctx.drawImage(img, 0, 0, size.width, size.height);
@@ -1071,10 +1159,351 @@ function _clearSvg() {
         _svg.remove();
         _svg = null;
     }
-    _rootG = _nodesG = _edgesG = null;
-    _linkEls = _nodeEls = null;
+    _rootG = _hullsG = _nodesG = _edgesG = _edgeHitG = null;
+    _linkEls = _edgeHitEls = _nodeEls = null;
+    _hullItems = [];
     _pathStart = null;
+    _pathHighlight = null;
+    _hoverNode = null;
+    _currentZoomK = 1;
+    _hideTooltip();
     _zoom = null;
+    _renderNodes = [];
+    _renderLinks = [];
+    _dragBehavior = null;
+}
+
+function _updatePositions() {
+    if (_nodeEls) {
+        _nodeEls.attr('transform', function(d: SemanticGraphNode) { return 'translate(' + d.x + ',' + d.y + ')'; });
+    }
+    if (_linkEls) {
+        _linkEls.attr('d', function(d: SemanticGraphEdge) { return semanticEdgePath(d); });
+    }
+    if (_edgeHitEls) {
+        _edgeHitEls.attr('d', function(d: SemanticGraphEdge) { return semanticEdgePath(d); });
+    }
+    _updateHulls();
+}
+
+function _fitView(animated?: boolean) {
+    if (!_svg || !_zoom || !_renderNodes.length) return;
+    var hullBoxes: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+    _hullItems.forEach(function(item) {
+        if (item.bbox) hullBoxes.push(item.bbox);
+    });
+    var tr = semanticFitTransform(_renderNodes, _renderWidth, _renderHeight, {
+        includesLabels: _layoutConfig.labelMode !== 'none',
+        hulls: hullBoxes
+    });
+    if (animated) {
+        _svg.transition().duration(420).call(_zoom.transform, tr);
+    } else {
+        _svg.call(_zoom.transform, tr);
+    }
+}
+
+function _attachSemanticDrag(nodeEls: SemanticGraphSelection, simulation: any) {
+    if (!window.d3 || !window.d3.drag) return;
+    _dragBehavior = window.d3.drag()
+        .on('start', function(ev: any, d: SemanticGraphNode) {
+            if (ev.sourceEvent) ev.sourceEvent.stopPropagation();
+            if (!simulation) return;
+            d._dragging = true;
+            d.fx = d.x;
+            d.fy = d.y;
+            simulation.alphaTarget(0.12);
+            simulation.alpha(0.32).restart();
+        })
+        .on('drag', function(ev: any, d: SemanticGraphNode) {
+            d.fx = ev.x;
+            d.fy = ev.y;
+            d.x = ev.x;
+            d.y = ev.y;
+            if (!simulation) _updatePositions();
+        })
+        .on('end', function(ev: any, d: SemanticGraphNode) {
+            if (simulation) simulation.alphaTarget(0);
+            d.fx = ev.x;
+            d.fy = ev.y;
+            d._dragging = false;
+        });
+    nodeEls.call(_dragBehavior);
+}
+
+var _densityTimer: number | null = null;
+var _nodeSizeTimer: number | null = null;
+
+function _syncSemanticControls() {
+    var densityEl = document.getElementById('semantic-graph-density') as HTMLInputElement | null;
+    var densityVal = document.getElementById('semantic-graph-density-val');
+    var nodeSizeEl = document.getElementById('semantic-graph-node-size') as HTMLInputElement | null;
+    var nodeSizeVal = document.getElementById('semantic-graph-node-size-val');
+    var labelEl = document.getElementById('semantic-graph-labels') as HTMLSelectElement | null;
+    if (densityEl) densityEl.value = String(_layoutConfig.density);
+    if (densityVal) densityVal.textContent = String(_layoutConfig.density) + '%';
+    if (nodeSizeEl) nodeSizeEl.value = String(Math.round(_layoutConfig.nodeScale * 100));
+    if (nodeSizeVal) nodeSizeVal.textContent = Math.round(_layoutConfig.nodeScale * 100) + '%';
+    if (labelEl) labelEl.value = _layoutConfig.labelMode;
+    setSemanticNodeScale(_layoutConfig.nodeScale);
+    _updateLayoutLabel();
+}
+
+function _isInsideEl(target: EventTarget | null, selector: string) {
+    return !!(target && target instanceof Element && target.closest(selector));
+}
+
+function toggleScopeFilter(force?: boolean) {
+    var pop = document.getElementById('semantic-scope-popover');
+    if (!pop) return;
+    var open = typeof force === 'boolean' ? force : pop.hidden;
+    pop.hidden = !open;
+    if (open) {
+        var menu = document.getElementById('semantic-export-menu');
+        if (menu) menu.hidden = true;
+    }
+}
+
+function toggleExportMenu(force?: boolean) {
+    var menu = document.getElementById('semantic-export-menu');
+    if (!menu) return;
+    var open = typeof force === 'boolean' ? force : menu.hidden;
+    menu.hidden = !open;
+    if (open) {
+        var pop = document.getElementById('semantic-scope-popover');
+        if (pop) pop.hidden = true;
+    }
+}
+
+function _zoomToNode(d: SemanticGraphNode) {
+    if (!_svg || !_zoom || typeof d.x !== 'number' || typeof d.y !== 'number') return;
+    var scale = Math.max(0.9, Math.min(1.6, (_currentZoomK || 1) * 1.05));
+    var tr = window.d3.zoomIdentity
+        .translate(_renderWidth / 2, _renderHeight / 2)
+        .scale(scale)
+        .translate(-d.x, -d.y);
+    _svg.transition().duration(420).call(_zoom.transform, tr);
+}
+
+function _disconnectGraphResize() {
+    if (_resizeObserver) {
+        _resizeObserver.disconnect();
+        _resizeObserver = null;
+    }
+    if (_resizeTimer !== null) {
+        clearTimeout(_resizeTimer);
+        _resizeTimer = null;
+    }
+}
+
+function _observeGraphResize() {
+    _disconnectGraphResize();
+    var container = _container();
+    if (!container || typeof ResizeObserver === 'undefined') return;
+    _resizeObserver = new ResizeObserver(function() {
+        if (_resizeTimer !== null) clearTimeout(_resizeTimer);
+        _resizeTimer = window.setTimeout(function() {
+            _resizeTimer = null;
+            if (!_data || !_svg) return;
+            var c = _container();
+            if (!c || !c.clientWidth || !c.clientHeight) return;
+            _render(_data);
+            _updateStats(_data);
+            _renderLegend(_data);
+        }, 160);
+    });
+    _resizeObserver.observe(container);
+}
+
+function _bindSemanticControls() {
+    var controls = document.getElementById('graph-semantic-controls');
+    if (!controls || controls.dataset.semanticBound === '1') return;
+    controls.dataset.semanticBound = '1';
+    var densityEl = document.getElementById('semantic-graph-density') as HTMLInputElement | null;
+    var densityVal = document.getElementById('semantic-graph-density-val');
+    if (densityEl) {
+        var densityInput = densityEl;
+        densityInput.value = String(_layoutConfig.density);
+        densityInput.addEventListener('input', function() {
+            var v = parseInt(densityInput.value, 10);
+            if (!Number.isFinite(v)) v = 78;
+            _layoutConfig.density = Math.max(20, Math.min(100, v));
+            if (densityVal) densityVal.textContent = String(_layoutConfig.density) + '%';
+            if (_densityTimer !== null) {
+                clearTimeout(_densityTimer);
+                _densityTimer = null;
+            }
+            _densityTimer = window.setTimeout(function() {
+                _densityTimer = null;
+                saveSemanticLayoutConfig(_layoutConfig);
+                if (_data && _svg) {
+                    _render(_data);
+                    _updateStats(_data);
+                    _renderLegend(_data);
+                }
+            }, 70);
+        });
+    }
+    var nodeSizeEl = document.getElementById('semantic-graph-node-size') as HTMLInputElement | null;
+    var nodeSizeVal = document.getElementById('semantic-graph-node-size-val');
+    if (nodeSizeEl) {
+        var nodeSizeInput = nodeSizeEl;
+        nodeSizeInput.value = String(Math.round(_layoutConfig.nodeScale * 100));
+        nodeSizeInput.addEventListener('input', function() {
+            var v = parseInt(nodeSizeInput.value, 10);
+            if (!Number.isFinite(v)) v = 80;
+            var percent = Math.max(40, Math.min(150, v));
+            _layoutConfig.nodeScale = percent / 100;
+            if (nodeSizeVal) nodeSizeVal.textContent = percent + '%';
+            if (_nodeSizeTimer !== null) {
+                clearTimeout(_nodeSizeTimer);
+                _nodeSizeTimer = null;
+            }
+            _nodeSizeTimer = window.setTimeout(function() {
+                _nodeSizeTimer = null;
+                setSemanticNodeScale(_layoutConfig.nodeScale);
+                saveSemanticLayoutConfig(_layoutConfig);
+                if (_data && _svg) {
+                    _render(_data);
+                    _updateStats(_data);
+                    _renderLegend(_data);
+                }
+            }, 70);
+        });
+    }
+    var labelEl = document.getElementById('semantic-graph-labels') as HTMLSelectElement | null;
+    if (labelEl) {
+        var labelSelect = labelEl;
+        labelSelect.addEventListener('change', function() {
+            var v = labelSelect.value;
+            if (v !== 'auto' && v !== 'all' && v !== 'none') v = 'auto';
+            _layoutConfig.labelMode = v as SemanticLabelMode;
+            saveSemanticLayoutConfig(_layoutConfig);
+            computeAutoLabels(_renderNodes, _layoutConfig.labelMode);
+            _applyFocus();
+        });
+    }
+    var fitBtn = document.getElementById('semantic-graph-fit-btn');
+    if (fitBtn) fitBtn.addEventListener('click', function() { _fitView(true); });
+    var searchEl = document.getElementById('semantic-graph-search') as HTMLInputElement | null;
+    if (searchEl) {
+        var searchInput = searchEl;
+        searchInput.addEventListener('keydown', function(ev: KeyboardEvent) {
+            if (ev.key === 'Escape') {
+                searchInput.value = '';
+                searchInput.blur();
+                return;
+            }
+            if (ev.key !== 'Enter') return;
+            var raw = searchInput.value.trim();
+            var q = raw.toLowerCase();
+            if (!q) return;
+            var found: any = null;
+            for (var si = 0; si < _renderNodes.length; si++) {
+                if (String(_renderNodes[si].name || '').toLowerCase().indexOf(q) >= 0) {
+                    found = _renderNodes[si];
+                    break;
+                }
+            }
+            if (!found) {
+                if (window.ToastModule && window.ToastModule.error) {
+                    window.ToastModule.error(t('graph.semantic.searchNoResult', { query: raw }));
+                }
+                return;
+            }
+            if (_pathMode) _setPathMode(false);
+            _selectedNode = found;
+            _applyFocus();
+            if (found.kind === 'entity' || found.kind === 'concept') _showNeighbors(found);
+            _zoomToNode(found);
+            searchInput.blur();
+        });
+    }
+    var scopeEl = document.getElementById('semantic-graph-scope');
+    if (scopeEl) scopeEl.addEventListener('change', function() { refresh(); });
+    var docsEl = document.getElementById('semantic-graph-docs');
+    if (docsEl) docsEl.addEventListener('change', function() { refresh(); });
+    var limitEl = document.getElementById('semantic-graph-limit');
+    if (limitEl) limitEl.addEventListener('change', function() { refresh(); });
+    document.addEventListener('click', function(ev: MouseEvent) {
+        if (!_isInsideEl(ev.target, '.semantic-scope-wrap')) {
+            var pop = document.getElementById('semantic-scope-popover');
+            if (pop) pop.hidden = true;
+        }
+        if (!_isInsideEl(ev.target, '.semantic-export-wrap') || _isInsideEl(ev.target, '.semantic-export-item')) {
+            var menu = document.getElementById('semantic-export-menu');
+            if (menu) menu.hidden = true;
+        }
+    });
+}
+
+function _createNodeShape(sel: SemanticGraphSelection, d: SemanticGraphNode) {
+    var r = _nodeRadius(d);
+    sel.append('circle')
+        .attr('class', 'node-hit')
+        .attr('r', r + 7)
+        .attr('fill', 'transparent');
+    sel.append('circle')
+        .attr('class', 'node-halo')
+        .attr('r', r + 2.6);
+    if (d.kind === 'concept') {
+        var s = r * 0.8;
+        sel.append('rect')
+            .attr('class', 'node-shape')
+            .attr('x', -s).attr('y', -s)
+            .attr('width', s * 2).attr('height', s * 2)
+            .attr('rx', 1.5)
+            .attr('transform', 'rotate(45)')
+            .attr('fill', _nodeColor(d));
+    } else if (d.kind === 'doc') {
+        var ds = Math.max(2.4, r);
+        sel.append('rect')
+            .attr('class', 'node-shape node-shape-doc')
+            .attr('x', -ds).attr('y', -ds)
+            .attr('width', ds * 2).attr('height', ds * 2)
+            .attr('rx', 1.8)
+            .attr('fill', 'var(--surface)')
+            .attr('stroke', _nodeColor(d))
+            .attr('stroke-width', 1.35);
+    } else {
+        sel.append('circle')
+            .attr('class', 'node-shape')
+            .attr('r', r)
+            .attr('fill', _nodeColor(d))
+            .attr('stroke', _nodeColor(d))
+            .attr('stroke-width', 0.6);
+    }
+    sel.append('circle')
+        .attr('class', 'node-ring')
+        .attr('r', r + 4.5)
+        .attr('stroke', _nodeColor(d))
+        .attr('stroke-width', 1.6)
+        .style('opacity', 0);
+    sel.append('text')
+        .attr('class', 'node-label')
+        .attr('dy', r + 10.5)
+        .attr('text-anchor', 'middle')
+        .attr('font-size', _nodeFontSize(d))
+        .attr('font-weight', d.kind === 'doc' ? '400' : (semanticIsHubLabel(d) ? '600' : '450'))
+        .attr('fill', _nodeLabelFill(d))
+        .style('pointer-events', 'none')
+        .text(_displayName(d));
+}
+
+function _bindEdgeInteraction(selection: SemanticGraphSelection) {
+    selection
+        .on('mouseenter', function(evt: MouseEvent, d: SemanticGraphEdge) {
+            if (_hoverNode) return;
+            _showEdgeTooltip(d, evt);
+        })
+        .on('mousemove', function(evt: MouseEvent) { _positionTooltip(evt); })
+        .on('mouseleave', function() {
+            if (!_hoverNode) _hideTooltip();
+        })
+        .on('click', function(evt: MouseEvent, d: SemanticGraphEdge) {
+            evt.stopPropagation();
+            if (d.pending) _showPendingForEdge(d);
+        });
 }
 
 function _render(data: SemanticGraphData | null) {
@@ -1082,9 +1511,10 @@ function _render(data: SemanticGraphData | null) {
     var container = _container();
     if (!container || !body) return;
     container.style.display = 'block';
-    // 清理 G3 渲染的 svg（本面板 body 内可能已有其他 svg）
+    // 清理 G3 渲染的 svg 与上一次渲染的空态占位
     _clearSvg();
     body.querySelectorAll('svg').forEach(function(s) { s.remove(); });
+    container.innerHTML = '';
 
     var visible = _visibleGraph(data);
     if (!visible.nodes.length) {
@@ -1094,9 +1524,13 @@ function _render(data: SemanticGraphData | null) {
 
     var width = container.clientWidth || body.clientWidth || 800;
     var height = container.clientHeight || body.clientHeight || 560;
+    _renderWidth = width;
+    _renderHeight = height;
+    setSemanticNodeScale(_layoutConfig.nodeScale);
 
     var svgEl: SemanticGraphSelection = window.d3.select(container)
         .append('svg')
+        .attr('id', 'semantic-graph-svg')
         .attr('width', width)
         .attr('height', height)
         .style('display', 'block')
@@ -1105,19 +1539,47 @@ function _render(data: SemanticGraphData | null) {
     _svg = svgEl;
 
     _zoom = window.d3.zoom()
-        .scaleExtent([0.25, 6])
+        .scaleExtent([0.2, 6])
         .on('zoom', function(evt: { transform: { k: number } }) {
+            _currentZoomK = evt.transform.k;
             if (_rootG) _rootG.attr('transform', evt.transform);
             var pct = document.getElementById('semantic-graph-zoom-percent');
             if (pct) pct.textContent = Math.round(evt.transform.k * 100) + '%';
         });
     svgEl.call(_zoom);
+    svgEl.on('dblclick.zoom', null);
 
-    _rootG = svgEl.append('g');
-    _edgesG = _rootG.append('g');
-    _nodesG = _rootG.append('g');
+    var defs = svgEl.append('defs');
+    _DIMENSION_ORDER.forEach(function(dim: string, idx: number) {
+        defs.append('marker')
+            .attr('id', 'semantic-arrow-dim-' + idx)
+            .attr('viewBox', '0 -4 9 8')
+            .attr('refX', 8).attr('refY', 0)
+            .attr('markerWidth', 7).attr('markerHeight', 7)
+            .attr('markerUnits', 'userSpaceOnUse')
+            .attr('orient', 'auto')
+            .append('path')
+            .attr('d', 'M0,-3.2 L8,0 L0,3.2 Z')
+            .attr('fill', _dimensionColor(dim));
+    });
+    defs.append('marker')
+        .attr('id', 'semantic-arrow-path')
+        .attr('viewBox', '0 -4 9 8')
+        .attr('refX', 8).attr('refY', 0)
+        .attr('markerWidth', 7).attr('markerHeight', 7)
+        .attr('markerUnits', 'userSpaceOnUse')
+        .attr('orient', 'auto')
+        .append('path')
+        .attr('d', 'M0,-3.2 L8,0 L0,3.2 Z')
+        .attr('fill', _PATH_COLOR);
 
-    var links = visible.links.map(function(e: SemanticGraphEdge) {
+    _rootG = svgEl.append('g').attr('class', 'semantic-graph-root');
+    _hullsG = _rootG.append('g').attr('class', 'semantic-cluster-hulls');
+    _edgesG = _rootG.append('g').attr('class', 'semantic-graph-edges');
+    _edgeHitG = _rootG.append('g').attr('class', 'semantic-graph-edge-hits');
+    _nodesG = _rootG.append('g').attr('class', 'semantic-graph-nodes');
+
+    var links: SemanticGraphEdge[] = visible.links.map(function(e: SemanticGraphEdge) {
         return {
             source: e.source,
             target: e.target,
@@ -1127,115 +1589,392 @@ function _render(data: SemanticGraphData | null) {
             pending_ids: e.pending_ids || []
         };
     });
-    var nodes = visible.nodes.map(function(n: SemanticGraphNode) {
+    var nodes: SemanticGraphNode[] = visible.nodes.map(function(n: SemanticGraphNode) {
         return Object.assign({}, n, { weight: n.count || 1 });
     });
     var idIndex: Record<string, SemanticGraphNode> = {};
     nodes.forEach(function(n: SemanticGraphNode) { idIndex[n.id] = n; });
     links = links.filter(function(l: SemanticGraphEdge) {
-        return idIndex[String(l.source)] && idIndex[String(l.target)];
+        return idIndex[endId(l.source)] && idIndex[endId(l.target)];
     });
+    _renderNodes = nodes;
+    _renderLinks = links;
 
-    var linkEls = _edgesG.selectAll('line').data(links).enter().append('line')
+    var layoutResult = buildSemanticSimulation(nodes, links, width, height, {
+        layout: _state.layout,
+        density: _layoutConfig.density,
+        d3: window.d3
+    });
+    var simulation: any = layoutResult.simulation;
+    _simulation = simulation;
+
+    // 聚类 / 类别分组底纹与分组标签
+    if ((_state.layout === 'cluster' || _state.layout === 'category') && _hullsG) {
+        var hullsGroup = _hullsG;
+        Object.keys(layoutResult.groups).forEach(function(key: string, idx: number) {
+            var color = _dimensionColor(_DIMENSION_ORDER[idx % _DIMENSION_ORDER.length]);
+            var rect = hullsGroup.append('rect')
+                .attr('class', 'semantic-cluster-hull')
+                .attr('rx', 14).attr('ry', 14)
+                .attr('stroke', color).attr('fill', color);
+            var label = hullsGroup.append('text')
+                .attr('class', 'semantic-cluster-label')
+                .text(_groupDisplayName(key, _state.layout));
+            _hullItems.push({
+                key: key,
+                nodes: layoutResult.groups[key],
+                bbox: null,
+                rect: rect,
+                label: label
+            });
+        });
+    }
+
+    var linkEls = _edgesG.selectAll('path.edge').data(links).enter().append('path')
+        .attr('class', function(d: SemanticGraphEdge) { return 'edge' + (d.pending ? ' is-pending' : ''); })
+        .attr('fill', 'none')
         .attr('stroke', function(d: SemanticGraphEdge) { return _edgeColor(d); })
         .attr('stroke-width', function(d: SemanticGraphEdge) { return _edgeWidth(d); })
         .attr('stroke-dasharray', function(d: SemanticGraphEdge) { return _edgeDash(d); })
+        .attr('stroke-linecap', 'round')
         .style('opacity', function(d: SemanticGraphEdge) { return _edgeOpacity(d); });
 
-    // 边 tooltip：关系类型 + 共现强度（维度颜色见左侧过滤面板）。
-    linkEls.append('title').text(function(d: SemanticGraphEdge) {
-        var label = _typeLabel(_typeMap[d.relation_type] || { code: d.relation_type });
-        return label + ' ×' + d.weight + (d.pending ? ' · ' + t('graph.semantic.pendingBadge') : '');
-    });
-
-    // 点击 pending 边：打开待确认关系面板并定位。
-    linkEls.on('click', function(evt: MouseEvent, d: SemanticGraphEdge) {
-        if (!d.pending) return;
-        evt.stopPropagation();
-        _showPendingForEdge(d);
-    });
+    var edgeHitEls = _edgeHitG.selectAll('path.edge-hit').data(links).enter().append('path')
+        .attr('class', 'edge-hit')
+        .attr('fill', 'none');
+    _bindEdgeInteraction(edgeHitEls);
 
     var nodeEls = _nodesG.selectAll('g').data(nodes).enter().append('g')
         .attr('class', function(d: SemanticGraphNode) { return 'semantic-graph-node semantic-graph-node-' + (d.kind || 'object'); })
         .style('cursor', 'pointer');
-
-    nodeEls.append('circle')
-        .attr('r', function(d: SemanticGraphNode) { return _nodeRadius(d); })
-        .attr('fill', function(d: SemanticGraphNode) { return _nodeColor(d); })
-        .attr('stroke', 'rgba(255,255,255,0.85)')
-        .attr('stroke-width', 1);
-
-    nodeEls.append('text')
-        .attr('dy', function(d: SemanticGraphNode) { return _nodeRadius(d) + 11; })
-        .attr('text-anchor', 'middle')
-        .attr('font-size', function(d: SemanticGraphNode) { return _nodeFontSize(d); })
-        .attr('fill', function(d: SemanticGraphNode) {
-            return d.kind === 'concept' ? 'var(--color-tag, #6a3de8)' : 'var(--text-muted, #777)';
-        })
-        .style('pointer-events', 'none')
-        .text(function(d: SemanticGraphNode) { return _displayName(d); });
-
-    nodeEls.append('title').text(function(d: SemanticGraphNode) { return _nodeTooltip(d); });
-
-    nodeEls.on('click', function(evt: MouseEvent, d: SemanticGraphNode) {
-        evt.stopPropagation();
-        _onNodeClick(d);
+    nodeEls.each(function(this: unknown, d: SemanticGraphNode) {
+        _createNodeShape(window.d3.select(this), d);
     });
 
-    nodeEls.on('dblclick', function(evt: MouseEvent, d: SemanticGraphNode) {
+    nodeEls.on('mouseenter', function(evt: MouseEvent, d: SemanticGraphNode) {
+        _hoverNode = d;
+        _applyFocus();
+        _showNodeTooltip(d, evt);
+    }).on('mousemove', function(evt: MouseEvent) {
+        _positionTooltip(evt);
+    }).on('mouseleave', function(_evt: MouseEvent, d: SemanticGraphNode) {
+        if (_hoverNode !== d) return;
+        _hoverNode = null;
+        _hideTooltip();
+        _applyFocus();
+    }).on('click', function(evt: MouseEvent, d: SemanticGraphNode) {
+        evt.stopPropagation();
+        _onNodeClick(d);
+    }).on('dblclick', function(evt: MouseEvent, d: SemanticGraphNode) {
         evt.stopPropagation();
         _expandAround(d);
     });
 
     _linkEls = linkEls;
+    _edgeHitEls = edgeHitEls;
     _nodeEls = nodeEls;
     _pathStart = null;
 
-    var simulation: SemanticGraphSimulation = window.d3.forceSimulation(nodes)
-        .force('link', window.d3.forceLink(links).id(function(d: SemanticGraphNode) { return d.id; })
-            .distance(function(l: SemanticGraphLink) { return Math.max(40, 110 - (l.weight || 1) * 4); })
-            .strength(0.35))
-        .force('charge', window.d3.forceManyBody().strength(-160))
-        .force('collide', window.d3.forceCollide().radius(function(d: SemanticGraphNode) { return _nodeRadius(d) + 14; }))
-        .force('center', window.d3.forceCenter(width / 2, height / 2))
-        .on('tick', function() {
-            linkEls
-                .attr('x1', function(d: SemanticGraphLink) { return d.source.x; })
-                .attr('y1', function(d: SemanticGraphLink) { return d.source.y; })
-                .attr('x2', function(d: SemanticGraphLink) { return d.target.x; })
-                .attr('y2', function(d: SemanticGraphLink) { return d.target.y; });
-            nodeEls.attr('transform', function(d: SemanticGraphNode) { return 'translate(' + d.x + ',' + d.y + ')'; });
-        });
-    _simulation = simulation;
+    _updatePositions();
+    simulation.on('tick', _updatePositions);
+    _attachSemanticDrag(nodeEls, simulation);
+    computeAutoLabels(nodes, _layoutConfig.labelMode);
+    _applyFocus();
+    _fitView(false);
 
-    _applyLayout(simulation, nodes, links, width, height);
-
-    // 点击空白取消高亮
+    // 点击空白：取消焦点与详情；路径模式下回到选起点提示
     svgEl.on('click', function() {
-        _highlight(null);
+        _hoverNode = null;
+        _hideTooltip();
         if (_pathMode) {
-            _clearPathHighlight();
+            _pathHighlight = null;
             _pathStart = null;
             _pathHint(t('graph.semantic.pathStart'));
         }
+        _selectedNode = null;
+        var panel = _neighborPanel();
+        if (panel) panel.style.display = 'none';
+        _applyFocus();
     });
+    svgEl.on('dblclick', function() { _fitView(true); });
 }
 
 function _highlight(activeNode: SemanticGraphNode | null) {
-    if (!_svg || !_nodesG || !_edgesG || !_data) return;
-    _nodesG.selectAll('g').each(function(this: unknown, d: SemanticGraphNode) {
-        window.d3.select(this).select('circle').attr('stroke',
-            activeNode && d.id === activeNode.id ? _PATH_COLOR : 'rgba(255,255,255,0.85)');
+    if (activeNode) _selectedNode = activeNode;
+    _applyFocus();
+}
+
+function _escHtml(s: any): string {
+    return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function _nodeKindLabel(kind?: string) {
+    if (kind === 'concept') return t('graph.semantic.concept');
+    if (kind === 'doc') return t('graph.semantic.doc');
+    return t('graph.semantic.entity');
+}
+
+function _typeDimension(code?: string) {
+    var item = code ? _typeMap[code] : null;
+    return (item && item.dimension) || _FALLBACK_DIMENSION;
+}
+
+function _dimensionLabel(dim: string) {
+    var key = _DIMENSION_I18N[dim];
+    return key ? t(key) : dim;
+}
+
+function _localBreakdown(d: SemanticGraphNode): Array<{ code: string; weight: number }> {
+    var counts: Record<string, number> = {};
+    _renderLinks.forEach(function(e: SemanticGraphEdge) {
+        if (endId(e.source) !== d.id && endId(e.target) !== d.id) return;
+        counts[e.relation_type] = (counts[e.relation_type] || 0) + (e.weight || 1);
     });
-    _edgesG.selectAll('line')
-        .attr('stroke', function(l: SemanticGraphLink) {
-            if (!activeNode) return _edgeColor(l);
-            return (l.source.id === activeNode.id || l.target.id === activeNode.id) ? _HIGHLIGHT_EDGE_COLOR : _edgeColor(l);
-        })
-        .style('opacity', function(l: SemanticGraphLink) {
-            if (!activeNode) return _edgeOpacity(l);
-            return (l.source.id === activeNode.id || l.target.id === activeNode.id) ? 0.95 : 0.15;
+    return Object.keys(counts).map(function(code) {
+        return { code: code, weight: counts[code] };
+    }).sort(function(a, b) { return b.weight - a.weight; });
+}
+
+function _shapeSwatchHtml(d: SemanticGraphNode, size: number) {
+    var color = _nodeColor(d);
+    if (d.kind === 'concept') {
+        return '<span class="semantic-tt-diamond" style="width:' + Math.round(size * 0.78) + 'px;height:' + Math.round(size * 0.78) +
+            'px;background:' + color + '"></span>';
+    }
+    if (d.kind === 'doc') {
+        return '<span class="semantic-tt-doc" style="width:' + size + 'px;height:' + size + 'px;border-color:' + color + '"></span>';
+    }
+    return '<span class="semantic-tt-dot" style="width:' + size + 'px;height:' + size + 'px;background:' + color + '"></span>';
+}
+
+function _graphTooltip(): HTMLElement | null {
+    var body = _graphBody();
+    if (!body) return null;
+    var el = document.getElementById('semantic-graph-tooltip');
+    if (!el) {
+        el = document.createElement('div');
+        el.id = 'semantic-graph-tooltip';
+        el.className = 'semantic-graph-tooltip';
+        el.style.display = 'none';
+        body.appendChild(el);
+    }
+    return el;
+}
+
+function _positionTooltip(evt: MouseEvent) {
+    var body = _graphBody();
+    var el = _graphTooltip();
+    if (!body || !el || el.style.display === 'none') return;
+    var rect = body.getBoundingClientRect();
+    var tw = el.offsetWidth || 252;
+    var th = el.offsetHeight || 100;
+    var x = evt.clientX - rect.left + 16;
+    var y = evt.clientY - rect.top + 16;
+    if (x + tw > rect.width - 10) x = evt.clientX - rect.left - tw - 14;
+    if (y + th > rect.height - 10) y = evt.clientY - rect.top - th - 14;
+    x = Math.max(8, Math.min(Math.max(8, rect.width - tw - 8), x));
+    y = Math.max(8, Math.min(Math.max(8, rect.height - th - 8), y));
+    el.style.left = Math.round(x) + 'px';
+    el.style.top = Math.round(y) + 'px';
+}
+
+function _hideTooltip() {
+    var el = document.getElementById('semantic-graph-tooltip');
+    if (el) el.style.display = 'none';
+}
+
+function _showNodeTooltip(d: SemanticGraphNode, evt: MouseEvent) {
+    var el = _graphTooltip();
+    if (!el) return;
+    var breakdown = _localBreakdown(d).slice(0, 4);
+    var kind = _nodeKindLabel(d.kind);
+    if (d.kind === 'entity' && d.entity_type) {
+        kind += ' · ' + t('graph.semantic.entityType') + ': ' + d.entity_type;
+    }
+    var html = '<div class="semantic-tt-head">' + _shapeSwatchHtml(d, 9) +
+        '<span class="semantic-tt-name">' + _escHtml(d.name || d.id) + '</span>' +
+        '<span class="semantic-tt-kind">' + _escHtml(kind) + '</span></div>';
+    html += '<div class="semantic-tt-meta">';
+    html += '<span>' + _escHtml(t('graph.semantic.mentionCount', { count: Number(d.count) || 0 })) + '</span>';
+    if (typeof d.confidence === 'number' && d.confidence > 0) {
+        html += '<span>' + _escHtml(t('graph.semantic.confidence')) + ' ' + Math.round(d.confidence * 100) + '%</span>';
+    }
+    if (d._deg) {
+        html += '<span>' + _escHtml(t('graph.semantic.degreeCount', { count: d._deg })) + '</span>';
+    }
+    html += '</div>';
+    if (d.description) {
+        var desc = String(d.description);
+        html += '<div class="semantic-tt-desc">' + _escHtml(desc.length > 140 ? desc.slice(0, 139) + '…' : desc) + '</div>';
+    }
+    if (breakdown.length) {
+        html += '<div class="semantic-tt-breakdown">';
+        breakdown.forEach(function(item) {
+            var color = _dimensionColor(_typeDimension(item.code));
+            html += '<div class="semantic-tt-bd-row"><span class="semantic-tt-bd-swatch" style="background:' + color + '"></span>' +
+                '<span class="semantic-tt-bd-label">' + _escHtml(_typeLabel(_typeMap[item.code] || { code: item.code })) + '</span>' +
+                '<span class="semantic-tt-bd-val">×' + item.weight + '</span></div>';
         });
+        html += '</div>';
+    }
+    el.innerHTML = html;
+    el.style.display = 'block';
+    _positionTooltip(evt);
+}
+
+function _showEdgeTooltip(link: SemanticGraphEdge, evt: MouseEvent) {
+    var el = _graphTooltip();
+    if (!el) return;
+    var rt = _typeMap[link.relation_type] || {
+        code: link.relation_type,
+        label: link.relation_type,
+        dimension: _FALLBACK_DIMENSION,
+        directed: true
+    };
+    var dim = rt.dimension || _FALLBACK_DIMENSION;
+    var src = typeof link.source === 'object' ? link.source : null;
+    var tgt = typeof link.target === 'object' ? link.target : null;
+    var srcName = src ? (src.name || src.id) : endId(link.source);
+    var tgtName = tgt ? (tgt.name || tgt.id) : endId(link.target);
+    var arrow = rt.directed === false ? '↔' : '→';
+    var color = _dimensionColor(dim);
+    var html = '<div class="semantic-tt-edge-title"><span class="semantic-tt-bd-swatch" style="background:' + color + '"></span>' +
+        _escHtml(_typeLabel(rt)) + '<span class="semantic-tt-kind">' + _escHtml(_dimensionLabel(dim)) + '</span></div>' +
+        '<div class="semantic-tt-edge-route">' + _escHtml(srcName) +
+        '<span class="semantic-tt-edge-arrow">' + arrow + '</span>' + _escHtml(tgtName) + '</div>' +
+        '<div class="semantic-tt-note">' + _escHtml(t('graph.semantic.weightNote', { weight: Number(link.weight) || 1 })) +
+        (link.pending ? ' · ' + _escHtml(t('graph.semantic.pendingBadge')) : '') + '</div>';
+    el.innerHTML = html;
+    el.style.display = 'block';
+    _positionTooltip(evt);
+}
+
+function _neighborIdSet(id: string) {
+    var set = new Set<string>();
+    set.add(id);
+    _renderLinks.forEach(function(l: SemanticGraphEdge) {
+        var s = endId(l.source), tt = endId(l.target);
+        if (s === id) set.add(tt);
+        if (tt === id) set.add(s);
+    });
+    return set;
+}
+
+function _dimIndex(edge: SemanticGraphEdge) {
+    var item = _typeMap[edge.relation_type];
+    var dim = item && item.dimension ? item.dimension : _FALLBACK_DIMENSION;
+    var idx = _DIMENSION_ORDER.indexOf(dim);
+    return idx >= 0 ? idx : _DIMENSION_ORDER.indexOf(_FALLBACK_DIMENSION);
+}
+
+function _applyFocus() {
+    if (!_svg || !_nodeEls || !_linkEls) return;
+    var path = _pathHighlight;
+    var focusId = _hoverNode ? _hoverNode.id : (_selectedNode ? _selectedNode.id : '');
+    var focusSet: Set<string> | null = null;
+    var focusLabels: Set<string> | null = null;
+    if (!path && focusId) {
+        focusSet = _neighborIdSet(focusId);
+        focusLabels = computeFocusLabelSet(_renderNodes, focusSet, focusId);
+    }
+
+    _nodeEls.style('opacity', function(d: SemanticGraphNode) {
+        if (path) return path.nodeIds[d.id] ? 1 : 0.14;
+        if (focusSet) return focusSet.has(d.id) ? 1 : 0.13;
+        return 1;
+    });
+    _nodeEls.select('.node-ring')
+        .style('opacity', function(d: SemanticGraphNode) {
+            if (path) return path.nodeIds[d.id] ? '1' : '0';
+            return focusId && d.id === focusId ? '1' : '0';
+        })
+        .attr('stroke', function(d: SemanticGraphNode) {
+            if (path && path.nodeIds[d.id]) return _PATH_COLOR;
+            return _nodeColor(d);
+        })
+        .attr('stroke-width', function(d: SemanticGraphNode) {
+            return path && path.nodeIds[d.id] ? 2 : 1.6;
+        });
+    _nodeEls.select('text.node-label').style('display', function(d: SemanticGraphNode) {
+        if (path) return path.nodeIds[d.id] ? '' : 'none';
+        if (focusLabels) return focusLabels.has(d.id) ? '' : 'none';
+        return (_layoutConfig.labelMode !== 'none' && d._autoLabel) ? '' : 'none';
+    });
+
+    _linkEls.each(function(this: unknown, d: SemanticGraphEdge) {
+        var el = window.d3.select(this);
+        var s = endId(d.source), t = endId(d.target);
+        var stroke = _edgeColor(d);
+        var width = _edgeWidth(d);
+        var dash = _edgeDash(d);
+        var opacity: number = _edgeOpacity(d);
+        var marker: string | null = null;
+        d._arrow = false;
+        if (path) {
+            var onPath = _edgeOnPath(d, path.hops);
+            if (onPath) {
+                stroke = _PATH_COLOR;
+                width = 2.1;
+                dash = null;
+                opacity = 1;
+                marker = 'url(#semantic-arrow-path)';
+                d._arrow = true;
+            } else {
+                opacity = 0.07;
+            }
+        } else if (focusId) {
+            var connected = (s === focusId || t === focusId);
+            if (connected) {
+                opacity = d.pending ? 0.72 : 0.92;
+                width = Math.max(width + 0.35, 1.25);
+                marker = 'url(#semantic-arrow-dim-' + _dimIndex(d) + ')';
+                d._arrow = true;
+            } else {
+                opacity = 0.055;
+            }
+        }
+        el.style('opacity', opacity)
+            .attr('stroke', stroke)
+            .attr('stroke-width', width)
+            .attr('stroke-dasharray', dash)
+            .attr('marker-end', marker)
+            .attr('d', semanticEdgePath(d));
+    });
+    if (_edgeHitEls) _edgeHitEls.attr('d', semanticEdgePath);
+}
+
+function _updateHulls() {
+    if (!_hullItems.length || !_hullsG) return;
+    _hullItems.forEach(function(item) {
+        var x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+        item.nodes.forEach(function(n: SemanticGraphNode) {
+            var r = _nodeRadius(n) + 4;
+            x1 = Math.min(x1, (n.x || 0) - r);
+            y1 = Math.min(y1, (n.y || 0) - r);
+            x2 = Math.max(x2, (n.x || 0) + r);
+            y2 = Math.max(y2, (n.y || 0) + r);
+        });
+        if (!Number.isFinite(x1)) return;
+        item.bbox = { x1: x1, y1: y1, x2: x2, y2: y2 };
+        item.rect
+            .attr('x', x1 - 12).attr('y', y1 - 27)
+            .attr('width', (x2 - x1) + 24).attr('height', (y2 - y1) + 39);
+        item.label.attr('x', x1 - 12).attr('y', y1 - 35);
+    });
+}
+
+function _groupDisplayName(key: string, layout: SemanticLayoutMode) {
+    if (layout === 'category') {
+        if (key === 'doc') return t('graph.semantic.doc');
+        if (key === 'concept') return t('graph.semantic.concept');
+        if (key.indexOf('entity:') === 0) return t('graph.semantic.entity') + ' · ' + key.slice(7);
+    }
+    return key;
 }
 
 function _pathHint(text?: string) {
@@ -1252,60 +1991,36 @@ function _pathHint(text?: string) {
     el.style.display = text ? 'block' : 'none';
 }
 
-function _edgeOnPath(edge: SemanticGraphLink, hops: SemanticGraphPathHop[]) {
-    var s = edge.source && edge.source.object_id;
-    var t = edge.target && edge.target.object_id;
+function _edgeOnPath(edge: SemanticGraphEdge, hops: SemanticGraphPathHop[]) {
+    var s = typeof edge.source === 'object' && edge.source ? edge.source.object_id : undefined;
+    var t = typeof edge.target === 'object' && edge.target ? edge.target.object_id : undefined;
     return hops.some(function(h: SemanticGraphPathHop) {
         return (s === h.source && t === h.target) || (s === h.target && t === h.source);
     });
 }
 
 function _clearPathHighlight() {
-    if (_nodeEls) {
-        _nodeEls.style('opacity', 1);
-        _nodeEls.select('circle')
-            .attr('stroke', 'rgba(255,255,255,0.85)')
-            .attr('stroke-width', 1);
-    }
-    if (_linkEls) {
-        _linkEls
-            .attr('stroke', function(d: SemanticGraphEdge) { return _edgeColor(d); })
-            .attr('stroke-width', function(d: SemanticGraphEdge) { return _edgeWidth(d); })
-            .attr('stroke-dasharray', function(d: SemanticGraphEdge) { return _edgeDash(d); })
-            .style('opacity', function(d: SemanticGraphEdge) { return _edgeOpacity(d); });
-    }
+    _pathHighlight = null;
+    _applyFocus();
 }
 
 function _highlightPath(nodes: SemanticGraphNode[], hops: SemanticGraphPathHop[]) {
     var ids: Record<string, boolean> = {};
     var byObject: Record<string, string> = {};
-    ((_data && _data.nodes) || []).forEach(function(n: SemanticGraphNode) {
+    (_renderNodes || []).forEach(function(n: SemanticGraphNode) {
         if (n.object_id) byObject[n.object_id] = n.id;
     });
     nodes.forEach(function(n: SemanticGraphNode) { ids[byObject[n.id] || n.id] = true; });
-    if (_nodeEls) {
-        _nodeEls.style('opacity', function(d: SemanticGraphNode) { return ids[d.id] ? 1 : 0.16; });
-        _nodeEls.select('circle')
-            .attr('stroke', function(d: SemanticGraphNode) { return ids[d.id] ? _PATH_COLOR : 'rgba(255,255,255,0.85)'; })
-            .attr('stroke-width', function(d: SemanticGraphNode) { return ids[d.id] ? 2 : 1; });
-    }
-    if (_linkEls) {
-        _linkEls
-            .attr('stroke', function(l: SemanticGraphLink) { return _edgeOnPath(l, hops) ? _PATH_COLOR : _edgeColor(l); })
-            .attr('stroke-width', function(l: SemanticGraphLink) { return _edgeOnPath(l, hops) ? 2.5 : _edgeWidth(l); })
-            .style('opacity', function(l: SemanticGraphLink) { return _edgeOnPath(l, hops) ? 1 : 0.08; });
-    }
+    _pathHighlight = { nodeIds: ids, hops: hops || [] };
+    _applyFocus();
 }
 
 function _pickPathNode(d: SemanticGraphNode) {
     if (!_pathStart) {
         _pathStart = d;
-        _clearPathHighlight();
-        if (_nodeEls) {
-            _nodeEls.select('circle')
-                .attr('stroke', function(n: SemanticGraphNode) { return n.id === d.id ? _PATH_COLOR : 'rgba(255,255,255,0.85)'; })
-                .attr('stroke-width', function(n: SemanticGraphNode) { return n.id === d.id ? 2 : 1; });
-        }
+        _pathHighlight = null;
+        _selectedNode = d;
+        _applyFocus();
         _pathHint(t('graph.semantic.pathEnd'));
         return;
     }
@@ -1377,6 +2092,19 @@ function _updateStats(data: SemanticGraphData | null) {
     document.querySelectorAll('.graph-stats-bar [data-i18n]').forEach(function(el) { (el as HTMLElement).style.display = 'none'; });
     notesEl.title = t('graph.semantic.objectSuffix');
     topicsEl.title = t('graph.semantic.edgeSuffix');
+
+    var pendingCount = visible.links.filter(function(l: SemanticGraphEdge) { return !!l.pending; }).length;
+    var pendingBadge = document.getElementById('semantic-graph-pending-badge');
+    if (pendingBadge) {
+        pendingBadge.textContent = pendingCount ? String(pendingCount) : '';
+        pendingBadge.style.display = pendingCount ? '' : 'none';
+    }
+    var hiddenCount = Object.keys(_state.hiddenTypes).filter(function(k) { return _state.hiddenTypes[k]; }).length;
+    var relBadge = document.getElementById('semantic-graph-relation-badge');
+    if (relBadge) {
+        relBadge.textContent = hiddenCount ? String(hiddenCount) : '';
+        relBadge.style.display = hiddenCount ? '' : 'none';
+    }
 }
 
 function _renderLegend(data: SemanticGraphData | null) {
@@ -1387,9 +2115,18 @@ function _renderLegend(data: SemanticGraphData | null) {
     var hasConcepts = visible.nodes.some(function(n: SemanticGraphNode) { return n.kind === 'concept'; });
     var hasDocs = visible.nodes.some(function(n: SemanticGraphNode) { return n.kind === 'doc'; });
     var html = '';
-    if (hasEntities) html += '<span class="graph-legend-item"><span class="graph-legend-dot" style="background:#5B7DB1"></span>' + t('graph.semantic.entity') + '</span>';
-    if (hasConcepts) html += '<span class="graph-legend-item"><span class="graph-legend-dot" style="background:' + _CONCEPT_COLOR + '"></span>' + t('graph.semantic.concept') + '</span>';
-    if (hasDocs) html += '<span class="graph-legend-item"><span class="graph-legend-dot" style="background:' + _DOC_COLOR + '"></span>' + t('graph.semantic.doc') + '</span>';
+    if (hasEntities) {
+        html += '<span class="graph-legend-item"><span class="semantic-legend-icon is-entity" style="background:' +
+            _cssVar('--graph-node-entity-product', '#7A9CC6') + '"></span>' + _escHtml(t('graph.semantic.entity')) + '</span>';
+    }
+    if (hasConcepts) {
+        html += '<span class="graph-legend-item"><span class="semantic-legend-icon is-concept" style="background:' +
+            _cssVar('--graph-node-concept', '#B29AF7') + '"></span>' + _escHtml(t('graph.semantic.concept')) + '</span>';
+    }
+    if (hasDocs) {
+        html += '<span class="graph-legend-item"><span class="semantic-legend-icon is-doc" style="border-color:' +
+            _cssVar('--graph-node-doc', '#909CB0') + '"></span>' + _escHtml(t('graph.semantic.doc')) + '</span>';
+    }
     // 边图例按维度聚合：只展示当前可见边里出现的维度。
     var dims: Record<string, number> = {};
     visible.links.forEach(function(e: SemanticGraphEdge) {
@@ -1398,11 +2135,22 @@ function _renderLegend(data: SemanticGraphData | null) {
         if (!dim) return;
         dims[dim] = (dims[dim] || 0) + 1;
     });
-    Object.keys(_DIMENSION_STYLES).forEach(function(dim) {
+    var hasDims = Object.keys(dims).length > 0;
+    if (hasDims && (hasEntities || hasConcepts || hasDocs)) {
+        html += '<span class="graph-legend-sep" aria-hidden="true"></span>';
+    }
+    _DIMENSION_ORDER.forEach(function(dim: string) {
         if (!dims[dim]) return;
-        html += '<span class="graph-legend-item"><span class="graph-legend-line" style="background:' + _DIMENSION_STYLES[dim].color + '"></span>' + t(_DIMENSION_I18N[dim]) + '</span>';
+        var dash = _dimensionDash(dim);
+        var dashAttr = dash ? ' stroke-dasharray="' + dash + '"' : '';
+        html += '<span class="graph-legend-item">' +
+            '<svg class="graph-legend-line-svg" width="16" height="5" viewBox="0 0 16 5" aria-hidden="true">' +
+            '<line x1="0" y1="2.5" x2="16" y2="2.5" stroke="' + _dimensionColor(dim) +
+            '" stroke-width="1.6" stroke-linecap="round"' + dashAttr + '></line></svg>' +
+            _escHtml(_dimensionLabel(dim)) + '</span>';
     });
     legend.innerHTML = html;
+    legend.classList.add('is-semantic-legend');
     legend.style.display = html ? '' : 'none';
 }
 
@@ -1461,8 +2209,6 @@ function _applyFilter() {
         if (still) _highlight(still);
         else _hideNeighbors();
     }
-    var pct = document.getElementById('semantic-graph-zoom-percent');
-    if (pct) pct.textContent = '100%';
 }
 
 function _setTypeVisible(code: string, visible: boolean) {
@@ -1494,7 +2240,7 @@ function _showEmpty(message?: string) {
     var container = _container();
     if (!container) return;
     container.style.display = 'block';
-    container.innerHTML = '<div class="graph-empty" style="display:block;">' + (message || t('graph.semantic.empty')) + '</div>';
+    container.innerHTML = '<div class="graph-empty" style="display:block;">' + _escHtml(message || t('graph.semantic.empty')) + '</div>';
 }
 
 async function load() {
@@ -1502,6 +2248,8 @@ async function load() {
     await _loadRelationTypes();
     _bindNeighborPanel();
     _bindPendingPanel();
+    _bindSemanticControls();
+    _syncSemanticControls();
     _updateLayoutLabel();
     const container = _container();
     if (!container) return;
@@ -1538,8 +2286,6 @@ async function load() {
         var filterPanel = document.getElementById('semantic-relation-filter');
         if (filterPanel && filterPanel.style.display !== 'none') _renderFilterPanel();
         if (_pathMode) _pathHint(t('graph.semantic.pathStart'));
-        var pct = document.getElementById('semantic-graph-zoom-percent');
-        if (pct) pct.textContent = '100%';
     }).catch(function(err) {
         _state.loading = false;
         if (loading) loading.style.display = 'none';
@@ -1553,8 +2299,7 @@ function zoomBy(factor: number) {
 }
 
 function zoomReset() {
-    if (!_svg || !_zoom) return;
-    _svg.transition().duration(150).call(_zoom.transform, window.d3.zoomIdentity);
+    _fitView(true);
 }
 
 function refresh() {
@@ -1573,13 +2318,21 @@ function setModeActive(active: boolean) {
     if (container) container.style.display = active ? 'block' : 'none';
     if (controls) controls.style.display = active ? 'flex' : 'none';
     if (active) {
+        _bindSemanticControls();
+        _syncSemanticControls();
+        _observeGraphResize();
         refresh();
     } else {
+        _disconnectGraphResize();
         _setPathMode(false);
         toggleRelationFilter(false);
         togglePendingPanel(false);
+        toggleScopeFilter(false);
+        toggleExportMenu(false);
         _hideNeighbors();
         _clearSvg();
+        var legend = document.getElementById('graph-legend');
+        if (legend) legend.classList.remove('is-semantic-legend');
         var body = _graphBody();
         if (body) body.querySelectorAll('#semantic-graph-container').forEach(function(el) { (el as HTMLElement).style.display = 'none'; });
     }
@@ -1610,5 +2363,7 @@ window.semanticGraphTogglePending = togglePendingPanel;
 window.semanticGraphCycleLayout = cycleLayout;
 window.semanticGraphExportSvg = exportSvg;
 window.semanticGraphExportPng = exportPng;
+window.semanticGraphToggleScopeFilter = toggleScopeFilter;
+window.semanticGraphToggleExportMenu = toggleExportMenu;
 
 })();

@@ -113,7 +113,6 @@ class TestRpcRouter:
         assert "<workspace>" in msg
         assert "<home>" in msg
 
-
     def test_slow_handler_does_not_block_fast_pool(self, captured):
         """慢池被占满时，快方法仍应立即返回（不能被长任务拖住）。"""
         import threading

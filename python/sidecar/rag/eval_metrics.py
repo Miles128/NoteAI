@@ -194,4 +194,3 @@ def check_gates(
             failures.append(f"从命中变为未命中：{question}")
 
     return {"ok": not failures, "failures": failures, "comparison": comparison}
-

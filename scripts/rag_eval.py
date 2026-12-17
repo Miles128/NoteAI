@@ -97,12 +97,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.workspace:
             workspace = Path(args.workspace).expanduser().resolve()
             missing = sorted(
-                {
-                    path
-                    for case in cases
-                    for path in case["expected_paths"]
-                    if not (workspace / path).exists()
-                }
+                {path for case in cases for path in case["expected_paths"] if not (workspace / path).exists()}
             )
             if missing:
                 print(f"fixture 中存在工作区不存在的路径（{len(missing)} 条）：", file=sys.stderr)

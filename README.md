@@ -59,12 +59,12 @@ NoteAI unifies **capture → organize → research → Q&A** in one desktop app:
 
 ### 🚀 Quick Start
 
-**Requires**: Python 3.10+ · Rust · [Tauri CLI v2](https://v2.tauri.app/) · [uv](https://docs.astral.sh/uv/) recommended
+**Requires**: Python 3.12+ · Rust · [Tauri CLI v2](https://v2.tauri.app/) · [uv](https://docs.astral.sh/uv/) recommended
 
 ```bash
 git clone https://github.com/Miles128/NoteAI.git
 cd NoteAI
-uv sync --extra dev --extra rag
+uv sync --extra dev --extra rag --extra ingest
 python run.py
 ```
 
@@ -126,7 +126,16 @@ python run.py
 | 🪄 AI rewrite | Stream rewrite selection, diff & apply |
 | 📑 Topic surveys | Read all notes in a topic; generate / cascade update |
 
-#### 🤖 RAG Assistant Assistant
+#### 📚 Books & Writing
+
+| Feature | Description |
+|---------|-------------|
+| 📚 Book library | Browse `books/`: book metadata, chapter outline, and reading view |
+| 🪄 AI writing pipeline | Generate outline → draft chapters → auto review; stops at review for manual publish |
+| 💬 Book Q&A | Ask within the current chapter (with neighbors) or the whole book; citations jump to chapters |
+| 📤 Export | Export a published book as a single Markdown file with renumbered footnotes |
+
+#### 🤖 RAG Assistant
 
 | Feature | Description |
 |------|----------------|
@@ -140,7 +149,7 @@ Q&A mode notes:
 - 💾 **Save answers** — to `Notes/RAG对话/`, `wiki/`, or append to topic survey
 - 🧠 **User profile** — Settings → RAG Assistant, Markdown background & preferences
 
-**Retrieval**: query → HyDE → zvec + bm25s hybrid (dense 0.7 + BM25 0.3) → rerank → MMR → streaming LLM
+**Retrieval**: query → HyDE → zvec hybrid (dense 0.7 + sparse 0.3, built-in FTS) → rerank → MMR → streaming LLM
 
 #### 🔌 CLI Agent Bridge
 
@@ -162,6 +171,7 @@ Each run uses an **Answer First** hierarchy: `Final` is expanded at the top, whi
 ├── Notes/              # 📓 Raw notes (Markdown, by topic)
 ├── wiki/               # 📚 Compiled: WIKI.md, surveys, log.md
 ├── Raw/                # 📦 Originals (DOCX, …)
+├── books/              # 📚 Finished books (excluded from ingest & material pipelines)
 ├── schema.md           # 📋 AI rules (Schema wizard)
 ├── .noteai/            # ⚙️ Runtime: rag_index/, ingest state, logs…
 └── .ai_memory/         # 👤 User profile, project rules
@@ -198,8 +208,8 @@ schema → convert → compile → classify → index → crossref → cascade �
 |-------|--------|
 | 🦀 Shell | Tauri v2, Rust |
 | 🎨 Frontend | HTML / CSS / vanilla JS, Tiptap, D3 |
-| 🐍 Backend | Python 3.10+ sidecar, JSON-RPC |
-| 🧬 RAG | zvec + bm25s, fastembed (bge-small-zh), FlagReranker |
+| 🐍 Backend | Python 3.12+ sidecar, JSON-RPC |
+| 🧬 RAG | zvec (dense + built-in FTS), fastembed (bge-small-zh), cross-encoder reranker |
 | 📑 Docs | mammoth, html2text |
 | 🇨🇳 Chinese NLP | jieba |
 | 📦 Deps | uv · `pyproject.toml` |
@@ -222,7 +232,7 @@ NoteAI/
 ### 🧪 Dev & Test
 
 ```bash
-          uv sync --extra dev --extra rag
+uv sync --extra dev --extra rag --extra ingest
 pytest
 ```
 
@@ -291,12 +301,12 @@ NoteAI 把 **采集 → 整理 → 研究 → 问答** 放进同一款桌面应�
 
 ### 🚀 快速开始
 
-**环境**：Python 3.10+ · Rust · [Tauri CLI v2](https://v2.tauri.app/) · 推荐 [uv](https://docs.astral.sh/uv/)
+**环境**：Python 3.12+ · Rust · [Tauri CLI v2](https://v2.tauri.app/) · 推荐 [uv](https://docs.astral.sh/uv/)
 
 ```bash
 git clone https://github.com/Miles128/NoteAI.git
 cd NoteAI
-uv sync --extra dev --extra rag
+uv sync --extra dev --extra rag --extra ingest
 python run.py
 ```
 
@@ -358,6 +368,15 @@ python run.py
 | 🪄 AI 改写 | 流式改写选中段落，对比后应用 |
 | 📑 主题综述 | 通读主题下笔记，生成 / 级联更新综述 |
 
+#### 📚 书库与写作
+
+| 功能 | 说明 |
+|------|------|
+| 📚 书库阅读 | 浏览 `books/`：书籍信息、章节目录与阅读视图 |
+| 🪄 AI 写书流水线 | 生成大纲 → 逐章写作 → 自动审校；停在待确认状态，人工确认后发布 |
+| 💬 书内问答 | 按「当前章（含相邻章）」或「全书」提问，引用可跳转到章节 |
+| 📤 导出 | 将已发布书籍导出为单个 Markdown 文件，脚注全局重编号 |
+
 #### 🤖 RAG助手
 
 | 模式 | 能做什么 |
@@ -371,7 +390,7 @@ python run.py
 - 💾 **存为笔记** — 优质回答可存到 `Notes/RAG对话/` 或 `wiki/`，或追加到主题综述
 - 🧠 **用户画像** — 设置 → RAG助手，Markdown 描述背景与偏好
 
-**检索链路**：提问 → HyDE → Milvus Lite 混合检索（稠密 0.7 + 稀疏 0.3）→ 重排序 → MMR → LLM 流式输出
+**检索链路**：提问 → HyDE → zvec 混合检索（稠密 0.7 + 稀疏 0.3，内置 FTS）→ 重排序 → MMR → LLM 流式输出
 
 #### 🔌 CLI Agent 桥接
 
@@ -394,6 +413,7 @@ CLI Agent 的最终回复以安全 Markdown 预览显示；可见过程信息完
 ├── Notes/              # 📓 原始笔记（Markdown，按主题分文件夹）
 ├── wiki/               # 📚 AI 编译层：WIKI.md、主题综述、log.md
 ├── Raw/                # 📦 原件归档（DOCX、PPTX…）
+├── books/              # 📚 成品书稿（不参与入库与素材管线）
 ├── schema.md           # 📋 工作区 AI 规范（Schema 向导生成）
 ├── .noteai/            # ⚙️ 运行时：rag_index/、ingest 状态、日志…
 └── .ai_memory/         # 👤 用户画像、项目规则
@@ -431,10 +451,10 @@ schema → convert → compile → classify → index → crossref → cascade �
 |------|------|
 | 🦀 桌面壳 | Tauri v2、Rust |
 | 🎨 前端 | HTML / CSS / 原生 JS、Tiptap、D3 |
-| 🐍 后端 | Python 3.10+ sidecar、JSON-RPC |
-| 🧬 RAG | zvec + bm25s、fastembed（bge-small-zh）、FlagReranker |
+| 🐍 后端 | Python 3.12+ sidecar、JSON-RPC |
+| 🧬 RAG | zvec（稠密 + 内置 FTS）、fastembed（bge-small-zh）、cross-encoder 重排序 |
 | 📑 文档 | mammoth、html2text |
-| 🇨🇳 中文 | jieba 分词（标签提取）/ bm25s（稀疏检索） |
+| 🇨🇳 中文 | jieba 分词（标签提取 / zvec FTS 分词） |
 | 📦 包管理 | uv · `pyproject.toml` |
 
 ### 📁 项目结构
@@ -455,7 +475,7 @@ NoteAI/
 ### 🧪 开发与测试
 
 ```bash
-          uv sync --extra dev --extra rag
+uv sync --extra dev --extra rag --extra ingest
 pytest
 ```
 

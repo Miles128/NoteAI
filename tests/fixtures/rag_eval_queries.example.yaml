@@ -1,0 +1,13 @@
+# RAG 检索评测 gold set 示例：复制本文件到工作区外（或改名）后按自己的笔记填写。
+# 运行：uv run python scripts/rag_eval.py --fixture <本文件> --workspace <工作区>
+# expected_paths 是工作区相对路径（与 Notes/ 下的实际文件一致），用于计算 recall@k / MRR。
+cases:
+  - question: RAG 的检索流程是怎样的？
+    expected_paths:
+      - Notes/AI/RAG 原理.md
+  - question: bge-reranker 在检索里起什么作用？
+    expected_paths:
+      - Notes/AI/重排序.md
+  - question: 知识库的链接是怎么确认的？
+    expected_paths:
+      - Notes/产品/双向链接.md

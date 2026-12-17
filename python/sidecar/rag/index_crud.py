@@ -256,7 +256,7 @@ def _delete_file_chunks(
         docs = collection.query(
             filter=filter_expr,
             topk=10000,
-            output_fields=["content", "file_path", "topic", "tags_json", "section_title"],
+            output_fields=["content", "file_path", "topic", "tags_json", "section_title", "start_line", "end_line"],
         )
         for doc in docs:
             fields = doc.fields or {}
@@ -267,6 +267,8 @@ def _delete_file_chunks(
                 "topic": fields.get("topic", ""),
                 "tags": _tags_from_fields(fields),
                 "section_title": fields.get("section_title", ""),
+                "start_line": fields.get("start_line") or 0,
+                "end_line": fields.get("end_line") or 0,
             }
             removed.append(chunk)
             _update_metadata_index(metadata, chunk, mode="remove")

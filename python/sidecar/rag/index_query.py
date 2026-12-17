@@ -37,6 +37,8 @@ _RESULT_FIELDS = [
     "book_id",
     "chapter_id",
     "chapter_order",
+    "start_line",
+    "end_line",
 ]
 
 

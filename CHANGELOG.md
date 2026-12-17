@@ -17,8 +17,21 @@
 - 安全策略 (SECURITY.md)
 - Issue 模板和 PR 模板
 - CI/CD 完善：添加 Python lint、type check
+- 书库阅读器与 AI 写书流水线：新增 `book_*` RPC（清单/详情/章节、创建、大纲生成与保存、全书/单章生成、取消、状态、审校、发布、书内问答、Markdown 导出）；`books/{book_id}/book.json` + `chapters/*.md` 作为成品书稿层，与 `Notes/`、`wiki/`、`Raw/` 同级，并在文件监听、自动分类、链接发现、综述生成与 RAG 素材索引中全局排除，避免书稿被二次入库形成自引用
+- LightRAG 可选图谱召回：`rag_lightrag_mode` 三档 `off` / `chunks` / `graph`（默认 `off`），在 zvec 混合检索后并行补一路召回；`chunks` 只复用块向量、零额外 LLM，`graph` 额外带入实体/关系上下文；索引按工作区隔离在 `.noteai/lightrag`，需用 `scripts/lightrag_ingest.py` 显式建库，未安装、未建库或调用失败时静默降级为普通 RAG
+- RAG 离线评测：`scripts/rag_eval.py` 按 fixture 跑真实检索器并输出 recall@k / MRR / 命中率，`--check` 只校验结构；样例见 `tests/fixtures/rag_eval_queries.example.yaml`
+- 语义关系工作台查询闸门：新增 `get_semantic_relation_types` / `get_semantic_neighbors` / `get_semantic_path` / `list_semantic_pending_relations` / `update_semantic_relation_status` RPC，前端支持路径高亮与待确认边淡化
+- 语义图谱导出：`export_semantic_graph` RPC 将前端快照写为 SVG / PNG 到工作区 `graph-exports/`，只写导出目录，不触碰 `Notes/` 与语义库
+- chunk 行号回溯：切块记录 `start_line` / `end_line`，引用可定位到原文行
+- 语义库新鲜度探针：问答检索元信息返回 schema 版本、最近编译时间与文档数，供前端提示「语义库需要重编译」，异常时静默退化为不可用状态
 
 ### 变更
+- 稀疏检索由 bm25s 换成 zvec 内置 FTS（jieba 分词）：词法索引与向量共存于同一个 collection，少一个依赖、少一份索引、少一条重建路径；`index_fts.py` 负责查询与重建，`index_core.py:_ensure_fts_index` 自动补建缺失索引
+- RAG 依赖拆分为独立包 `shibei-ragkit`（`pyproject.toml` 的 `[tool.uv.sources]`，git tag `v0.1.0`），向量与检索工具不再在本仓库重复维护
+- 语义关系类型从 40 类收敛为 14 类：新增 `semantic/relation_types.py` 作为单一事实源（抽取提示词、落库校验、查询闸门与 RAG 证据通道共用），删除相似度边、属性边与元数据边；schema 升至 v7，提示词升至 v12，存量块在下一次语义编译时自动重新抽取关系
+- 前端入口收敛为首页 / 设置 / 检查器三个主入口，设置项按「外观 / 写作 / RAG / 语义」归类
+- Python 版本要求提升到 3.12（`requires-python = ">=3.12"`，CI 同步对齐）
+- 书籍模块产品定义并入 `documents/PRD.md` §13（v4.4），原 v5 方案稿归档到 `docs/archive/`
 - Rust 编译产物瘦身：`src-tauri/target/` 是一份 3.1 GB / 10,969 文件的**陈旧目录**——本机 `~/.cargo/config.toml` 早已把 `build.target-dir` 指向 `~/.cargo/target`（多项目共享），这个目录自迁移后不再被 cargo 使用，已删除。同时从 `crate-type` 去掉仅移动端需要的 `staticlib`（debug 下会多出数百 MB），dev profile 统一为 `debug="line-tables-only"` + `strip="debuginfo"` + 依赖 `opt-level=1` 且不带调试信息，并把这份配置从个人 `~/.cargo` 落进仓库的 `src-tauri/.cargo/config.toml`，换机器与 CI 行为一致。开发态 `beforeDevCommand` 补 `clean:pycache`，`_up_/python` 不再夹带 112 个 `.pyc`（226 文件/1.9 MB → 114 文件/1.0 MB）。实测有效产物 940 MB / 3,064 文件（deps 730 MB），我方 crate 的 rlib 101 MB→37 MB、不再生成 `.a`；全量重编 40-45 秒，改一个 Rust 文件 3.4 秒。CI 的 `rust-check` 改用 `Swatinem/rust-cache`（与 release 工作流一致）缓存 target，预计 7 分钟降到 1-2 分钟
 - 知识库体检不再有两行假结果：`rag` 只查向量索引、BM25 缺失也报「正常」（`bm25_index_ready` 的结果算了但没进 detail），`fulltext` 直接硬编码 `{"ok": True}`——全文索引在内存里、不建就永远不知道覆盖了多少。现在 RAG 分三种文案（索引缺失 / 向量与 BM25 均正常 / BM25 缺失但查询时自动重建），全文索引真建一次并报实测条数（用户工作区 224 篇、9.2 万词条）；`semantic` 把早已算出的编译覆盖率写进 detail（192/194 篇时明确提示「有笔记未编译」）
 - 删除 `.links.json` 的 `last_scan` 死字段：全仓 `webui/js/` 零引用，写入方 `discover.py` 两处、读取方 `persist.py` 两处与语义工作台链接分页一并清掉，索引文件回到只有 `links` 一个键

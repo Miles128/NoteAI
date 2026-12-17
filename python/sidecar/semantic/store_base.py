@@ -18,7 +18,7 @@ from uuid import uuid4
 
 from config.settings import WORKSPACE_APP_FOLDER
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 # 抽取指纹算法版本：变更 name_fingerprint 算法时递增，initialize() 会全量重算
 # 存量对象的 name_fingerprint（如 v2 → v3 的标点变体归一：DALL-E/DALL·E）。
 FINGERPRINT_ALGORITHM_VERSION = 3

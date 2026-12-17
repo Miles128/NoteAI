@@ -129,11 +129,15 @@ def merge_entities(store: SemanticStore, source_id: str, target_id: str, *, rebu
             )
             conn.execute(
                 """INSERT INTO relations(
-                       id, source_id, relation_type, target_id, confidence, evidence_id, block_id
-                   ) VALUES(?, ?, ?, ?, ?, ?, ?)
+                       id, source_id, relation_type, target_id, confidence, evidence_id, block_id,
+                       origin, edge_status, evidence_text
+                   ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(id) DO UPDATE SET confidence = MAX(relations.confidence, excluded.confidence),
                                                  evidence_id = excluded.evidence_id,
-                                                 block_id = excluded.block_id""",
+                                                 block_id = excluded.block_id,
+                                                 origin = excluded.origin,
+                                                 edge_status = excluded.edge_status,
+                                                 evidence_text = excluded.evidence_text""",
                 (
                     relation_id,
                     relation["source_id"],
@@ -142,6 +146,9 @@ def merge_entities(store: SemanticStore, source_id: str, target_id: str, *, rebu
                     relation["confidence"],
                     relation.get("evidence_id"),
                     relation.get("block_id"),
+                    relation.get("origin") or "rule",
+                    relation.get("edge_status") or "active",
+                    relation.get("evidence_text") or "",
                 ),
             )
         conn.execute(

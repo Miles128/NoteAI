@@ -44,6 +44,7 @@ CROSS_REF_LLM_PROMPT = get_prompt("link_indexer", "CROSS_REF_LLM_PROMPT")
 MERGE_NOTES_PROMPT = get_prompt("merge_notes", "MERGE_NOTES_PROMPT")
 CROSS_KIND_RESOLVE_PROMPT = get_prompt("cross_kind_resolve", "CROSS_KIND_RESOLVE_PROMPT")
 SEMANTIC_OBJECT_NAME_RULES = get_prompt("semantic_extract", "OBJECT_NAME_RULES")
+SEMANTIC_RELATION_RULES = get_prompt("semantic_extract", "RELATION_RULES")
 SEMANTIC_EXTRACT_PROMPT = get_prompt("semantic_extract", "EXTRACTION_PROMPT")
 SEMANTIC_BATCH_EXTRACT_PROMPT = get_prompt("semantic_extract", "BATCH_EXTRACTION_PROMPT")
 SEMANTIC_REPAIR_SUFFIX = get_prompt("semantic_extract", "REPAIR_SUFFIX")
@@ -52,6 +53,8 @@ BOOK_OUTLINE_PROMPT = get_prompt("book_outline", "BOOK_OUTLINE_PROMPT")
 BOOK_STYLE_PROMPT = get_prompt("book_chapter", "BOOK_STYLE_PROMPT")
 BOOK_CHAPTER_PROMPT = get_prompt("book_chapter", "BOOK_CHAPTER_PROMPT")
 BOOK_CHAT_PROMPT = get_prompt("book_chat", "BOOK_CHAT_PROMPT")
+
+RAG_GOLDSET_QUESTION_PROMPT = get_prompt("rag_goldset", "RAG_GOLDSET_QUESTION_PROMPT")
 
 __all__ = [
     "get_prompt",
@@ -82,6 +85,7 @@ __all__ = [
     "SCHEMA_FALLBACK_PROMPT",
     "MERGE_NOTES_PROMPT",
     "SEMANTIC_OBJECT_NAME_RULES",
+    "SEMANTIC_RELATION_RULES",
     "SEMANTIC_EXTRACT_PROMPT",
     "SEMANTIC_BATCH_EXTRACT_PROMPT",
     "SEMANTIC_REPAIR_SUFFIX",
@@ -89,4 +93,5 @@ __all__ = [
     "BOOK_STYLE_PROMPT",
     "BOOK_CHAPTER_PROMPT",
     "BOOK_CHAT_PROMPT",
+    "RAG_GOLDSET_QUESTION_PROMPT",
 ]

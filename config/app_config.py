@@ -79,9 +79,24 @@ class AppConfig:
     rag_rerank_skip_score: float = 0.75
     rag_dense_weight: float = 0.7
     rag_top_k: int = 5
+    # 对象层 v2：结构化对象独立成「【结构化知识】」O 段，不再占用 [n] 原文编号。
+    # 关闭后回退为把对象描述混入「【可引用原文】」的旧行为。
+    rag_semantic_objects_v2: bool = True
+    # 图谱扩展召回：用语义库一跳关系反查邻居对象所在文档，作为补充候选进候选池。
+    # 默认关闭；需先编译语义库（schema 版本匹配）才会产生候选。
+    rag_semantic_expand: bool = False
+    # 关系路径：从命中对象出发的有界 2 跳类型化路径，只用于推理串联，不可引用。
+    # 默认关闭；需先编译语义库（schema v7）才会产生路径。
+    rag_relation_paths: bool = False
+    # 主题全景：全局性提问时注入「主题 / 文档数 / 代表对象 / 已有综述」聚合段，
+    # 确定性查询、无额外 LLM 调用；语义库缺失时自动跳过。
+    rag_topic_overview: bool = True
     rag_error_cooldown_seconds: int = 180
     # ONNX 推理线程上限：0=自动（min(4, CPU 核数)），可设 2/4/8 省电优先。
     rag_onnx_threads: int = 0
+    # LightRAG 可选召回：off 关闭 / chunks 仅块向量 / graph 块向量+图谱上下文。
+    # 需 uv sync --extra lightrag，并用 scripts/lightrag_ingest.py 显式建库。
+    rag_lightrag_mode: str = "off"
     locale: str = "zh-CN"
     # 界面精简（个性化）。
     ui_hide_statusbar: bool = False

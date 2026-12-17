@@ -6,6 +6,11 @@ import re
 import sqlite3
 
 from sidecar.semantic.ids import stable_id
+from sidecar.semantic.relation_types import (
+    LLM_RELATION_TYPES,
+    PENDING_RELATION_TYPES,
+    SYMMETRIC_RELATION_TYPES,
+)
 from sidecar.semantic.store_base import FINGERPRINT_ALGORITHM_VERSION, SemanticStoreBase
 
 OBJECTS_SCHEMA = """
@@ -31,7 +36,10 @@ CREATE TABLE IF NOT EXISTS relations (
     target_id TEXT NOT NULL,
     confidence REAL NOT NULL,
     evidence_id TEXT,
-    block_id TEXT REFERENCES blocks(id) ON DELETE CASCADE
+    block_id TEXT REFERENCES blocks(id) ON DELETE CASCADE,
+    origin TEXT NOT NULL DEFAULT 'rule',
+    edge_status TEXT NOT NULL DEFAULT 'active',
+    evidence_text TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS semantic_mentions (
     object_id TEXT NOT NULL,
@@ -115,13 +123,25 @@ class ObjectsStore(SemanticStoreBase):
         self._facade.initialize()
 
     def migrate(self, conn: sqlite3.Connection) -> None:
-        """对象表族迁移：relations.block_id、名称指纹列与存量指纹回填。"""
+        """对象表族迁移：relations 边元数据/端点索引、名称指纹列与回填。"""
         relation_columns = {row["name"] for row in conn.execute("PRAGMA table_info(relations)")}
-        if "block_id" not in relation_columns:
-            # Co-occurrence relations are derived per block.  Keeping the
-            # origin lets a later extraction replace exactly its own edges.
-            conn.execute("ALTER TABLE relations ADD COLUMN block_id TEXT")
+        # Co-occurrence relations are derived per block.  Keeping the
+        # origin lets a later extraction replace exactly its own edges.
+        # v7 起每条边同时记录写入来源、状态与原文证据（PRD §10.3 边元数据）。
+        for column, ddl in (
+            ("block_id", "ALTER TABLE relations ADD COLUMN block_id TEXT"),
+            ("origin", "ALTER TABLE relations ADD COLUMN origin TEXT NOT NULL DEFAULT 'rule'"),
+            ("edge_status", "ALTER TABLE relations ADD COLUMN edge_status TEXT NOT NULL DEFAULT 'active'"),
+            ("evidence_text", "ALTER TABLE relations ADD COLUMN evidence_text TEXT NOT NULL DEFAULT ''"),
+        ):
+            if column not in relation_columns:
+                conn.execute(ddl)
+                relation_columns.add(column)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_relations_block ON relations(block_id)")
+        # 邻接扩展与最短路都按端点查找；边状态过滤用于隐藏 rejected/pending。
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_relations_source ON relations(source_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_relations_target ON relations(target_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_relations_status ON relations(edge_status)")
         # 按文档读取 mentions 的热路径（JOIN blocks b ON b.id = m.block_id
         # WHERE b.document_id = ?）需要 block_id 单列索引，否则全表扫描。
         conn.execute("CREATE INDEX IF NOT EXISTS idx_mentions_block ON semantic_mentions(block_id)")
@@ -215,7 +235,10 @@ class ObjectsStore(SemanticStoreBase):
             return after
 
     def rebuild_document_relations(self, document_ids: set[str]) -> None:
-        """重建受影响文档的对象共现关系（同块 + 跨块，频次加权）。
+        """重建受影响文档的规则派生关系。
+
+        MENTIONED_IN：对象 → 文档，按文档整体重建（对象在该文档的所有
+        mention 收敛为一条边，origin='rule'，不带 block_id）。
 
         同块共现：任意对象组合（实体↔实体、概念↔概念、实体↔概念）建
         RELATED_TO 边，置信度 = min(两端对象置信度)——实体↔概念的组合已由
@@ -232,6 +255,12 @@ class ObjectsStore(SemanticStoreBase):
         placeholders = ",".join("?" for _ in document_ids)
         ids = tuple(sorted(document_ids))
         with self.connect() as conn:
+            # 先清掉本批文档的 MENTIONED_IN，再按当前 mentions 重建；对象
+            # 全部消失时也不会留下过期边。
+            conn.executemany(
+                "DELETE FROM relations WHERE relation_type = 'MENTIONED_IN' AND target_id = ?",
+                ((doc_id,) for doc_id in ids),
+            )
             rows = conn.execute(
                 f"""SELECT m.object_kind AS kind, m.object_id AS id, b.document_id AS doc,
                            b.id AS block_id
@@ -243,6 +272,19 @@ class ObjectsStore(SemanticStoreBase):
                            OR EXISTS (SELECT 1 FROM concepts c WHERE c.id = m.object_id AND c.status = 'active'))""",
                 ids,
             ).fetchall()
+            for row in rows:
+                conn.execute(
+                    """INSERT INTO relations(
+                           id, source_id, relation_type, target_id, confidence,
+                           evidence_id, block_id, origin, edge_status, evidence_text
+                       ) VALUES(?, ?, 'MENTIONED_IN', ?, 1.0, NULL, NULL, 'rule', 'active', '')
+                       ON CONFLICT(id) DO NOTHING""",
+                    (
+                        stable_id("relation", "mentioned_in", row["doc"], row["id"], "MENTIONED_IN"),
+                        row["id"],
+                        row["doc"],
+                    ),
+                )
         if not rows:
             return
         conf: dict[tuple[str, str], float] = {}
@@ -623,6 +665,7 @@ class ObjectsStore(SemanticStoreBase):
         extracted_at: str,
         concepts: list[dict],
         entities: list[dict],
+        relations: list[dict] | None = None,
     ) -> None:
         """Replace one block's semantic output in a single transaction.
 
@@ -781,6 +824,43 @@ class ObjectsStore(SemanticStoreBase):
                             block_id,
                         ),
                     )
+
+            # LLM 抽取关系：端点名称在对象去重/跨类合并后才确定最终 id，
+            # 因此在这里按名称映射落库。origin='llm'，CAUSES 默认 pending。
+            name_to_id: dict[str, str] = {}
+            for obj in [*concepts, *entities]:
+                name_to_id.setdefault(obj["canonical_name"].casefold(), obj["id"])
+            for relation in relations or []:
+                relation_type = str(relation.get("relation_type") or "")
+                if relation_type not in LLM_RELATION_TYPES:
+                    continue
+                source_id = name_to_id.get(str(relation.get("source_name") or "").casefold())
+                target_id = name_to_id.get(str(relation.get("target_name") or "").casefold())
+                if not source_id or not target_id or source_id == target_id:
+                    continue
+                if relation_type in SYMMETRIC_RELATION_TYPES and source_id > target_id:
+                    source_id, target_id = target_id, source_id
+                conn.execute(
+                    """INSERT INTO relations(
+                           id, source_id, relation_type, target_id, confidence, evidence_id, block_id,
+                           origin, edge_status, evidence_text
+                       ) VALUES(?, ?, ?, ?, ?, NULL, ?, 'llm', ?, ?)
+                       ON CONFLICT(id) DO UPDATE SET
+                           confidence=excluded.confidence,
+                           block_id=excluded.block_id,
+                           edge_status=excluded.edge_status,
+                           evidence_text=excluded.evidence_text""",
+                    (
+                        stable_id("relation", block_id, source_id, relation_type, target_id),
+                        source_id,
+                        relation_type,
+                        target_id,
+                        round(float(relation.get("confidence") or 0.0), 3),
+                        block_id,
+                        "pending" if relation_type in PENDING_RELATION_TYPES else "active",
+                        str(relation.get("evidence_text") or ""),
+                    ),
+                )
 
             conn.execute(
                 """

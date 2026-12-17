@@ -18,6 +18,7 @@ from sidecar.rag.chat_support import (
     _extractive_compress,
     _limited_history,
     _load_user_profile,
+    _normalize_citations,
     _personal_context,
     _session_topic_anchors,
     _strip_suggestions_sentinel,
@@ -40,6 +41,7 @@ class RagHandler(BaseHandler):
     _citation_quality = staticmethod(_citation_quality)
     _build_retrieval_meta = staticmethod(_build_retrieval_meta)
     _cited_sources = staticmethod(_cited_sources)
+    _normalize_citations = staticmethod(_normalize_citations)
     _extractive_compress = staticmethod(_extractive_compress)
 
     _SUGGESTIONS_SENTINEL_RE = re.compile(r"SUGGESTIONS_JSON:\s*(\[[^\]]*\])")
@@ -336,6 +338,7 @@ class RagHandler(BaseHandler):
 
     def _finish_chat(self, question: str, answer: str, citations: list | None = None) -> dict:
         display_answer, suggestions = RagHandler._strip_suggestions_sentinel(answer)
+        display_answer = RagHandler._normalize_citations(display_answer, citations)
         if not suggestions and citations:
             # Model omitted the sentinel: fall back to template suggestions.
             suggestions = RagHandler._template_suggestions(citations)

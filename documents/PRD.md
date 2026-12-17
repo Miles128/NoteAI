@@ -1,7 +1,7 @@
 # NoteAI PRD — AI 原生个人知识库
 
-**版本**：v4.2
-**日期**：2026-09-13
+**版本**：v4.4
+**日期**：2026-12-17
 **状态**：当前产品定义（唯一有效 PRD）
 
 > 本文件是 NoteAI 唯一有效的产品需求文档。历史方案仅可存放在 `docs/archive/`，不得作为功能范围、架构决策或开发优先级的依据。
@@ -21,6 +21,8 @@
 - NoteAI = 采集 → 编译成可讲的骨架 → 按题型讲解并指回原文，而不是堆搜索摘要
 
 语义知识库是可信底座，不是首页。系统仍自动抽取实体、概念和可追溯关联；只把高影响、无法自动判断的异常放进 Inbox。工作台、图谱、CLI 是进阶工具，不得和「打开主题就能学」抢默认注意力。
+
+在知识库之上，书籍模块（§13）把主题素材编译成可读的成品书稿（`books/`）。书稿是并列的成品层，不替代笔记与综述，也不回灌素材管线。
 
 ### 1.1 冻结（v4.2 明确不做）
 
@@ -314,7 +316,7 @@ RAG 定位为知识问答的检索层；Graph RAG 是后续增强，不是当前
 
 输出：
 
-- `.noteai/compiler/semantic.db`：文档、稳定块、概念、实体、命题、证据、关系、依赖和编译运行记录。
+- `.noteai/compiler/semantic.db`：文档、稳定块、概念、实体、关系、依赖和编译运行记录；命题与证据表结构保留，当前未启用（见 §10.3）。
 - `.noteai/compiler/manifest.json`：编译器版本、Schema 版本、输入哈希和最近成功构建。
 - `wiki/*_综述.md`：由主题状态物化的兼容视图。
 - `wiki/semantic/实体.md` 与 `wiki/semantic/概念.md`：分别聚合全部当前有效实体或概念；每个条目带来源，文件带生成时间和输入摘要。
@@ -335,7 +337,52 @@ Phase 1 固定支持以下对象，不允许模型自由扩展类型：
 | Claim | 作者基于材料得出的结论性判断或明确提出的假设 | 进入 TopicState |
 | Evidence | Claim 到源 Block 的证据边 | 否 |
 
-关系类型固定为 `IS_A`、`PART_OF`、`RELATED_TO`、`USES`、`SUPPORTS`、`CONTRADICTS`、`COMPARES_WITH`、`CAUSES`、`PRECEDES`、`APPLIES_TO`、`DEFINED_BY`、`MENTIONED_IN`。Phase 1 仅要求实现 `MENTIONED_IN`、`SUPPORTS` 和主题归属；其他关系按后续阶段启用。
+关系类型固定为下表 14 种，不允许模型自由扩展。新增类型必须同时合并或删除一条既有类型，保持总量不变。
+
+| 关系 | 中文 | 方向 | 覆盖语义 | 生成方式 |
+|---|---|---|---|---|
+| `IS_A` | 属于 / 是一种 | 有向 | 子类与实例统一表达 | LLM 抽取 |
+| `PART_OF` | 组成 / 部分 | 有向 | 部件、材料、成员、流程步骤 | LLM 抽取 |
+| `USES` | 使用 / 依赖 | 有向 | 使用、依赖、具备能力 | LLM 抽取 |
+| `APPLIES_TO` | 适用于 | 有向 | 适用场景、用途 | LLM 抽取 |
+| `DERIVES_FROM` | 源自 / 演进自 | 有向 | 基于、扩展、推导、版本替代 | LLM 抽取 |
+| `PRECEDES` | 先于 | 有向 | 时间先后、学习顺序 | LLM 抽取 |
+| `REQUIRES` | 前置 / 需要 | 有向 | 前置知识、运行前提 | LLM 抽取 |
+| `CAUSES` | 导致 | 有向 | 因果、使能、动机 | LLM 抽取，进待确认 |
+| `SAME_AS` | 同一对象 | 对称 | 同义、别名、跨笔记同一概念 | 合并流程 / 人工 |
+| `COMPARES_WITH` | 对比 | 对称 | 并列对比、相反 | 人工 / 高置信候选 |
+| `CONTRADICTS` | 冲突 | 对称 | 说法冲突、互相否定 | 人工 / 高置信候选 |
+| `SUPPORTS` | 支持 | 有向 | 论据支持结论 | 人工 / 高置信候选 |
+| `MENTIONED_IN` | 出现于 | 对象 → 文档 | 出现位置 | 规则派生 |
+| `RELATED_TO` | 相关 | 对称 | 兜底，无法归类时使用 | 规则派生，占比受限 |
+
+**对称与存储**：`SAME_AS`、`COMPARES_WITH`、`CONTRADICTS`、`RELATED_TO` 为对称关系，只存一份（`source_id < target_id`），查询时双向展开；`PRECEDES` 不另存反向边。
+
+**写入分级**：
+
+- 规则派生：`MENTIONED_IN`、`RELATED_TO`，不调用 LLM。
+- LLM 抽取：表中前 8 类，只允许同一 Block 内两个已抽取对象之间建边；每条边必须携带 `evidence_text`，去空白后须为来源 Block 正文子串，否则整条丢弃；单 Block 关系上限 8 条；`CAUSES` 一律以 `pending` 写入，人工确认后生效。
+- 人工与流程：`SAME_AS` 由实体合并流程产生；`COMPARES_WITH`、`CONTRADICTS`、`SUPPORTS` 只在人工标注或高置信候选时产生。`SUPPORTS` 指向 Claim，Claim 层未启用时不产生该边。
+
+**不建边的内容**：
+
+- 相似度只在检索时计算并用于排序，不落库为边；embedding 升级会让固化边成批失效，且会导致图趋向全连接。
+- 作者、组织、地点、指标、属性值等属于对象字段；主题归属使用 `documents.topic`，均不建边。
+- 笔记之间的显式引用继续由 `.links.json` 链接索引承载，不进入语义边表。
+
+**边元数据**：每条边必须记录 `origin`（`rule` / `llm` / `manual`）、`edge_status`（`active` / `pending` / `rejected`）与 `evidence_text`。置信度表示抽取可靠程度，不表示命题为真的概率。
+
+**查询闸门**：
+
+- 邻居导航：全部 14 类，`pending` 边淡化展示。
+- 两节点最短路：排除 `RELATED_TO`、`COMPARES_WITH`、`SAME_AS`、`CONTRADICTS`、`SUPPORTS`。
+- 传递闭包：仅 `IS_A`、`PART_OF`，深度不超过 5。
+- RAG 证据扩展：仅 `MENTIONED_IN` 与 `active` 的 8 类抽取关系。
+- `RELATED_TO` 占全部边的比例超过 20% 时告警。
+
+**旧类型处理**：删除 `DEFINED_BY`（定义出处由 `MENTIONED_IN` 的证据块承担）；`INSTANCE_OF` 并入 `IS_A`；`MADE_OF`、`MEMBER_OF`、`STEP_OF` 并入 `PART_OF`；`DEPENDS_ON`、`CAPABLE_OF` 并入 `USES`；`USED_FOR` 并入 `APPLIES_TO`；`ENABLES`、`MOTIVATED_BY` 并入 `CAUSES`；`BASED_ON`、`EXTENDS`、`IMPLIES`、`REPLACES` 并入 `DERIVES_FROM`；`SYNONYM_OF`、`ALIAS_OF`、`CLOSE_MATCH` 并入 `SAME_AS`；`CONTRASTS_WITH`、`OPPOSITE_OF` 并入 `COMPARES_WITH`；`CITES` 交给链接索引。
+
+**Phase 1 范围**：只实现 `MENTIONED_IN`、`RELATED_TO` 两条结构边与主题归属（文档字段）；LLM 关系抽取从 Phase 2 启用，其余关系按阶段逐步放开。
 
 每个正式 Claim 必须包含：规范化陈述、适用范围、`conclusion` 或 `hypothesis` 类型、抽取置信度、至少一个 Evidence、来源文档 ID 和来源块 ID。置信度表示抽取可靠程度，不表示命题为真的概率。
 
@@ -626,6 +673,7 @@ Graph RAG 是在现有 RAG 上按需使用语义层的受控邻域扩展：查�
 - 不建设全连接图、不要求人工维护关系、不因为共现关系自动宣称因果或事实。
 - 只有图扩展能提升覆盖度或消歧时才启用；无足够证据时降级为普通 RAG。
 - 每个由图扩展带入答案的结论仍必须返回到原始 Notes 证据。
+- 当前实现：LightRAG 作为可选的并行召回通道，三档 `off` / `chunks` / `graph`（默认 `off`）。`chunks` 只复用块向量、零额外 LLM 调用；`graph` 额外带入实体/关系上下文。索引按工作区隔离存放在 `.noteai/lightrag`，需用 `scripts/lightrag_ingest.py` 显式建库；未安装、未建库或调用失败时静默降级为普通 RAG。
 
 ### 11.5 本地可靠性与同步（P1 / 实验）
 
@@ -709,7 +757,7 @@ L2 只包含当前前端会话最近 6 条消息，随请求传递：
 ```
 <工作区>/
 ├── .noteai/
-│   ├── rag_index/    # zvec + bm25s 向量索引
+│   ├── rag_index/    # zvec 索引（稠密 + 内置 FTS）
 │   └── ingest_state.json 等
 ├── .ai_memory/
 │   ├── user_profile.json   # 用户画像（L1）
@@ -727,3 +775,56 @@ L2 只包含当前前端会话最近 6 条消息，随请求传递：
 - 文件操作统一交给已接通的外部 CLI Agent。
 - 云同步引擎与设置入口已全部移除；未来重新引入须先明确冲突策略、加密边界与恢复路径。
 - RSS 能力已整体移除，不引入静默联网抓取。
+
+## 13. 书籍模块（v4.4，已实现）
+
+书籍模块在知识库之上增加一层**成品书稿**：把已积累的素材编译成可读的书，并允许在书内按范围问答。它不改变知识库作为证据底座的地位——写书只读素材，成书不回灌素材管线。
+
+### 13.1 目录与数据模型
+
+```
+<工作区>/
+├── Notes/                  # 素材（写书证据源）
+├── wiki/                   # 主题综述（可作为写书素材与大纲参考）
+├── books/
+│   └── {book_id}/
+│       ├── book.json       # 书籍元数据与目录（唯一事实来源）
+│       ├── chapters/*.md   # 章节正文（用户可见 Markdown）
+│       └── exports/        # Markdown 导出
+└── .noteai/                # 运行时状态
+```
+
+`books/` 与 `Notes/`、`wiki/`、`Raw/` 同级，随工作区隔离；不跨工作区聚合。书稿保持普通 Markdown，可被外部编辑器读取，不锁进数据库。
+
+### 13.2 状态机与流水线
+
+```
+draft → generating → review（人工确认）→ published
+                 ↘ paused（失败/取消，可续跑）
+```
+
+- 流水线：素材范围 → 大纲 → 逐章生成 → 自动审校 → 人工确认发布。
+- 默认全自动，完成后停在 `review`；发布必须由用户显式触发，不自动发布。
+- 单章失败不阻塞后续章节，支持断点续跑与单章重生成。
+- 写作只检索 `note` / `survey` 素材，禁止检索书稿自身，避免自引用污染。
+
+### 13.3 书内问答
+
+- 范围三档：`chapter`（当前章 + 相邻章，默认）、`book`（全书）、`source`（仅素材）。
+- 回答带可跳转引用：书籍引用定位到章节，素材引用回到原文。
+- 书稿不进入知识库的默认 RAG 检索；书内问答按所选范围即时读取章节构建上下文。
+
+### 13.4 导出
+
+- 先支持 Markdown 单文件导出，含目录；脚注按全书出现顺序全局重编号，避免跨章编号冲突。
+- 导出完成后自动在文件管理器中定位生成的文件。
+- PDF / DOCX 导出后置。
+
+### 13.5 隔离边界
+
+`books/` 必须在文件监听、自动分类、链接发现、综述生成与素材索引扫描中显式排除，避免「写书 → 入库 → 分类 → 生成综述」的循环。**不要**把 `books` 加入全局 `IGNORED_DIRS`，否则书籍索引与阅读器目录也会被排除；应在各素材管线中做显式排除。
+
+### 13.6 非目标
+
+- 不做 PDF / DOCX 导出、跨工作区书库聚合、自动发布、云端同步与多人协作。
+- 不改变现有笔记、图谱、语义与 CLI Agent 能力；书籍是并列的成品层，不是替代。

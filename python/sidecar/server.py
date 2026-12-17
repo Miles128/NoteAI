@@ -356,6 +356,13 @@ class SidecarServer(PathHelpersMixin):
             except Exception as e:
                 logger.warning(f"[watcher] start failed: {e}\n")
             self._restart_folder_monitor()
+            # 上次退出时未触发的 LightRAG 增量同步在这里补一次。
+            try:
+                from sidecar.rag.lightrag_sync import schedule_if_pending
+
+                schedule_if_pending(workspace_path)
+            except Exception as e:
+                logger.debug(f"[watcher] lightrag resume failed: {e}")
 
     def _restart_folder_monitor(self):
         """按当前工作区重新加载并启动文件夹监控（切换工作区后自动生效）。"""
@@ -454,8 +461,17 @@ class SidecarServer(PathHelpersMixin):
         rel_parts = self._rel_parts(path)
         if not rel_parts or "wiki" in rel_parts or self._is_hidden_or_ignored(rel_parts):
             return
+        rel = str(Path(*rel_parts))
         with self._watcher_debounce_lock:
-            self._watcher_changed_paths.add(str(Path(*rel_parts)))
+            self._watcher_changed_paths.add(rel)
+        # LightRAG 走「标脏 + 空闲批量同步」：保存时不触发实体抽取，避免每次
+        # 保存都产生一次 LLM 调用。未启用或未建库时 mark_dirty 直接返回。
+        try:
+            from sidecar.rag.lightrag_sync import mark_dirty
+
+            mark_dirty(config.workspace_path, [rel])
+        except Exception as e:
+            logger.debug(f"[watcher] lightrag dirty mark failed: {e}")
 
     def _on_workspace_file_changed(self, change_type, file_path, src_path=None, is_directory=False):
         if not self._is_relevant_workspace_change(file_path, is_directory=is_directory) and (

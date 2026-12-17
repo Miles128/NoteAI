@@ -27,7 +27,7 @@ _DENSE_DIM = 512
 _DENSE_METRIC_NAME = "COSINE"
 _INDEX_BATCH_SIZE = 128
 _FETCH_BATCH_SIZE = 256
-_INDEX_VERSION = 3
+_INDEX_VERSION = 4
 
 _lock = threading.Lock()
 
@@ -48,6 +48,12 @@ _INDEX_OPERATION_LOCKS_GUARD = threading.Lock()
 # 重复读盘解析大 JSON（万级 chunk 时数百 KB~MB）。
 _MANIFEST_CACHE: dict[str, tuple[tuple[float, int] | None, dict]] = {}
 _MANIFEST_CACHE_LOCK = threading.Lock()
+
+# 本进程内已按当前 schema 丢弃并重建过集合的工作区。旧版本索引只在进程启动后
+# 需要丢弃一次：同一路径反复 rmtree + create_and_open 会撞 RocksDB 路径锁
+# （"lock hold by current process"）直接抛错。manifest 版本在真正重建索引前
+# 保持旧值，is_index_up_to_date 仍会判定「需要重建」。
+_SCHEMA_DROPPED_WORKSPACES: set[str] = set()
 
 
 def _normalize_workspace(workspace: str) -> str:
@@ -143,6 +149,11 @@ def _manifest_version_ok(workspace: str) -> bool:
     return manifest.get("version") == _INDEX_VERSION
 
 
+def schema_version_ok(workspace: str) -> bool:
+    """索引是否由当前 schema 版本构建（旧版本缺 start_line/end_line 字段时需要整体重建）。"""
+    return _manifest_version_ok(_normalize_workspace(workspace))
+
+
 def _bump_manifest_version(workspace: str) -> None:
     manifest = _read_manifest(workspace)
     manifest["version"] = _INDEX_VERSION
@@ -151,6 +162,9 @@ def _bump_manifest_version(workspace: str) -> None:
 
     manifest["last_rebuilt"] = _time.time()
     _write_manifest(workspace, manifest)
+    # 重建完成，schema 已是当前版本，不再需要「本进程内已丢弃旧集合」的标记
+    with _COLLECTION_CACHE_LOCK:
+        _SCHEMA_DROPPED_WORKSPACES.discard(_normalize_workspace(workspace))
 
 
 def _ensure_fts_index(workspace: str, collection: zvec.Collection, *, force: bool = False) -> None:
@@ -189,6 +203,8 @@ def _build_schema() -> zvec.CollectionSchema:
             zvec.FieldSchema("book_id", zvec.DataType.STRING, index_param=zvec.InvertIndexParam()),
             zvec.FieldSchema("chapter_id", zvec.DataType.STRING),
             zvec.FieldSchema("chapter_order", zvec.DataType.STRING),
+            zvec.FieldSchema("start_line", zvec.DataType.INT64),
+            zvec.FieldSchema("end_line", zvec.DataType.INT64),
         ],
         vectors=[
             zvec.VectorSchema(
@@ -256,6 +272,8 @@ def _release_collection(workspace: str, *, remove_data: bool = False) -> None:
     path = _collection_path(ws)
     if remove_data and path.exists():
         shutil.rmtree(path, ignore_errors=True)
+        with _COLLECTION_CACHE_LOCK:
+            _SCHEMA_DROPPED_WORKSPACES.discard(ws)
     elif path.exists():
         _remove_stale_lock(str(path))
     gc.collect()
@@ -294,10 +312,11 @@ def _get_collection(workspace: str) -> zvec.Collection:
     with _COLLECTION_IO_LOCK:
         with _COLLECTION_CACHE_LOCK:
             cached = _COLLECTION_CACHE.get(ws)
-            if cached is not None and _manifest_version_ok(ws):
+            dropped = ws in _SCHEMA_DROPPED_WORKSPACES
+            if cached is not None and (dropped or _manifest_version_ok(ws)):
                 return cached
 
-        destroy = not _manifest_version_ok(ws)
+        destroy = not _manifest_version_ok(ws) and not dropped
         _take_cached_collection(ws)
 
         path = str(_collection_path(ws))
@@ -310,10 +329,15 @@ def _get_collection(workspace: str) -> zvec.Collection:
 
         collection = _open_or_create_collection(path, ws)
         _ensure_fts_index(ws, collection)
+        if destroy:
+            # 刚建出来的空集合已经是当前 schema，本进程后续直接复用句柄；
+            # 重复 rmtree + create_and_open 同一路径会撞 RocksDB 锁。
+            with _COLLECTION_CACHE_LOCK:
+                _SCHEMA_DROPPED_WORKSPACES.add(ws)
 
         with _COLLECTION_CACHE_LOCK:
             cached = _COLLECTION_CACHE.get(ws)
-            if cached is not None and _manifest_version_ok(ws):
+            if cached is not None and (ws in _SCHEMA_DROPPED_WORKSPACES or _manifest_version_ok(ws)):
                 return cached
             _COLLECTION_CACHE[ws] = collection
             return collection
@@ -334,8 +358,10 @@ def clear_collection_cache(workspace: str | None = None) -> None:
         with _COLLECTION_CACHE_LOCK:
             if workspace is None:
                 _COLLECTION_CACHE.clear()
+                _SCHEMA_DROPPED_WORKSPACES.clear()
             else:
                 _COLLECTION_CACHE.pop(_normalize_workspace(workspace), None)
+                _SCHEMA_DROPPED_WORKSPACES.discard(_normalize_workspace(workspace))
         gc.collect()
 
 
@@ -454,6 +480,15 @@ def _update_metadata_index(metadata: dict[str, Any], chunk: dict, mode: str = "a
         _mutate("tags", tag)
 
 
+def _line_field(value: Any) -> int:
+    """把 chunk 的行号规范为 INT64 可写入的值；缺失或非法时写 0（读回为 None）。"""
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return 0
+    return max(number, 0)
+
+
 def _chunk_to_doc(chunk: dict, embedding: dict) -> zvec.Doc:
     cid = chunk.get("id", "")
     content = (chunk.get("content") or "")[:8192]
@@ -476,6 +511,8 @@ def _chunk_to_doc(chunk: dict, embedding: dict) -> zvec.Doc:
             "book_id": (chunk.get("book_id") or "")[:64],
             "chapter_id": (chunk.get("chapter_id") or "")[:64],
             "chapter_order": (chunk.get("chapter_order") or "")[:16],
+            "start_line": _line_field(chunk.get("start_line")),
+            "end_line": _line_field(chunk.get("end_line")),
         },
     )
 
@@ -486,6 +523,15 @@ def _tags_from_fields(fields: dict) -> list[str]:
     except (json.JSONDecodeError, TypeError, ValueError) as e:
         log_exception("[rag/index] failed to parse tags_json", e, level="debug", logger=logger)
         return []
+
+
+def _line_from_fields(fields: dict, key: str) -> int | None:
+    """读回行号：0/缺失都表示旧索引没有行号信息。"""
+    try:
+        number = int(fields.get(key) or 0)
+    except (TypeError, ValueError):
+        return None
+    return number if number > 0 else None
 
 
 def _doc_to_result(doc: zvec.Doc, score: float | None = None) -> dict:
@@ -505,6 +551,8 @@ def _doc_to_result(doc: zvec.Doc, score: float | None = None) -> dict:
         "book_id": fields.get("book_id", ""),
         "chapter_id": fields.get("chapter_id", ""),
         "chapter_order": fields.get("chapter_order", ""),
+        "start_line": _line_from_fields(fields, "start_line"),
+        "end_line": _line_from_fields(fields, "end_line"),
         "dense_vec": dense_vec,
         "dense_score": score if score is not None else 0.0,
         "sparse_score": 0.0,

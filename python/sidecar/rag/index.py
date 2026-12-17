@@ -17,6 +17,7 @@ from sidecar.rag.index_core import (
     load_manifest,
     manifest_path,
     save_manifest,
+    schema_version_ok,
 )
 from sidecar.rag.index_crud import (
     add_chunks,
@@ -51,6 +52,7 @@ __all__ = [
     "rebuild_search_indices",
     "replace_file_chunks",
     "save_manifest",
+    "schema_version_ok",
 ]
 
 

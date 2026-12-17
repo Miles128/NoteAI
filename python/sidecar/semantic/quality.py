@@ -40,11 +40,15 @@ def collect_quality_issues(store: SemanticStore) -> list[dict]:
                    WHERE object_kind = 'entity' GROUP BY object_id"""
             )
         }
+        # MENTIONED_IN 只是「出现于某文档」的结构边，不构成受控语义关系，
+        # 也不参与端点悬空检测（它的 target 是文档而非对象）。
         linked = {
             row["entity_id"]
             for row in conn.execute(
                 """SELECT source_id AS entity_id FROM relations
-                   UNION SELECT target_id AS entity_id FROM relations"""
+                   WHERE relation_type != 'MENTIONED_IN'
+                   UNION SELECT target_id AS entity_id FROM relations
+                   WHERE relation_type != 'MENTIONED_IN'"""
             )
         }
         aliases = [dict(row) for row in conn.execute("SELECT alias, entity_id FROM entity_aliases")]
@@ -55,7 +59,10 @@ def collect_quality_issues(store: SemanticStore) -> list[dict]:
         relation_endpoint_ids = {
             row["entity_id"]
             for row in conn.execute(
-                "SELECT source_id AS entity_id FROM relations UNION SELECT target_id AS entity_id FROM relations"
+                """SELECT source_id AS entity_id FROM relations
+                   WHERE relation_type != 'MENTIONED_IN'
+                   UNION SELECT target_id AS entity_id FROM relations
+                   WHERE relation_type != 'MENTIONED_IN'"""
             )
         }
         reviewed = {

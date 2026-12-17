@@ -307,7 +307,7 @@ function renderObjectDetail(kind: any, item: any) {
     var typeLabel = item.entity_type || '';
     var topic = ((item.sources || [])[0] || {}).topic || '';
     var topicActions = topic ? '<button data-preview-topic-page="' + esc(topic) + '">' + esc(t('semantic.previewTopicPage')) + '</button><button data-publish-topic-page="' + esc(topic) + '">' + esc(t('semantic.publishTopicPage')) + '</button>' : '';
-    var pageControls = '<div class="semantic-actions"><button data-preview-object-page data-object-kind="' + kind + '" data-object-id="' + esc(item.id) + '">' + esc(t('semantic.previewTopicPage')) + '</button><button data-publish-object-page data-object-kind="' + kind + '" data-object-id="' + esc(item.id) + '">' + esc(t('semantic.publishTopicPage')) + '</button>' + topicActions + '</div>';
+    var pageControls = '<div class="semantic-actions"><button data-view-in-graph data-object-kind="' + kind + '" data-object-id="' + esc(item.id) + '">' + esc(t('semantic.viewInGraph')) + '</button><button data-preview-object-page data-object-kind="' + kind + '" data-object-id="' + esc(item.id) + '">' + esc(t('semantic.previewTopicPage')) + '</button><button data-publish-object-page data-object-kind="' + kind + '" data-object-id="' + esc(item.id) + '">' + esc(t('semantic.publishTopicPage')) + '</button>' + topicActions + '</div>';
     var controls = kind === 'entity' ? renderEntityAliasControls(item) + pageControls : pageControls;
     var audit = renderAudit(item.audit || []);
     var related = (item.related || []).map(function(relation: any) {
@@ -526,6 +526,13 @@ function openSource(path: any) {
 }
 
 function onDetailClick(event: any) {
+    var viewInGraph = event.target.closest('[data-view-in-graph]');
+    if (viewInGraph) {
+        if (window.SemanticGraphModule && window.SemanticGraphModule.locateObject) {
+            window.SemanticGraphModule.locateObject(viewInGraph.dataset.objectKind, viewInGraph.dataset.objectId);
+        }
+        return;
+    }
     var relatedObject = event.target.closest('[data-open-semantic-kind]');
     if (relatedObject) {
         openObject(relatedObject.dataset.openSemanticKind, relatedObject.dataset.openSemanticId);

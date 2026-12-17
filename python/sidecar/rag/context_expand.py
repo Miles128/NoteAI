@@ -139,6 +139,8 @@ def _backlink_items(workspace: str, seed_paths: list[str], exclude: set[str]) ->
                     "source_label": f"关联笔记·{name}",
                     "score": _BACKLINK_SCORE,
                     "linked_from": seed,
+                    "start_line": chunks[0].get("start_line") if chunks else None,
+                    "end_line": chunks[0].get("end_line") if chunks else None,
                 }
             )
     return items

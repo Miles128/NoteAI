@@ -619,6 +619,102 @@ class SemanticHandler(BaseHandler):
         router.register("publish_semantic_object_wiki_page", self._publish_object_wiki_page)
         router.register("publish_semantic_topic_wiki_page", self._publish_topic_wiki_page)
         router.register("get_semantic_graph_data", self._get_semantic_graph_data)
+        router.register("get_semantic_relation_types", self._get_relation_types)
+        router.register("get_semantic_neighbors", self._get_semantic_neighbors)
+        router.register("get_semantic_path", self._get_semantic_path)
+        router.register("list_semantic_pending_relations", self._list_pending_relations)
+        router.register("update_semantic_relation_status", self._update_relation_status)
+        router.register("export_semantic_graph", self._export_semantic_graph)
+
+    def _get_relation_types(self, _params):
+        """固定 14 类语义关系定义（只读）。"""
+        from sidecar.semantic.relation_types import describe_relation_types
+
+        return {"success": True, "types": describe_relation_types()}
+
+    def _get_semantic_neighbors(self, params):
+        """一跳邻居（全部 14 类，pending 默认保留）。"""
+        from sidecar.semantic.paths import get_neighbors
+
+        store = self._store()
+        if store is None:
+            return {"success": False, "message": "未设置工作区"}
+        try:
+            return get_neighbors(
+                store,
+                object_id=str(params.get("object_id", "") or ""),
+                relation_types=params.get("relation_types"),
+                include_pending=bool(params.get("include_pending", True)),
+                limit=params.get("limit", 100),
+            )
+        except Exception as e:
+            return {"success": False, "message": f"邻居查询失败: {e}"}
+
+    def _get_semantic_path(self, params):
+        """两节点最短路（排除兜底与人工判定类关系）。"""
+        from sidecar.semantic.paths import get_shortest_path
+
+        store = self._store()
+        if store is None:
+            return {"success": False, "message": "未设置工作区"}
+        try:
+            return get_shortest_path(
+                store,
+                source_id=str(params.get("source_id", "") or ""),
+                target_id=str(params.get("target_id", "") or ""),
+                max_depth=params.get("max_depth", 5),
+            )
+        except Exception as e:
+            return {"success": False, "message": f"路径查询失败: {e}"}
+
+    def _list_pending_relations(self, params):
+        """待确认关系列表（只读）。"""
+        from sidecar.semantic.governance import list_pending_relations
+
+        store = self._store()
+        if store is None:
+            return {"success": False, "message": "未设置工作区"}
+        try:
+            return list_pending_relations(
+                store,
+                limit=params.get("limit", 200),
+                relation_types=params.get("relation_types"),
+            )
+        except Exception as e:
+            return {"success": False, "message": f"待确认关系查询失败: {e}"}
+
+    def _update_relation_status(self, params):
+        """确认/驳回语义关系（active | rejected | pending）。"""
+        from sidecar.semantic.governance import update_relation_status
+
+        store = self._store()
+        if store is None:
+            return {"success": False, "message": "未设置工作区"}
+        try:
+            return update_relation_status(
+                store,
+                relation_id=str(params.get("relation_id", "") or ""),
+                status=str(params.get("status", "") or ""),
+            )
+        except Exception as e:
+            return {"success": False, "message": f"关系状态更新失败: {e}"}
+
+    def _export_semantic_graph(self, params):
+        """导出语义图谱快照（SVG 文本 / PNG base64）到工作区 graph-exports/。"""
+        from sidecar.semantic.export import export_graph_snapshot
+
+        workspace = self.config.workspace_path
+        if not workspace:
+            return {"success": False, "message": "工作区未设置"}
+        try:
+            return export_graph_snapshot(
+                workspace,
+                content=str(params.get("content", "") or ""),
+                fmt=str(params.get("format", "svg") or "svg"),
+                name=str(params.get("name", "") or ""),
+            )
+        except OSError as e:
+            return {"success": False, "message": f"图谱导出失败: {e}"}
 
     def _get_semantic_graph_data(self, params):
         """语义关系星云图数据（只读）。"""
@@ -634,6 +730,7 @@ class SemanticHandler(BaseHandler):
                 min_share=params.get("min_share", 2),
                 include_docs=bool(params.get("include_docs", False)),
                 max_docs=params.get("max_docs", 60),
+                center_id=str(params.get("center_id", "") or ""),
             )
         except Exception as e:
             return {"success": False, "message": f"语义图谱查询失败: {e}"}

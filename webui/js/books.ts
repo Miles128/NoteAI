@@ -2,34 +2,41 @@
 
 // 书库 / 静态阅读器（P0）：只读取工作区 books/ 目录，不调用任何 LLM。
 var _booksVisible = false;
-var _books: any[] = [];
-var _currentBook: any = null;
-var _currentChapter: any = null;
+var _books: BookSummary[] = [];
+var _currentBook: BookSummary | null = null;
+var _currentChapter: BookChapterCursor | null = null;
 var _booksLoaded = false;
-var _statusTimer: any = null;
+var _statusTimer: number | null = null;
 var _generating = false;
 var _lastProgress = 0;
-var _review: any = null;
+var _review: BookReviewReport | null = null;
 var _chatOpen = false;
-var _chatHistory: any[] = [];
+var _chatHistory: BookChatMessage[] = [];
 var _chatStreaming = false;
-var _chatMessageEl: any = null;
+var _chatMessageEl: HTMLElement | null = null;
 var _chatRawText = '';
 var _autoGenerateBookId: string | null = null;
 
-function t(key: string, fallback: string, vars?: any) {
+function t(key: string, fallback: string, vars?: Record<string, string | number>) {
     return window.t ? window.t(key, vars || {}) : fallback;
 }
 
-function esc(text: any) {
+function esc(text: unknown) {
     return window.escapeHtml ? window.escapeHtml(String(text || '')) : String(text || '');
 }
 
-function booksEl(id: string) {
+function errText(err: unknown): string {
+    if (err && typeof err === 'object' && 'message' in err) {
+        return String((err as { message?: unknown }).message);
+    }
+    return String(err);
+}
+
+function booksEl(id: string): HTMLElement | null {
     return document.getElementById(id);
 }
 
-function setBooksStatus(text: any) {
+function setBooksStatus(text: string) {
     if (typeof window.updateStatus === 'function') window.updateStatus(text || '');
 }
 
@@ -59,8 +66,8 @@ function showBooksPanel() {
     if (home) home.style.display = 'none';
     var contentArea = booksEl('content-area');
     if (contentArea) contentArea.style.display = 'none';
-    if (typeof (window as any)._deactivatePendingBtn === 'function') {
-        (window as any)._deactivatePendingBtn();
+    if (typeof window._deactivatePendingBtn === 'function') {
+        window._deactivatePendingBtn();
     }
 
     panel.style.display = 'flex';
@@ -108,7 +115,7 @@ function renderBooksList() {
         return;
     }
     var html = '';
-    _books.forEach(function(book: any) {
+    _books.forEach(function(book: BookSummary) {
         var active = _currentBook && _currentBook.id === book.id;
         var statusText = book.status === 'published'
             ? t('books.statusPublished', '已发布')
@@ -146,7 +153,7 @@ function renderToc() {
         return;
     }
     var html = '<div class="book-toc-heading">' + esc(t('books.tocHeading', '目录')) + '</div>';
-    entries.forEach(function(entry: any) {
+    entries.forEach(function(entry: BookTocEntry) {
         var active = _currentChapter && (_currentChapter.id === entry.id);
         var pending = !entry.path || entry.status === 'pending';
         if (pending) {
@@ -173,7 +180,7 @@ function updateBookActions() {
     var reviewBtn = booksEl('book-review-btn');
     var chatBtn = booksEl('book-chat-btn');
     var hasToc = !!(_currentBook && (_currentBook.toc || []).length);
-    var hasChapters = !!(_currentBook && (_currentBook.toc || []).some(function(entry: any) { return !!entry.path; }));
+    var hasChapters = !!(_currentBook && (_currentBook.toc || []).some(function(entry: BookTocEntry) { return !!entry.path; }));
     var hasBook = !!_currentBook;
     if (outlineBtn) outlineBtn.style.display = (hasBook && !_generating && !hasToc) ? 'inline-flex' : 'none';
     if (genBtn) genBtn.style.display = (hasBook && !_generating && hasToc) ? 'inline-flex' : 'none';
@@ -219,7 +226,7 @@ function startStatusPolling() {
 function refreshStatus(fromPoll?: boolean) {
     if (!_currentBook || !window.api || !window.api.bookStatus) return Promise.resolve();
     var bookId = _currentBook.id;
-    return window.api.bookStatus(bookId).then(function(result: any) {
+    return window.api.bookStatus(bookId).then(function(result: BookStatusResult) {
         if (!result || !result.success || !_currentBook || _currentBook.id !== bookId) return;
         var wasGenerating = _generating;
         _generating = !!result.running;
@@ -250,8 +257,8 @@ function refreshStatus(fromPoll?: boolean) {
                 });
             }
         }
-    }).catch(function(err: any) {
-        setBooksStatus(t('books.statusReadFailed', '状态读取失败: {error}', { error: err && err.message ? err.message : err }));
+    }).catch(function(err: unknown) {
+        setBooksStatus(t('books.statusReadFailed', '状态读取失败: {error}', { error: errText(err) }));
     });
 }
 
@@ -268,10 +275,10 @@ function progressStorageKey(bookId: string) {
     return 'noteai:book-progress:' + bookId;
 }
 
-function readReadingProgress(bookId: string) {
+function readReadingProgress(bookId: string): ReadingProgressItem | null {
     try {
         var raw = localStorage.getItem(progressStorageKey(bookId));
-        return raw ? JSON.parse(raw) : null;
+        return raw ? JSON.parse(raw) as ReadingProgressItem : null;
     } catch (e) {
         return null;
     }
@@ -296,7 +303,7 @@ function renderReaderProgress() {
         el.textContent = '';
         return;
     }
-    var entries = (_currentBook.toc || []).filter(function(entry: any) { return !!entry.path; });
+    var entries = (_currentBook.toc || []).filter(function(entry: BookTocEntry) { return !!entry.path; });
     var index = -1;
     for (var i = 0; i < entries.length; i++) {
         if (entries[i].id === _currentChapter.id) { index = i; break; }
@@ -317,17 +324,17 @@ function bookmarksStorageKey(bookId: string) {
     return 'noteai:book-bookmarks:' + bookId;
 }
 
-function readBookmarks(bookId: string): any[] {
+function readBookmarks(bookId: string): BookmarkItem[] {
     try {
         var raw = localStorage.getItem(bookmarksStorageKey(bookId));
         var parsed = raw ? JSON.parse(raw) : [];
-        return Array.isArray(parsed) ? parsed : [];
+        return Array.isArray(parsed) ? parsed as BookmarkItem[] : [];
     } catch (e) {
         return [];
     }
 }
 
-function writeBookmarks(bookId: string, items: any[]) {
+function writeBookmarks(bookId: string, items: BookmarkItem[]) {
     try {
         localStorage.setItem(bookmarksStorageKey(bookId), JSON.stringify(items));
     } catch (e) {
@@ -337,8 +344,9 @@ function writeBookmarks(bookId: string, items: any[]) {
 
 function isCurrentChapterBookmarked() {
     if (!_currentBook || !_currentChapter) return false;
-    return readBookmarks(_currentBook.id).some(function(item: any) {
-        return item.chapter_id === _currentChapter.id;
+    var chapterId = _currentChapter.id;
+    return readBookmarks(_currentBook.id).some(function(item: BookmarkItem) {
+        return item.chapter_id === chapterId;
     });
 }
 
@@ -356,7 +364,7 @@ function renderBookmarksHtml() {
     var items = readBookmarks(_currentBook.id);
     if (!items.length) return '';
     var html = '<div class="book-toc-heading book-toc-heading-bookmarks">' + esc(t('books.bookmarksHeading', '书签')) + '</div>';
-    items.forEach(function(item: any) {
+    items.forEach(function(item: BookmarkItem) {
         html += '<div class="book-toc-item book-bookmark-item">'
             + '<button class="book-bookmark-open" type="button" data-chapter-id="' + esc(item.chapter_id) + '" onclick="BooksModule.openChapter(this.dataset.chapterId)">'
             + '<span class="book-toc-title">' + esc(item.title || item.chapter_id) + '</span>'
@@ -373,12 +381,12 @@ function toggleBookmark(chapterIdOverride?: string) {
     if (!chapterId) return;
     var bookId = _currentBook.id;
     var items = readBookmarks(bookId);
-    var existing = items.filter(function(item: any) { return item.chapter_id === chapterId; })[0];
+    var existing = items.filter(function(item: BookmarkItem) { return item.chapter_id === chapterId; })[0];
     if (existing) {
-        items = items.filter(function(item: any) { return item.chapter_id !== chapterId; });
+        items = items.filter(function(item: BookmarkItem) { return item.chapter_id !== chapterId; });
         setBooksStatus(t('books.bookmarkRemoved', '已移除书签'));
     } else {
-        var entry = (_currentBook.toc || []).filter(function(item: any) { return item.id === chapterId; })[0];
+        var entry = (_currentBook.toc || []).filter(function(item: BookTocEntry) { return item.id === chapterId; })[0];
         items.push({
             chapter_id: chapterId,
             title: (entry && entry.title) || chapterId,
@@ -394,17 +402,17 @@ function exportMarkdown() {
     if (!_currentBook || !window.api || !window.api.bookExportMarkdown) return Promise.resolve();
     var bookId = _currentBook.id;
     setBooksStatus(t('books.exporting', '正在导出 Markdown…'));
-    return window.api.bookExportMarkdown(bookId).then(function(result: any) {
+    return window.api.bookExportMarkdown(bookId).then(function(result: BookExportResult) {
         if (!result || !result.success) {
             setBooksStatus((result && result.message) || t('books.exportEmpty', '这本书还没有可导出的章节'));
             return;
         }
-        setBooksStatus(t('books.exported', '已导出：{path}', { path: result.file_path }));
+        setBooksStatus(t('books.exported', '已导出：{path}', { path: result.file_path || '' }));
         if (window.api && window.api.revealInFinder && result.absolute_path) {
             window.api.revealInFinder(result.absolute_path).catch(function() {});
         }
-    }).catch(function(err: any) {
-        setBooksStatus(t('books.exportFailed', '导出失败: {error}', { error: err && err.message ? err.message : err }));
+    }).catch(function(err: unknown) {
+        setBooksStatus(t('books.exportFailed', '导出失败: {error}', { error: errText(err) }));
     });
 }
 
@@ -431,7 +439,7 @@ function locateChapterHeading(heading: string) {
     var timer = setInterval(function() {
         attempts += 1;
         var nodes = scrollerEl.querySelectorAll('h1,h2,h3,h4,h5,h6');
-        var found: any = null;
+        var found: Element | null = null;
         for (var i = 0; i < nodes.length; i++) {
             var text = (nodes[i].textContent || '').trim().toLowerCase();
             if (text === target || (target.length > 3 && text.indexOf(target) >= 0)) {
@@ -440,9 +448,10 @@ function locateChapterHeading(heading: string) {
             }
         }
         if (found) {
-            found.scrollIntoView({ block: 'center' });
-            found.classList.add('book-locate-highlight');
-            setTimeout(function() { found.classList.remove('book-locate-highlight'); }, 1500);
+            var foundEl: Element = found;
+            foundEl.scrollIntoView({ block: 'center' });
+            foundEl.classList.add('book-locate-highlight');
+            setTimeout(function() { foundEl.classList.remove('book-locate-highlight'); }, 1500);
             clearInterval(timer);
         } else if (attempts > 12) {
             clearInterval(timer);
@@ -451,7 +460,7 @@ function locateChapterHeading(heading: string) {
 }
 
 function extractFootnoteDefinitions(body: string) {
-    var defs: any = {};
+    var defs: Record<string, string> = {};
     var lines: string[] = [];
     String(body || '').split(/\r?\n/).forEach(function(line) {
         var match = line.match(/^\[\^(\d+)\]:\s*(.+)$/);
@@ -471,13 +480,13 @@ function splitFootnoteSource(raw: string) {
     return { path: value.slice(0, sep).trim(), title: value.slice(sep + 3).trim() };
 }
 
-function decorateFootnotes(root: HTMLElement, defs: any, chapterId: string) {
+function decorateFootnotes(root: HTMLElement, defs: Record<string, string>, chapterId: string) {
     var numbers = Object.keys(defs || {});
     if (!root || !numbers.length) return;
-    var used: any = {};
-    var nodes: any[] = [];
+    var used: Record<string, boolean> = {};
+    var nodes: Node[] = [];
     var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-        acceptNode: function(node: any) {
+        acceptNode: function(node: Node) {
             var parent = node.parentElement;
             if (!parent || parent.closest('pre, code, a, .book-footnotes')) return NodeFilter.FILTER_REJECT;
             return /\[\^\d+\]/.test(node.nodeValue || '') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
@@ -485,12 +494,12 @@ function decorateFootnotes(root: HTMLElement, defs: any, chapterId: string) {
     });
     while (walker.nextNode()) nodes.push(walker.currentNode);
 
-    nodes.forEach(function(node: any) {
+    nodes.forEach(function(node: Node) {
         var text = node.nodeValue || '';
         var pattern = /\[\^(\d+)\]/g;
         var fragment = document.createDocumentFragment();
         var lastIndex = 0;
-        var match: any;
+        var match: RegExpExecArray | null;
         while ((match = pattern.exec(text))) {
             var number = match[1];
             if (!defs[number]) continue;
@@ -578,7 +587,7 @@ function decorateFootnotes(root: HTMLElement, defs: any, chapterId: string) {
     root.appendChild(section);
 }
 
-function renderChapter(payload: any) {
+function renderChapter(payload: BookChapterResult) {
     var content = booksEl('book-reader-content');
     var title = booksEl('book-reader-title');
     var chapterLabel = booksEl('book-reader-chapter-label');
@@ -595,7 +604,7 @@ function renderChapter(payload: any) {
         updateChapterNav();
         return;
     }
-    if (title) title.textContent = _currentBook ? _currentBook.title : '';
+    if (title) title.textContent = _currentBook ? (_currentBook.title || '') : '';
     if (chapterLabel) chapterLabel.textContent = chapter.title || '';
     var body = chapter.content || '';
     var split = extractFootnoteDefinitions(body);
@@ -618,25 +627,26 @@ function renderChapter(payload: any) {
 
 function openChapter(chapterId: string, heading?: string) {
     if (!_currentBook || !window.api || !window.api.bookChapter) return Promise.resolve();
+    var bookId = _currentBook.id;
     var ensure = window.ensureMarkedConfigured ? window.ensureMarkedConfigured() : Promise.resolve(true);
     return Promise.resolve(ensure).then(function() {
-        return window.api.bookChapter(_currentBook.id, chapterId);
-    }).then(function(result: any) {
+        return window.api.bookChapter(bookId, chapterId);
+    }).then(function(result: BookChapterResult) {
         if (!result || !result.success) {
             setBooksStatus((result && result.message) || t('books.chapterReadFailed', '章节读取失败'));
             return;
         }
         renderChapter(result);
         if (heading) locateChapterHeading(heading);
-    }).catch(function(err: any) {
-        setBooksStatus(t('books.chapterReadFailedWith', '章节读取失败: {error}', { error: err && err.message ? err.message : err }));
+    }).catch(function(err: unknown) {
+        setBooksStatus(t('books.chapterReadFailedWith', '章节读取失败: {error}', { error: errText(err) }));
     });
 }
 
 function openBook(bookId: string) {
     if (!window.api || !window.api.bookGet) return Promise.resolve();
     setBooksStatus(t('books.openingBook', '正在打开书籍…'));
-    return window.api.bookGet(bookId).then(function(result: any) {
+    return window.api.bookGet(bookId).then(function(result: BookDetailResult) {
         if (!result || !result.success) {
             setBooksStatus((result && result.message) || t('books.bookReadFailed', '书籍读取失败'));
             return;
@@ -654,10 +664,11 @@ function openBook(bookId: string) {
         if (title) title.textContent = _currentBook.title || '';
         if (chapterLabel) chapterLabel.textContent = _currentBook.subtitle || '';
         var entries = _currentBook.toc || [];
-        var firstReadable = entries.filter(function(entry: any) { return !!entry.path; })[0];
+        var firstReadable = entries.filter(function(entry: BookTocEntry) { return !!entry.path; })[0];
         var stored = readReadingProgress(_currentBook.id);
-        var storedEntry = firstReadable && stored && stored.chapter_id
-            ? entries.filter(function(entry: any) { return !!entry.path && entry.id === stored.chapter_id; })[0]
+        var storedChapterId = stored ? stored.chapter_id : '';
+        var storedEntry = firstReadable && storedChapterId
+            ? entries.filter(function(entry: BookTocEntry) { return !!entry.path && entry.id === storedChapterId; })[0]
             : null;
         var targetChapter = storedEntry || firstReadable;
         if (!entries.length) {
@@ -679,8 +690,8 @@ function openBook(bookId: string) {
         setBooksStatus(t('books.bookOpened', '书籍已打开'));
         refreshStatus(false);
         return openChapter(targetChapter.id);
-    }).catch(function(err: any) {
-        setBooksStatus(t('books.bookReadFailedWith', '书籍读取失败: {error}', { error: err && err.message ? err.message : err }));
+    }).catch(function(err: unknown) {
+        setBooksStatus(t('books.bookReadFailedWith', '书籍读取失败: {error}', { error: errText(err) }));
     });
 }
 
@@ -700,7 +711,7 @@ function generateOutline() {
     updateBookActions();
     showProgress(0, t('books.outlining', '正在生成大纲…'));
     setBooksStatus(t('books.outlining', '正在生成大纲…'));
-    return window.api.bookOutlineGenerate(_currentBook.id).then(function(result: any) {
+    return window.api.bookOutlineGenerate(_currentBook.id).then(function(result: BookActionResult) {
         if (!result || !result.success) {
             _generating = false;
             hideProgress();
@@ -711,11 +722,11 @@ function generateOutline() {
         startStatusPolling();
         // 立即拉一次状态，尽快显示当前阶段。
         refreshStatus(false);
-    }).catch(function(err: any) {
+    }).catch(function(err: unknown) {
         _generating = false;
         hideProgress();
         updateBookActions();
-        setBooksStatus(t('books.outlineFailed', '大纲生成失败: {error}', { error: err && err.message ? err.message : err }));
+        setBooksStatus(t('books.outlineFailed', '大纲生成失败: {error}', { error: errText(err) }));
     });
 }
 
@@ -725,7 +736,7 @@ function generateAll() {
     updateBookActions();
     showProgress(0, t('books.writing', '正在写书…'));
     setBooksStatus(t('books.writing', '正在写书…'));
-    return window.api.bookGenerateAll(_currentBook.id).then(function(result: any) {
+    return window.api.bookGenerateAll(_currentBook.id).then(function(result: BookActionResult) {
         if (!result || !result.success) {
             _generating = false;
             hideProgress();
@@ -735,25 +746,25 @@ function generateAll() {
         }
         startStatusPolling();
         refreshStatus(false);
-    }).catch(function(err: any) {
+    }).catch(function(err: unknown) {
         _generating = false;
         hideProgress();
         updateBookActions();
-        setBooksStatus(t('books.writeFailed', '写书失败: {error}', { error: err && err.message ? err.message : err }));
+        setBooksStatus(t('books.writeFailed', '写书失败: {error}', { error: errText(err) }));
     });
 }
 
 function cancelGeneration() {
     if (!_currentBook || !window.api || !window.api.bookCancelGeneration) return Promise.resolve();
     setBooksStatus(t('books.stopping', '正在停止生成…'));
-    return window.api.bookCancelGeneration(_currentBook.id).then(function(result: any) {
+    return window.api.bookCancelGeneration(_currentBook.id).then(function(result: BookActionResult) {
         if (!result || !result.success) {
             setBooksStatus((result && result.message) || t('books.stopFailed', '停止失败'));
             return;
         }
         setBooksStatus(result.running ? t('books.stopRequested', '已请求停止，等待当前步骤结束…') : t('books.noRunningTask', '当前没有生成任务'));
-    }).catch(function(err: any) {
-        setBooksStatus(t('books.stopFailedWith', '停止失败: {error}', { error: err && err.message ? err.message : err }));
+    }).catch(function(err: unknown) {
+        setBooksStatus(t('books.stopFailedWith', '停止失败: {error}', { error: errText(err) }));
     });
 }
 
@@ -780,7 +791,7 @@ function renderReview() {
             itemsEl.innerHTML = '<div class="books-review-empty">' + esc(t('books.reviewEmpty', '未发现需要处理的问题。')) + '</div>';
         } else {
             var html = '';
-            items.forEach(function(item: any) {
+            items.forEach(function(item: BookReviewItem) {
                 var level = item.level === 'error' ? t('books.levelError', '错误') : t('books.levelWarning', '警告');
                 html += '<div class="books-review-item ' + (item.level === 'error' ? 'error' : 'warning') + '">'
                     + '<span class="books-review-level">' + esc(level) + '</span>'
@@ -808,7 +819,7 @@ function renderReview() {
 function openReview() {
     if (!_currentBook || !window.api || !window.api.bookReview) return Promise.resolve();
     setBooksStatus(t('books.reviewing', '正在生成审校报告…'));
-    return window.api.bookReview(_currentBook.id).then(function(result: any) {
+    return window.api.bookReview(_currentBook.id).then(function(result: BookReviewReport) {
         if (!result || !result.success) {
             setBooksStatus((result && result.message) || t('books.reviewFailed', '审校失败'));
             return;
@@ -818,8 +829,8 @@ function openReview() {
         var overlay = booksEl('books-review-overlay');
         if (overlay) overlay.style.display = 'flex';
         setBooksStatus(t('books.reviewDone', '审校报告已生成'));
-    }).catch(function(err: any) {
-        setBooksStatus(t('books.reviewFailedWith', '审校失败: {error}', { error: err && err.message ? err.message : err }));
+    }).catch(function(err: unknown) {
+        setBooksStatus(t('books.reviewFailedWith', '审校失败: {error}', { error: errText(err) }));
     });
 }
 
@@ -841,7 +852,7 @@ function publishBook() {
     }
     setBooksStatus(t('books.publishing', '正在发布…'));
     var bookId = _currentBook.id;
-    return window.api.bookPublish(bookId).then(function(result: any) {
+    return window.api.bookPublish(bookId).then(function(result: BookActionResult) {
         if (!result || !result.success) {
             setBooksStatus((result && result.message) || t('books.publishFailed', '发布失败'));
             return;
@@ -852,8 +863,8 @@ function publishBook() {
             ? t('books.publishedIndexing', '已发布，正在重建书籍索引…')
             : t('books.publishedDone', '已发布'));
         return loadBooks(true).then(function() { return openBook(bookId); });
-    }).catch(function(err: any) {
-        setBooksStatus(t('books.publishFailedWith', '发布失败: {error}', { error: err && err.message ? err.message : err }));
+    }).catch(function(err: unknown) {
+        setBooksStatus(t('books.publishFailedWith', '发布失败: {error}', { error: errText(err) }));
     });
 }
 
@@ -915,17 +926,17 @@ function closeChat() {
     _chatOpen = false;
 }
 
-function renderChatCitations(msg: any, citations: any[]) {
+function renderChatCitations(msg: HTMLElement | null, citations: RagCitation[]) {
     if (!msg || !citations || !citations.length) return;
     var list = document.createElement('div');
     list.className = 'book-chat-citations';
-    citations.forEach(function(cite: any) {
+    citations.forEach(function(cite: RagCitation) {
         var btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'book-chat-citation';
         var index = document.createElement('span');
         index.className = 'book-chat-citation-index';
-        index.textContent = cite.index;
+        index.textContent = String(cite.index);
         btn.appendChild(index);
         var label = document.createElement('span');
         label.className = 'book-chat-citation-label';
@@ -949,7 +960,7 @@ function locatePreviewHeading(sectionTitle: string) {
             return;
         }
         var nodes = root.querySelectorAll('h1,h2,h3,h4,h5,h6,p');
-        var found: any = null;
+        var found: Element | null = null;
         for (var i = 0; i < nodes.length; i++) {
             var text = (nodes[i].textContent || '').trim().toLowerCase();
             if (text === target || (target.length > 3 && text.indexOf(target) >= 0)) {
@@ -958,9 +969,10 @@ function locatePreviewHeading(sectionTitle: string) {
             }
         }
         if (found) {
-            found.scrollIntoView({ block: 'center' });
-            found.classList.add('book-locate-highlight');
-            setTimeout(function() { found.classList.remove('book-locate-highlight'); }, 1500);
+            var foundEl: Element = found;
+            foundEl.scrollIntoView({ block: 'center' });
+            foundEl.classList.add('book-locate-highlight');
+            setTimeout(function() { foundEl.classList.remove('book-locate-highlight'); }, 1500);
             clearInterval(timer);
         } else if (attempts > 12) {
             clearInterval(timer);
@@ -968,7 +980,7 @@ function locatePreviewHeading(sectionTitle: string) {
     }, 300);
 }
 
-function openCitation(citation: any) {
+function openCitation(citation: BookCitation) {
     if (!citation) return;
     var heading = citation.heading || citation.section_title || '';
     if (citation.source_type === 'book' && citation.chapter_id) {
@@ -983,8 +995,9 @@ function openCitation(citation: any) {
     }
 }
 
-function handleBookChatEvent(evt: any) {
-    var data = (evt && evt.detail) || {};
+function handleBookChatEvent(evt: Event) {
+    var detail = (evt as CustomEvent<BookChatEventDetail>).detail;
+    var data: BookChatEventDetail = detail || { type: '' };
     if (data.type === 'book_chat_chunk') {
         if (!_chatStreaming || !_chatMessageEl) return;
         _chatRawText += String(data.token || '');
@@ -1033,7 +1046,7 @@ function sendChat() {
     if (input) input.value = '';
 
     appendChatMessage('user', question);
-    var history = _chatHistory.slice(-6).map(function(message: any) {
+    var history = _chatHistory.slice(-6).map(function(message: BookChatMessage) {
         return { role: message.role, content: String(message.content || '').slice(0, 1200) };
     });
     _chatHistory.push({ role: 'user', content: question });
@@ -1051,7 +1064,7 @@ function sendChat() {
         session_id: 'book:' + bookId,
         question: question,
         history: history
-    }).then(function(result: any) {
+    }).then(function(result: BookActionResult) {
         if (result && result.success === false) {
             _chatStreaming = false;
             if (_chatMessageEl) {
@@ -1062,13 +1075,13 @@ function sendChat() {
                 _chatMessageEl = null;
             }
         }
-    }).catch(function(err: any) {
+    }).catch(function(err: unknown) {
         _chatStreaming = false;
         if (_chatMessageEl) {
             _chatMessageEl.classList.remove('typing');
             _chatMessageEl.classList.add('error');
             var body = _chatMessageEl.querySelector('.book-chat-body');
-            if (body) body.textContent = t('books.chatFailedWith', '问答失败: {error}', { error: err && err.message ? err.message : err });
+            if (body) body.textContent = t('books.chatFailedWith', '问答失败: {error}', { error: errText(err) });
             _chatMessageEl = null;
         }
     });
@@ -1128,7 +1141,7 @@ function submitCreate(auto?: boolean) {
         }
     };
     if (!window.api || !window.api.bookCreate) return Promise.resolve();
-    return window.api.bookCreate(payload).then(function(result: any) {
+    return window.api.bookCreate(payload).then(function(result: BookDetailResult) {
         if (!result || !result.success) {
             setBooksStatus((result && result.message) || t('books.createFailed', '创建失败'));
             return;
@@ -1144,8 +1157,8 @@ function submitCreate(auto?: boolean) {
             _autoGenerateBookId = bookId;
             return generateOutline();
         });
-    }).catch(function(err: any) {
-        setBooksStatus(t('books.createFailedWith', '创建失败: {error}', { error: err && err.message ? err.message : err }));
+    }).catch(function(err: unknown) {
+        setBooksStatus(t('books.createFailedWith', '创建失败: {error}', { error: errText(err) }));
     });
 }
 
@@ -1155,7 +1168,7 @@ function loadBooks(force?: boolean) {
         return Promise.resolve();
     }
     if (_booksLoaded && !force) return Promise.resolve();
-    return window.api.bookList().then(function(result: any) {
+    return window.api.bookList().then(function(result: BookListResult) {
         if (!result || !result.success) {
             _books = [];
             renderBooksList();
@@ -1170,10 +1183,10 @@ function loadBooks(force?: boolean) {
             renderReaderEmpty();
             setBooksStatus(t('books.noBooks', '当前工作区还没有书'));
         }
-    }).catch(function(err: any) {
+    }).catch(function(err: unknown) {
         _books = [];
         renderBooksList();
-        setBooksStatus(t('books.loadFailedWith', '书库读取失败: {error}', { error: err && err.message ? err.message : err }));
+        setBooksStatus(t('books.loadFailedWith', '书库读取失败: {error}', { error: errText(err) }));
     });
 }
 
@@ -1207,7 +1220,7 @@ function initBooks() {
     document.addEventListener('book_chat_error', handleBookChatEvent);
     var chatInput = booksEl('book-chat-input');
     if (chatInput) {
-        chatInput.addEventListener('keydown', function(event: any) {
+        chatInput.addEventListener('keydown', function(event: KeyboardEvent) {
             if (event.key === 'Enter' && !event.shiftKey) {
                 event.preventDefault();
                 sendChat();

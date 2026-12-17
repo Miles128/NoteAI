@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from bs4 import BeautifulSoup
 
 from config import config
+from config.settings import NOTES_FOLDER, RAW_FOLDER
 from utils.helpers import (
     clean_text,
     ensure_dir,
@@ -66,7 +67,7 @@ def existing_source_urls(workspace: str) -> set[str]:
 
     found: set[str] = set()
     ws = Path(workspace)
-    notes_root = ws / "Notes"
+    notes_root = ws / NOTES_FOLDER
     if not notes_root.is_dir():
         return found
     for note_file in notes_root.rglob("*.md"):
@@ -519,7 +520,7 @@ class WebDownloader:
     ) -> list[dict]:
         """批量下载文章"""
         results = []
-        notes_dir = Path(save_path) / "Notes"
+        notes_dir = Path(save_path) / NOTES_FOLDER
         save_dir = ensure_dir(str(notes_dir))
 
         # P0 collection dedup: skip URLs already imported (normalized), and
@@ -583,7 +584,7 @@ class WebDownloader:
                     html_raw = result.get("html_content", "")
                     if html_raw:
                         try:
-                            raw_dir = Path(save_path) / "Raw"
+                            raw_dir = Path(save_path) / RAW_FOLDER
                             raw_dir.mkdir(parents=True, exist_ok=True)
                             html_filename = sanitize_filename(article_title) + ".html"
                             html_path = raw_dir / html_filename

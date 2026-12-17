@@ -489,7 +489,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    background: rgba(0, 0, 0, 0.4);
+    background: var(--overlay-bg);
 }
 
 .books-create-dialog {
@@ -499,9 +499,9 @@
     gap: 12px;
     padding: 18px 20px;
     border: 1px solid var(--border);
-    border-radius: var(--card-radius);
+    border-radius: 12px;
     background: var(--bg);
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+    box-shadow: var(--shadow-modal);
     box-sizing: border-box;
 }
 
@@ -588,7 +588,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    background: rgba(0, 0, 0, 0.4);
+    background: var(--overlay-bg);
 }
 
 .books-review-dialog {
@@ -599,9 +599,9 @@
     gap: 12px;
     padding: 18px 20px;
     border: 1px solid var(--border);
-    border-radius: var(--card-radius);
+    border-radius: 12px;
     background: var(--bg);
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+    box-shadow: var(--shadow-modal);
     box-sizing: border-box;
 }
 

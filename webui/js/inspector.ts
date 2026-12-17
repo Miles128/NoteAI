@@ -10,14 +10,30 @@
     'use strict';
 
     var _currentTab = 'ai';
-    var _currentFilePath: any = null;
+    var _currentFilePath: string | null = null;
+
+    /** 「语义」Tab 的对象条目（get_note_semantic_context 的 entities / concepts 元素） */
+    interface SemanticContextObject {
+        id: string;
+        canonical_name?: string;
+        statement?: string;
+    }
+
+    /** 「语义」Tab 的关系条目（实体 → 概念） */
+    interface SemanticContextRelation {
+        source_id: string;
+        source_name: string;
+        target_id: string;
+        target_name: string;
+        relation_type: string;
+    }
 
     const _escapeHtml = window.escapeHtml;
 
     /**
      * 切换 Tab
      */
-    function switchTab(tabName: any) {
+    function switchTab(tabName: string) {
         _currentTab = tabName;
 
         var tabs = document.querySelectorAll('.inspector-tab');
@@ -51,12 +67,12 @@
     /**
      * 切换对话模式（知识库问答 / CLI Agent）
      */
-    function setChatMode(mode: any) {
+    function setChatMode(mode: string) {
         var aiBlock = document.getElementById('inspector-chat-ai');
         var cliBlock = document.getElementById('inspector-chat-cli');
         if (aiBlock) aiBlock.classList.toggle('is-active', mode !== 'cli');
         if (cliBlock) cliBlock.classList.toggle('is-active', mode === 'cli');
-        document.querySelectorAll('.inspector-chat-switch-btn').forEach(function(btn: any) {
+        document.querySelectorAll('.inspector-chat-switch-btn').forEach(function(btn) {
             btn.classList.toggle('is-active', btn.getAttribute('data-chat-mode') === mode);
         });
         if (mode === 'cli') {
@@ -75,8 +91,8 @@
     /**
      * 解析 frontmatter
      */
-    function _parseFrontmatter(text: any) {
-        var meta: Record<string, any> = {};
+    function _parseFrontmatter(text: string) {
+        var meta: Record<string, unknown> = {};
         var body = String(text || '');
         var match = body.match(/^\s*---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*\r?\n?/);
         if (!match) return { meta: meta, body: body };
@@ -84,11 +100,11 @@
         var yaml = match[1];
         body = body.substring(match[0].length);
 
-        yaml.split(/\r?\n/).forEach(function(line: any) {
+        yaml.split(/\r?\n/).forEach(function(line: string) {
             var m = line.match(/^([a-zA-Z_][a-zA-Z0-9_-]*)\s*:\s*(.*)$/);
             if (!m) return;
             var key = m[1];
-            var val: any = m[2].trim();
+            var val: string | string[] = m[2].trim();
             // 去掉引号
             if ((val.startsWith('"') && val.endsWith('"')) ||
                 (val.startsWith("'") && val.endsWith("'"))) {
@@ -96,7 +112,7 @@
             }
             // 数组格式 [a, b, c]
             if (val.startsWith('[') && val.endsWith(']')) {
-                val = val.slice(1, -1).split(',').map(function(s: any) { return s.trim(); }).filter(Boolean);
+                val = val.slice(1, -1).split(',').map(function(s: string) { return s.trim(); }).filter(Boolean);
             }
             meta[key] = val;
         });
@@ -107,7 +123,7 @@
     /**
      * 加载属性 Tab
      */
-    function loadProperties(filePath: any) {
+    function loadProperties(filePath: string | null) {
         const body = document.getElementById('inspector-properties-body');
         if (!body) return;
 
@@ -184,14 +200,14 @@
         });
     }
 
-    function _renderPropRow(key: any, valueHtml: any) {
+    function _renderPropRow(key: string, valueHtml: string) {
         return '<div class="inspector-prop-row">' +
             '<span class="inspector-prop-key">' + key + '</span>' +
             '<span class="inspector-prop-value">' + valueHtml + '</span>' +
             '</div>';
     }
 
-    function _formatPropValue(key: any, val: any) {
+    function _formatPropValue(key: string, val: unknown) {
         if (Array.isArray(val)) {
             return val.map(function(v) {
                 return '<span class="inspector-prop-chip">' + _escapeHtml(v) + '</span>';
@@ -229,7 +245,7 @@
     /**
      * 加载 Semantic Tab：当前笔记的语义参数（实体/概念/相关）
      */
-    function loadSemantic(filePath: any) {
+    function loadSemantic(filePath: string | null) {
         const body = document.getElementById('inspector-semantic-body');
         if (!body) return;
 
@@ -254,15 +270,15 @@
                 return;
             }
 
-            var group = function(title: any, items: any, kind: any) {
+            var group = function(title: string, items: SemanticContextObject[] | undefined, kind: string) {
                 if (!items || !items.length) return '';
-                return '<div class="inspector-semantic-group"><div class="inspector-semantic-title">' + _escapeHtml(title) + '</div><div class="inspector-semantic-items">' + items.map(function(item: any) {
+                return '<div class="inspector-semantic-group"><div class="inspector-semantic-title">' + _escapeHtml(title) + '</div><div class="inspector-semantic-items">' + items.map(function(item: SemanticContextObject) {
                     var label = item.canonical_name || item.statement || '';
                     return '<button class="inspector-semantic-chip" data-semantic-kind="' + kind + '" data-semantic-id="' + _escapeHtml(item.id) + '">' + _escapeHtml(label) + '</button>';
                 }).join('') + '</div></div>';
             };
 
-            var relations = (data.relations || []).map(function(relation: any) {
+            var relations = (data.relations || []).map(function(relation: SemanticContextRelation) {
                 return '<span class="inspector-semantic-relation"><button class="inspector-semantic-chip" data-semantic-kind="entity" data-semantic-id="' + _escapeHtml(relation.source_id) + '">' + _escapeHtml(relation.source_name) + '</button><em>' + _escapeHtml(relation.relation_type) + '</em><button class="inspector-semantic-chip" data-semantic-kind="concept" data-semantic-id="' + _escapeHtml(relation.target_id) + '">' + _escapeHtml(relation.target_name) + '</button></span>';
             }).join('');
 
@@ -288,7 +304,7 @@
     /**
      * 加载 Backlinks Tab
      */
-    function loadBacklinks(filePath: any) {
+    function loadBacklinks(filePath: string | null) {
         const body = document.getElementById('inspector-backlinks-body');
         if (!body) return;
 
@@ -335,12 +351,12 @@
             body.innerHTML = html;
 
             var items = body.querySelectorAll('.backlink-item');
-            items.forEach(function(item: any) {
+            items.forEach(function(item) {
                 item.addEventListener('click', function() {
                     var path = item.getAttribute('data-path');
                     var name = item.getAttribute('data-name');
                     if (path && window.TreeModule && window.TreeModule.selectFile) {
-                        window.TreeModule.selectFile(path, name);
+                        window.TreeModule.selectFile(path, name || undefined);
                     }
                 });
             });
@@ -353,7 +369,7 @@
     /**
      * 当选中文件变化时调用
      */
-    function onFileSelected(filePath: any) {
+    function onFileSelected(filePath: string | null) {
         _currentFilePath = filePath;
         if (_currentTab === 'properties' && filePath) {
             loadProperties(filePath);
@@ -365,14 +381,14 @@
 
     function init() {
         var tabs = document.querySelectorAll('.inspector-tab');
-        tabs.forEach(function(tab: any) {
+        tabs.forEach(function(tab) {
             tab.addEventListener('click', function() {
                 var tabName = tab.getAttribute('data-inspector-tab');
                 if (tabName) switchTab(tabName);
             });
         });
 
-        document.querySelectorAll('.inspector-chat-switch-btn').forEach(function(btn: any) {
+        document.querySelectorAll('.inspector-chat-switch-btn').forEach(function(btn) {
             btn.addEventListener('click', function() {
                 setChatMode(btn.getAttribute('data-chat-mode') || 'ai');
             });

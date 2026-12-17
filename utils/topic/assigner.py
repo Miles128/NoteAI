@@ -318,6 +318,53 @@ def _auto_assign_existing_file(full_path: Path, workspace: str, use_llm=True):  
     return _save_pending_assignment(full_path, workspace, title, tags, all_candidates, source, format_optimized)
 
 
+def auto_resolve_pending_topics(workspace: str | None = None) -> dict:
+    """把待分配主题按最高候选自动归档，供收件箱全自动处理调用。
+
+    没有候选的主题保持待办（缺少决策依据），不会猜测或新建主题。
+    """
+    ws = workspace or config.workspace_path
+    if not ws:
+        return {"resolved": 0, "skipped": 0, "errors": []}
+    if not config.auto_topic:
+        return {"resolved": 0, "skipped": 0, "errors": [], "reason": "auto_topic_disabled"}
+
+    pending = load_pending()
+    if not pending:
+        return {"resolved": 0, "skipped": 0, "errors": []}
+
+    resolved = 0
+    skipped = 0
+    errors: list[dict] = []
+    for entry in pending:
+        rel = (entry.get("file") or "").strip()
+        candidates = [str(topic).strip() for topic in (entry.get("candidates") or []) if str(topic).strip()]
+        if not rel or not candidates:
+            skipped += 1
+            continue
+        full_path = Path(rel) if Path(rel).is_absolute() else Path(ws) / rel
+        if not full_path.exists() or _is_books_path(full_path, ws) or not is_inbox_orphan_path(full_path, ws):
+            skipped += 1
+            continue
+        try:
+            result = _apply_auto_topic(
+                full_path,
+                ws,
+                candidates[0],
+                entry.get("title") or full_path.stem,
+                "pending_auto",
+                False,
+            )
+        except (OSError, ValueError) as exc:
+            errors.append({"file": rel, "message": str(exc)})
+            continue
+        if result.get("status") == "auto_assigned":
+            resolved += 1
+        else:
+            errors.append({"file": rel, "message": result.get("message", "自动归档失败")})
+    return {"resolved": resolved, "skipped": skipped, "errors": errors}
+
+
 def _is_books_path(path: Path, workspace: str) -> bool:
     """成品书稿目录不进入自动分类管线。"""
     try:

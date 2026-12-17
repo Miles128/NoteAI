@@ -1,19 +1,19 @@
 (function() { 'use strict';
 
-var _lastPending: any = null;
-var _refreshTimer: any = null;
-var _weeklyBriefTimer: any = null;
+var _lastPending: PendingPayload | null = null;
+var _refreshTimer: number | null = null;
+var _weeklyBriefTimer: number | null = null;
 
-function esc(text: any) {
+function esc(text: unknown) {
     return window.escapeHtml ? window.escapeHtml(String(text || '')) : String(text || '');
 }
 
-function setText(id: any, text: any) {
+function setText(id: string, text: string | number) {
     var el = document.getElementById(id);
-    if (el) el.textContent = text;
+    if (el) el.textContent = String(text);
 }
 
-function setFlow(stage: any, state: any, text: any) {
+function setFlow(stage: string, state: string, text: string) {
     var node = document.querySelector('[data-home-stage="' + stage + '"]');
     var label = document.getElementById('home-flow-' + stage);
     if (node) {
@@ -23,77 +23,77 @@ function setFlow(stage: any, state: any, text: any) {
     if (label) label.textContent = text;
 }
 
-function hasRunningJob(jobs: any, predicate: any) {
-    return (jobs || []).some(function(job: any) {
+function hasRunningJob(jobs: JobInfo[] | null | undefined, predicate: (job: JobInfo) => boolean) {
+    return (jobs || []).some(function(job: JobInfo) {
         return job.status === 'running' && predicate(job);
     });
 }
 
-function hasFailedJob(jobs: any, predicate: any) {
-    return (jobs || []).some(function(job: any) {
+function hasFailedJob(jobs: JobInfo[] | null | undefined, predicate: (job: JobInfo) => boolean) {
+    return (jobs || []).some(function(job: JobInfo) {
         return job.status === 'failed' && predicate(job);
     });
 }
 
-function countFiles(nodes: any) {
+function countFiles(nodes: WorkspaceTreeNode[] | null | undefined): number {
     var count = 0;
-    (nodes || []).forEach(function(node: any) {
+    (nodes || []).forEach(function(node: WorkspaceTreeNode) {
         if (node.type === 'file' && node.name && node.name.toLowerCase().endsWith('.md')) count++;
         if (node.children) count += countFiles(node.children);
     });
     return count;
 }
 
-function countTopics(nodes: any) {
+function countTopics(nodes: WorkspaceTreeNode[] | null | undefined): number {
     var count = 0;
-    (nodes || []).forEach(function(node: any) {
+    (nodes || []).forEach(function(node: WorkspaceTreeNode) {
         if (node.type === 'folder' && node.path && node.path.indexOf('Notes/') === 0) count++;
         if (node.children) count += countTopics(node.children);
     });
     return count;
 }
 
-function summarizePending(result: any) {
+function summarizePending(result: PendingPayload | null | undefined): PendingSummary {
     var items = (result && Array.isArray(result.items)) ? result.items : [];
     var cascade = (result && Array.isArray(result.cascade_failures)) ? result.cascade_failures : [];
     var convert = (result && Array.isArray(result.convert_failures)) ? result.convert_failures : [];
     var lintTotal = result && result.lint && result.lint.summary ? (result.lint.summary.total || 0) : 0;
     return {
         count: items.length + cascade.length + convert.length + lintTotal,
-        topics: items.filter(function(x: any) { return x.kind === 'topic' || x.type === 'topic'; }).length,
-        links: items.filter(function(x: any) { return x.kind === 'link' || x.type === 'link'; }).length,
+        topics: items.filter(function(x: PendingItem) { return x.kind === 'topic' || x.type === 'topic'; }).length,
+        links: items.filter(function(x: PendingItem) { return x.kind === 'link' || x.type === 'link'; }).length,
         cascade: cascade.length,
         convert: convert.length,
         lint: lintTotal
     };
 }
 
-function renderPending(summary: any) {
+function renderPending(summary: PendingSummary | null) {
     var el = document.getElementById('home-pending-body');
     if (!el) return;
     if (!summary || summary.count < 1) {
         el.innerHTML = '<div class="home-empty">' + esc(window.t('home.pendingEmpty')) + '</div>';
         return;
     }
-    var rows = [];
+    var rows: Array<[string, number]> = [];
     if (summary.topics) rows.push([window.t('pending.typeTopic'), summary.topics]);
     if (summary.links) rows.push([window.t('pending.typeLink'), summary.links]);
     if (summary.cascade) rows.push([window.t('pending.typeCascade'), summary.cascade]);
     if (summary.convert) rows.push([window.t('pending.typeConvert'), summary.convert]);
     if (summary.lint) rows.push([window.t('pending.typeLint'), summary.lint]);
-    el.innerHTML = rows.map(function(row: any) {
+    el.innerHTML = rows.map(function(row: [string, number]) {
         return '<div class="home-status-row"><span>' + esc(row[0]) + '</span><strong>' + row[1] + '</strong></div>';
     }).join('');
 }
 
-function renderFlow(summary: any, ingestStatus: any, jobs: any, indexStatus: any) {
-    var ingestRunning = hasRunningJob(jobs, function(job: any) { return job.kind === 'ingest'; }) || (ingestStatus && ingestStatus.running);
-    var conversionRunning = hasRunningJob(jobs, function(job: any) { return job.kind === 'conversion'; });
-    var surveyRunning = hasRunningJob(jobs, function(job: any) { return job.kind === 'survey' || job.id === 'ingest_cascade_surveys'; });
-    var indexRunning = hasRunningJob(jobs, function(job: any) { return job.kind === 'rag_index' || job.id === 'rag-index-progress'; });
-    var ingestFailed = hasFailedJob(jobs, function(job: any) { return job.kind === 'ingest' || job.kind === 'conversion'; });
-    var surveyFailed = hasFailedJob(jobs, function(job: any) { return job.kind === 'survey' || job.id === 'ingest_cascade_surveys'; }) || summary.cascade > 0;
-    var indexFailed = hasFailedJob(jobs, function(job: any) { return job.kind === 'rag_index' || job.id === 'rag-index-progress'; });
+function renderFlow(summary: PendingSummary, ingestStatus: IngestStatus, jobs: JobInfo[], indexStatus: RagIndexStatus) {
+    var ingestRunning = hasRunningJob(jobs, function(job: JobInfo) { return job.kind === 'ingest'; }) || (ingestStatus && ingestStatus.running);
+    var conversionRunning = hasRunningJob(jobs, function(job: JobInfo) { return job.kind === 'conversion'; });
+    var surveyRunning = hasRunningJob(jobs, function(job: JobInfo) { return job.kind === 'survey' || job.id === 'ingest_cascade_surveys'; });
+    var indexRunning = hasRunningJob(jobs, function(job: JobInfo) { return job.kind === 'rag_index' || job.id === 'rag-index-progress'; });
+    var ingestFailed = hasFailedJob(jobs, function(job: JobInfo) { return job.kind === 'ingest' || job.kind === 'conversion'; });
+    var surveyFailed = hasFailedJob(jobs, function(job: JobInfo) { return job.kind === 'survey' || job.id === 'ingest_cascade_surveys'; }) || summary.cascade > 0;
+    var indexFailed = hasFailedJob(jobs, function(job: JobInfo) { return job.kind === 'rag_index' || job.id === 'rag-index-progress'; });
 
     setFlow('ingest', ingestFailed ? 'failed' : (ingestRunning || conversionRunning ? 'running' : 'ok'),
         ingestFailed ? window.t('home.flow.failed') : (ingestRunning || conversionRunning ? window.t('home.flow.running') : window.t('home.flow.ready')));
@@ -106,7 +106,7 @@ function renderFlow(summary: any, ingestStatus: any, jobs: any, indexStatus: any
         indexFailed ? window.t('home.flow.failed') : (indexRunning ? window.t('home.flow.running') : (indexNeedsRepair ? window.t('home.flow.needsRebuild') : window.t('home.flow.ready'))));
 }
 
-function setCommand(command: any) {
+function setCommand(command: HomeCommand) {
     var cmd = command || {};
     setText('home-command-title', window.t(cmd.titleKey || 'home.commandTitle'));
     setText('home-command-desc', window.t(cmd.descKey || 'home.commandDesc', cmd.params || {}));
@@ -117,7 +117,7 @@ function setCommand(command: any) {
     btn.disabled = cmd.action === 'running';
 }
 
-function command(titleKey: any, descKey: any, params?: any, action?: any, actionTextKey?: any) {
+function command(titleKey: string, descKey: string, params?: Record<string, string | number>, action?: string, actionTextKey?: string): HomeCommand {
     return {
         titleKey: titleKey,
         descKey: descKey,
@@ -127,9 +127,9 @@ function command(titleKey: any, descKey: any, params?: any, action?: any, action
     };
 }
 
-function deriveRecommendation(summary: any, ingestStatus: any, jobs: any, updatePlan: any, indexStatus: any) {
+function deriveRecommendation(summary: PendingSummary | null, ingestStatus: IngestStatus | null, jobs: JobInfo[] | null, updatePlan: UpdatePlan | null | undefined, indexStatus: RagIndexStatus | null | undefined): HomeCommand {
     // 只把真正“更新知识库”的任务算进横幅；巡检/维护类后台任务不打扰用户。
-    var running = (jobs || []).filter(function(job: any) {
+    var running = (jobs || []).filter(function(job: JobInfo) {
         return job.status === 'running'
             && (job.kind === 'ingest' || job.kind === 'conversion' || job.kind === 'rag_index');
     });
@@ -178,14 +178,14 @@ function runRecommendedAction() {
     refresh();
 }
 
-function renderActivityItems(result: any) {
+function renderActivityItems(result: SemanticChangesResult) {
     var body = document.getElementById('home-activity-body');
     if (!body) return;
     if (!result || !result.success || !result.items || !result.items.length) {
         body.innerHTML = '<div class="home-empty">' + esc(window.t('home.activityEmpty')) + '</div>';
         return;
     }
-    var rows = result.items.slice(0, 5).map(function(item: any) {
+    var rows = (result.items || []).slice(0, 5).map(function(item: SemanticChangeItem) {
         var label = esc(item.label || item.object_id || '');
         var source = item.source_path ? '<span class="home-activity-source">' + esc(item.source_path) + '</span>' : '';
         var kindKey = item.change_kind === 'added' ? 'home.activity.gained' :
@@ -200,17 +200,17 @@ function renderActivityItems(result: any) {
             '</div>';
     }).join('');
     body.innerHTML = '<div class="home-activity-list">' + rows + '</div>' +
-        (result.total > 5 ? '<button type="button" class="home-activity-more-btn" onclick="window.HomeDashboardModule.openSemanticChanges()">' + esc(window.t('home.activityViewAll')) + '</button>' : '');
+        (result.total && result.total > 5 ? '<button type="button" class="home-activity-more-btn" onclick="window.HomeDashboardModule.openSemanticChanges()">' + esc(window.t('home.activityViewAll')) + '</button>' : '');
 }
 
 function loadActivity() {
     if (!window.api || !window.api.getSemanticChanges) return;
-    window.api.getSemanticChanges({ days: 7, limit: 5 }).then(function(result) {
+    window.api.getSemanticChanges({ days: 7, limit: 5 }).then(function(result: SemanticChangesResult) {
         renderActivityItems(result);
     }).catch(function() {});
 }
 
-function renderDashboardStatus(status: any) {
+function renderDashboardStatus(status: DashboardStatus) {
     var summary = status.pending_summary || summarizePending(status.pending || {});
     var jobs = status.jobs || [];
     var ingestStatus = status.ingest || {};
@@ -237,7 +237,7 @@ function refreshFallback() {
     var pendingP = (window.api && window.api.getAllPending) ? window.api.getAllPending() : Promise.resolve(_lastPending || {});
     var ingestP = (window.api && window.api.getIngestStatus) ? window.api.getIngestStatus() : Promise.resolve({});
     var jobsP = window.JobCenterModule && window.JobCenterModule.refresh
-        ? (window.JobCenterModule.refresh as any)({ include_finished: true, limit: 50 })
+        ? window.JobCenterModule.refresh({ include_finished: true, limit: 50 })
         : Promise.resolve([]);
     var updatePlanP = (window.api && window.api.checkIngestUpdates)
         ? window.api.checkIngestUpdates().catch(function() { return null; })
@@ -259,15 +259,15 @@ function refreshFallback() {
     });
 }
 
-var _refreshPromise: any = null;
+var _refreshPromise: Promise<unknown> | null = null;
 
-function _refreshOnce() {
+function _refreshOnce(): Promise<unknown> {
     if (!window.api || !window.api.getDashboardStatus) {
         return refreshFallback().catch(function(err) {
             console.warn('[Home] refresh failed:', err);
         });
     }
-    return window.api.getDashboardStatus().then(function(status) {
+    return window.api.getDashboardStatus().then(function(status: DashboardStatus) {
         if (!status || !status.success) return refreshFallback();
         renderDashboardStatus(status);
     }).catch(function(err) {
@@ -292,11 +292,11 @@ async function checkUpdates() {
     }
     setCommand(command('home.commandTitleChecking', 'home.commandDescChecking', {}, 'running', 'home.actionRunning'));
     try {
-        var plan = window.api && window.api.checkIngestUpdates
-            ? await window.api.checkIngestUpdates()
+        var plan: UpdatePlan = window.api && window.api.checkIngestUpdates
+            ? await window.api.checkIngestUpdates() as UpdatePlan
             : { success: true, action: 'start', mode: 'incremental', file_paths: [] };
         if (!plan || !plan.success) {
-            setCommand(command('home.commandTitleCheckFailed', 'home.commandDescCheckFailed', { message: (plan && (plan as any).message) || window.t('common.unknownError') }));
+            setCommand(command('home.commandTitleCheckFailed', 'home.commandDescCheckFailed', { message: (plan && plan.message) || window.t('common.unknownError') }));
             return plan;
         }
         if (plan.action !== 'start') {
@@ -306,7 +306,7 @@ async function checkUpdates() {
         }
         setCommand(command('home.commandTitleUpdateFound', 'home.commandDescUpdateFound', {}, 'running', 'home.actionRunning'));
         if (window.IngestModule && window.IngestModule.startIngest) {
-            await (window.IngestModule.startIngest as any)(plan.mode || 'incremental', plan.file_paths || [], { resume: !!plan.resume });
+            await window.IngestModule.startIngest(plan.mode || 'incremental', plan.file_paths || [], { resume: !!plan.resume });
         } else if (window.api && window.api.startIngest) {
             await window.api.startIngest({
                 mode: plan.mode || 'incremental',
@@ -317,8 +317,9 @@ async function checkUpdates() {
         await refresh();
         return plan;
     } catch (err) {
-        setCommand(command('home.commandTitleCheckFailed', 'home.commandDescCheckFailed', { message: err && (err as Error).message ? (err as Error).message : String(err) }));
-        return { success: false, message: err && (err as Error).message ? (err as Error).message : String(err) };
+        var message = err instanceof Error ? err.message : String(err);
+        setCommand(command('home.commandTitleCheckFailed', 'home.commandDescCheckFailed', { message: message }));
+        return { success: false, message: message };
     } finally {
         if (startBtn) {
             startBtn.disabled = false;
@@ -358,13 +359,13 @@ function openSemanticChanges() {
     }
 }
 
-function renderMarkdown(md: any) {
+function renderMarkdown(md: string) {
     if (!md) return '';
     var rendered = md;
     if (window.marked) {
         try { rendered = window.marked.parse(md); } catch (e) { /* fallback */ }
     } else {
-        rendered = md.split('\n').map(function(line: any) {
+        rendered = md.split('\n').map(function(line: string) {
             var t = String(line).trim();
             if (/^#{1,6}\s/.test(t)) {
                 var level = t.match(/^#{1,6}/)![0].length;
@@ -383,7 +384,7 @@ function showWeeklyBriefModal() {
     // 预取有过变化的主题列表填充下拉（无 topic 时不走 LLM）
     var params = _briefParams();
     if (window.api && window.api.getTopicBrief) {
-        window.api.getTopicBrief({ days: params.days }).then(function(result: any) {
+        window.api.getTopicBrief({ days: params.days }).then(function(result: WeeklyBriefResult) {
             if (result && result.success && Array.isArray(result.topics)) _populateBriefTopicOptions(result.topics);
         }).catch(function() {});
     }
@@ -395,25 +396,25 @@ function closeWeeklyBriefModal() {
     if (modal) modal.style.display = 'none';
 }
 
-function setWeeklyBriefBusy(busy: any) {
+function setWeeklyBriefBusy(busy: boolean) {
     var genBtn = document.getElementById('weekly-brief-regenerate-btn') as HTMLButtonElement | null;
     var saveBtn = document.getElementById('weekly-brief-save-btn') as HTMLButtonElement | null;
     if (genBtn) genBtn.disabled = busy;
     if (saveBtn) saveBtn.disabled = busy;
 }
 
-function _populateBriefTopicOptions(topics: any[]) {
+function _populateBriefTopicOptions(topics: Array<string | { name?: string }>) {
     var select = document.getElementById('weekly-brief-topic') as HTMLSelectElement | null;
     if (!select) return;
     var current = select.value;
     var first = select.querySelector('option');
     var options = first ? '<option value="">' + window.escapeHtml(first.textContent || '') + '</option>' : '<option value=""></option>';
-    topics.forEach(function(topic: any) {
-        var name = String(topic.name || topic);
+    topics.forEach(function(topic: string | { name?: string }) {
+        var name = String(typeof topic === 'string' ? topic : (topic.name || ''));
         options += '<option value="' + window.escapeHtml(name) + '">' + window.escapeHtml(name) + '</option>';
     });
     select.innerHTML = options;
-    var stillThere = Array.prototype.some.call(select.options, function(o: any) { return o.value === current; });
+    var stillThere = Array.prototype.some.call(select.options, function(o: HTMLOptionElement) { return o.value === current; });
     select.value = stillThere ? current : (first ? (first as HTMLOptionElement).value : '');
 }
 
@@ -445,7 +446,7 @@ function generateWeeklyBrief() {
     var p = isTopicBrief
         ? window.api.getTopicBrief({ topic: params.topic, days: params.days })
         : (window.api.generateWeeklyBrief ? window.api.generateWeeklyBrief({ days: params.days }) : Promise.reject(new Error(window.t('weeklyBrief.notAvailable'))));
-    p.then(function(result: any) {
+    p.then(function(result: WeeklyBriefResult) {
         setWeeklyBriefBusy(false);
         if (!result || !result.success) {
             status.textContent = (result && result.message) || window.t('weeklyBrief.failed');
@@ -464,9 +465,9 @@ function generateWeeklyBrief() {
         content.dataset.days = String(params.days);
         content.hidden = false;
         if (saveBtn) saveBtn.dataset.path = '';
-    }).catch(function(err: any) {
+    }).catch(function(err: unknown) {
         setWeeklyBriefBusy(false);
-        status.textContent = (err && err.message) || window.t('weeklyBrief.failed');
+        status.textContent = (err instanceof Error ? err.message : String(err)) || window.t('weeklyBrief.failed');
     });
 }
 
@@ -483,7 +484,7 @@ function saveWeeklyBriefAsNote() {
     var title = briefTopic
         ? '主题简报 ' + briefTopic + ' ' + new Date().toISOString().slice(0, 10)
         : '知识库周报 ' + new Date().toISOString().slice(0, 10);
-    window.api.createNoteFromDraft(title, briefTopic || '知识库周报', brief).then(function(result) {
+    window.api.createNoteFromDraft(title, briefTopic || '知识库周报', brief).then(function(result: NoteCreateResult) {
         delete saveBtn.dataset.saving;
         saveBtn.disabled = false;
         if (!result || !result.success) {
@@ -493,10 +494,10 @@ function saveWeeklyBriefAsNote() {
         if (window.ToastModule) window.ToastModule.success(window.t('weeklyBrief.saved', { path: result.path || '' }));
         closeWeeklyBriefModal();
         scheduleRefresh();
-    }).catch(function(err) {
+    }).catch(function(err: unknown) {
         delete saveBtn.dataset.saving;
         saveBtn.disabled = false;
-        if (status) { status.hidden = false; status.textContent = (err && err.message) || window.t('weeklyBrief.saveFailed'); }
+        if (status) { status.hidden = false; status.textContent = (err instanceof Error ? err.message : String(err)) || window.t('weeklyBrief.saveFailed'); }
     });
 }
 
@@ -534,9 +535,9 @@ function init() {
     var weeklyModal = document.getElementById('weekly-brief-modal');
     if (weeklyModal && !weeklyModal.dataset.bound) {
         weeklyModal.dataset.bound = '1';
-        weeklyModal.addEventListener('click', function(e) { if (e.target === weeklyModal) closeWeeklyBriefModal(); });
+        weeklyModal.addEventListener('click', function(e: MouseEvent) { if (e.target === weeklyModal) closeWeeklyBriefModal(); });
     }
-    document.addEventListener('keydown', function(e) {
+    document.addEventListener('keydown', function(e: KeyboardEvent) {
         if (e.key === 'Escape') closeWeeklyBriefModal();
     });
     document.addEventListener('noteai_jobs_changed', scheduleRefresh);

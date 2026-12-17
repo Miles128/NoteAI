@@ -16,7 +16,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from config.constants import TOPIC_SEP
+from config.constants import ABSTRACT_FOLDER, NOTES_FOLDER, TOPIC_SEP
 
 logger = logging.getLogger(__name__)
 
@@ -196,7 +196,7 @@ class TopicManager:
 
         parts = rel.parts
         # 跳过 Notes/ 前缀
-        if parts and parts[0] in ("Notes", "Organized"):
+        if parts and parts[0] in (NOTES_FOLDER, "Organized"):
             parts = parts[1:]
 
         # 最多提取三层
@@ -234,7 +234,7 @@ class TopicManager:
         except ValueError:
             return -1
 
-        parts = [p for p in rel.parts if p not in ("Notes", "Organized")]
+        parts = [p for p in rel.parts if p not in (NOTES_FOLDER, "Organized")]
 
         if len(parts) == 0:
             return 1
@@ -350,7 +350,7 @@ class TopicManager:
     @staticmethod
     def collect_topic_labels(workspace: str) -> list[str]:
         """供下拉框使用的主题路径列表（仅目录遍历，不计文件数）。"""
-        notes_dir = Path(workspace) / "Notes"
+        notes_dir = Path(workspace) / NOTES_FOLDER
         if not notes_dir.exists():
             return []
 
@@ -377,7 +377,7 @@ class TopicManager:
     @staticmethod
     def build_tree_from_filesystem(workspace: str) -> list[dict]:
         """从文件系统扫描构建三层主题树（以实际文件夹为准，不依赖预定义列表）"""
-        notes_dir = Path(workspace) / "Notes"
+        notes_dir = Path(workspace) / NOTES_FOLDER
         if not notes_dir.exists():
             return []
 
@@ -399,7 +399,7 @@ class TopicManager:
 
         tree = TopicManager.build_topic_tree(entries)
 
-        wiki_dir = Path(workspace) / "wiki"
+        wiki_dir = Path(workspace) / ABSTRACT_FOLDER
 
         for l1 in tree:
             l1_path = notes_dir / l1["name"]

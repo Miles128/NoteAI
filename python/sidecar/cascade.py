@@ -3,7 +3,7 @@ import threading
 from pathlib import Path
 
 from config import config
-from config.constants import TOPIC_SEP
+from config.constants import ABSTRACT_FOLDER, TOPIC_SEP
 from utils.atomic_write import atomic_write_text
 from utils.text_utils import parse_frontmatter
 from utils.topic.membership import note_belongs_to_topic, split_topic_parts
@@ -95,7 +95,7 @@ def collect_topic_notes(topic: str, include_content: bool = True) -> list[dict]:
     for md_file in sorted(workspace_path.rglob("*.md")):
         if md_file.name.startswith("."):
             continue
-        if "wiki" in md_file.parts:
+        if ABSTRACT_FOLDER in md_file.parts:
             continue
         # 成品书稿不参与综述素材收集，避免「写书 → 被 ingest → 再生成综述」的循环。
         if config.BOOKS_FOLDER in md_file.parts:

@@ -7,37 +7,40 @@
 (function() {
     'use strict';
 
-    var _availableAgents: any[] = [];
-    var _selectedAgent: any = null;
+    var _availableAgents: CliAgentInfo[] = [];
+    var _selectedAgent: string | null = null;
     var _savedCliAgentId = '';
     var _isRunning = false;
     var _bindingsDone = false;
-    var _streamContentEl: any = null;
+    var _streamContentEl: HTMLElement | null = null;
     var _streamRawText = '';
-    var _streamMsg: any = null;
+    var _streamMsg: HTMLElement | null = null;
     var _lineBuffer = '';
-    var _toolCards: any = {};
-    var _toolCtx: any = {};
-    var _workflowDetails: any = null;
+    var _toolCards: Record<string, HTMLDetailsElement> = {};
+    var _toolCtx: Record<string, CliToolEventPayload> = {};
+    var _workflowDetails: HTMLElement | null = null;
     var _workflowCount = 0;
     var _workflowLatestText = '';
-    var _reasoningDetails: any = null;
+    var _reasoningDetails: HTMLDetailsElement | null = null;
     var _reasoningCount = 0;
-    var _finalDetails: any = null;
-    var _toolsDetails: any = null;
+    var _finalDetails: HTMLDetailsElement | null = null;
+    var _toolsDetails: HTMLDetailsElement | null = null;
     var _toolCount = 0;
-    var _timeoutNoticeEl: any = null;
+    var _timeoutNoticeEl: HTMLElement | null = null;
     var _sessionActive = false;
     var _sendBtnDefaultHtml = '';
 
     var _SEND_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>';
     var _STOP_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="6" y="6" width="12" height="12" rx="1"></rect></svg>';
 
-    function _summary(): any {
-        return window.CliToolSummary || {};
+    /** CliToolSummary 的必选消费面（模块未加载时退回空实现） */
+    type ToolSummaryApi = NonNullable<Window['CliToolSummary']>;
+
+    function _summary(): ToolSummaryApi {
+        return (window.CliToolSummary || {}) as ToolSummaryApi;
     }
 
-    function _stripAnsi(text: any) {
+    function _stripAnsi(text: unknown) {
         if (!text) return '';
         return String(text)
             .replace(/\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g, '')
@@ -45,7 +48,7 @@
             .replace(/\[(?:\d{1,3}(?:;\d{1,3})*)?m/g, '');
     }
 
-    function _isOpenCodeWorkflowLine(trimmed: any) {
+    function _isOpenCodeWorkflowLine(trimmed: string) {
         if (!trimmed || _selectedAgent !== 'opencode') return false;
         if (/^>\s/.test(trimmed)) return true;
         if (/^[⚙✱✗→•✓]/.test(trimmed)) return true;
@@ -87,7 +90,7 @@
         });
     }
 
-    function _truncateText(text: any, maxLen: any) {
+    function _truncateText(text: string, maxLen: number) {
         var s = String(text || '').trim();
         if (s.length <= maxLen) return s;
         return s.slice(0, maxLen - 1) + '…';
@@ -111,7 +114,7 @@
         }
     }
 
-    function _buildAnswerFirstGroup(title: any, open: any, className: any) {
+    function _buildAnswerFirstGroup(title: string, open: boolean, className: string) {
         var details = document.createElement('details');
         details.className = 'cli-answer-first-card ' + className;
         details.open = !!open;
@@ -159,7 +162,7 @@
         var body = document.createElement('div');
         body.className = 'cli-workflow-steps';
         _workflowDetails.appendChild(body);
-        _reasoningDetails.querySelector('.cli-answer-first-body').appendChild(_workflowDetails);
+        _reasoningDetails!.querySelector('.cli-answer-first-body')!.appendChild(_workflowDetails);
         return _workflowDetails;
     }
 
@@ -168,7 +171,7 @@
         _updateWorkflowSummary();
     }
 
-    function _appendWorkflowStep(text: any) {
+    function _appendWorkflowStep(text: string) {
         var details = _ensureWorkflowDetails();
         if (!details) return;
 
@@ -201,14 +204,14 @@
         _updateWorkflowSummary();
     }
 
-    function _appendReasoningStep(text: any) {
+    function _appendReasoningStep(text: string) {
         var container = _ensureAnswerFirstShell();
         if (!container) return;
-        var reasoningSteps = _reasoningDetails.querySelector('.cli-process-steps');
+        var reasoningSteps = _reasoningDetails!.querySelector('.cli-process-steps');
         if (!reasoningSteps) {
             var body = document.createElement('div');
             body.className = 'cli-process-steps';
-            _reasoningDetails.querySelector('.cli-answer-first-body').appendChild(body);
+            _reasoningDetails!.querySelector('.cli-answer-first-body')!.appendChild(body);
             reasoningSteps = body;
         }
         _reasoningCount += 1;
@@ -239,7 +242,7 @@
         return _timeoutNoticeEl;
     }
 
-    function _showTimeoutNotice(payload: any) {
+    function _showTimeoutNotice(payload: CliAgentEvent) {
         var notice = _ensureTimeoutNotice();
         if (!notice) return;
         var seconds = payload.seconds || 0;
@@ -258,7 +261,7 @@
         }
     }
 
-    function _filterCliOutput(content: any) {
+    function _filterCliOutput(content: string) {
         if (!content) return '';
         var trimmed = content.trim();
         if (!trimmed) return '';
@@ -286,11 +289,28 @@
         return content;
     }
 
-    function _tryParseToolLine(line: any) {
+    /** CLI 输出里 JSON 行的结构（只声明用到的字段） */
+    interface RawToolBlock {
+        type?: string;
+        id?: string;
+        name?: string;
+        input?: CliToolInput;
+        tool_use_id?: string;
+        is_error?: boolean;
+        content?: unknown;
+    }
+
+    interface RawToolLine extends RawToolBlock {
+        tool?: string;
+        result?: unknown;
+        message?: { content?: RawToolBlock[] };
+    }
+
+    function _tryParseToolLine(line: string): CliToolEventPayload | null {
         var trimmed = (line || '').trim();
         if (!trimmed || trimmed.charAt(0) !== '{') return null;
-        var obj;
-        try { obj = JSON.parse(trimmed); } catch (_e) { return null; }
+        var obj: RawToolLine;
+        try { obj = JSON.parse(trimmed) as RawToolLine; } catch (_e) { return null; }
         if (!obj || typeof obj !== 'object') return null;
 
         if (obj.type === 'tool_use' || (obj.name && obj.input && !obj.type)) {
@@ -340,11 +360,11 @@
         return null;
     }
 
-    function _toolCardKey(payload: any) {
+    function _toolCardKey(payload: CliToolEventPayload) {
         return payload.tool_id || ((payload.tool || 'tool') + ':' + (payload.phase || 'start'));
     }
 
-    function _buildToolCard(payload: any) {
+    function _buildToolCard(payload: CliToolEventPayload): HTMLDetailsElement {
         var sum = _summary();
         var toolName = payload.tool || 'tool';
         var isDone = payload.phase === 'done';
@@ -372,7 +392,7 @@
         return details;
     }
 
-    function _updateToolCard(card: any, payload: any) {
+    function _updateToolCard(card: HTMLDetailsElement, payload: CliToolEventPayload) {
         var sum = _summary();
         var toolName = payload.tool || card.dataset.tool || 'tool';
         var summaryEl = card.querySelector('.cli-tool-summary');
@@ -393,11 +413,11 @@
         }
     }
 
-    function _upsertToolCard(payload: any) {
+    function _upsertToolCard(payload: CliToolEventPayload) {
         if (!payload || !payload.phase) return;
         var container = _ensureAnswerFirstShell();
         if (!container) return;
-        var toolsBody = _toolsDetails.querySelector('.cli-answer-first-body');
+        var toolsBody = _toolsDetails!.querySelector('.cli-answer-first-body');
 
         var key = _toolCardKey(payload);
         if (payload.phase === 'start') {
@@ -412,7 +432,7 @@
                 if (payload.input_ready) {
                     var sumEl = existing.querySelector('.cli-tool-summary');
                     if (sumEl) {
-                        sumEl.textContent = _summary().describeRunning(payload.tool, payload.input);
+                        sumEl.textContent = _summary().describeRunning(payload.tool || 'tool', payload.input);
                     }
                 }
                 return;
@@ -424,10 +444,10 @@
             if (payload.tool_id) {
                 _toolCards[payload.tool_id] = card;
             }
-            toolsBody.appendChild(card);
+            toolsBody!.appendChild(card);
             _toolCount += 1;
             _updateWorkflowSummary();
-            var toolsMeta = _toolsDetails.querySelector('.cli-answer-first-meta');
+            var toolsMeta = _toolsDetails!.querySelector('.cli-answer-first-meta');
             if (toolsMeta) toolsMeta.textContent = (_workflowCount + _reasoningCount) + ' steps • ' + _toolCount + ' tool calls';
             _streamContentEl = null;
             _scrollCliMessages();
@@ -451,10 +471,10 @@
                 var doneCard = _buildToolCard(payload);
                 doneCard.dataset.tool = payload.tool || '';
                 _toolCards[key] = doneCard;
-                toolsBody.appendChild(doneCard);
+                toolsBody!.appendChild(doneCard);
                 _toolCount += 1;
                 _updateWorkflowSummary();
-                var doneMeta = _toolsDetails.querySelector('.cli-answer-first-meta');
+                var doneMeta = _toolsDetails!.querySelector('.cli-answer-first-meta');
                 if (doneMeta) doneMeta.textContent = (_workflowCount + _reasoningCount) + ' steps • ' + _toolCount + ' tool calls';
                 _streamContentEl = null;
             }
@@ -462,7 +482,7 @@
         }
     }
 
-    function _renderMarkdownHtml(text: any) {
+    function _renderMarkdownHtml(text: string) {
         if (!text) return '';
         if (window.EditorModule && window.EditorModule.renderMarkdownPreview) {
             return window.EditorModule.renderMarkdownPreview(text);
@@ -470,7 +490,7 @@
         return '<pre>' + _escapeHtml(text) + '</pre>';
     }
 
-    function _setCliMarkdown(contentEl: any, text: any) {
+    function _setCliMarkdown(contentEl: HTMLElement | null, text: string) {
         if (!contentEl) return;
         contentEl.classList.add('ai-msg-content', 'ai-msg-md', 'preview-content');
         contentEl.innerHTML = _renderMarkdownHtml(text);
@@ -524,18 +544,18 @@
     function _ensureStreamContent() {
         var container = _ensureAnswerFirstShell();
         if (!container) return null;
-        var finalBody = _finalDetails.querySelector('.cli-answer-first-body');
+        var finalBody = _finalDetails!.querySelector('.cli-answer-first-body');
         if (_streamContentEl && _streamContentEl.isConnected && _streamContentEl.parentElement === finalBody) {
             return _streamContentEl;
         }
 
         _streamContentEl = document.createElement('div');
         _streamContentEl.className = 'cli-agent-output cli-agent-output-inline';
-        finalBody.appendChild(_streamContentEl);
+        finalBody!.appendChild(_streamContentEl);
         return _streamContentEl;
     }
 
-    function _processOutputLine(line: any) {
+    function _processOutputLine(line: string) {
         line = _stripAnsi(line || '');
         var trimmed = line.trim();
         if (!trimmed) return;
@@ -562,10 +582,10 @@
     }
 
     /* CLI 输出逐行全量重渲染是 O(n²)：200ms 节流 + 结束 flush */
-    var _cliRenderTimer: any = null;
+    var _cliRenderTimer: number | null = null;
     var _cliRenderPending = false;
 
-    function _scheduleCliRender(contentEl: any) {
+    function _scheduleCliRender(contentEl: HTMLElement | null) {
         if (_cliRenderPending) return;
         _cliRenderPending = true;
         _cliRenderTimer = setTimeout(function() {
@@ -575,7 +595,7 @@
         }, 200);
     }
 
-    function _flushCliRender(contentEl: any) {
+    function _flushCliRender(contentEl: HTMLElement | null) {
         if (_cliRenderTimer) {
             clearTimeout(_cliRenderTimer);
             _cliRenderTimer = null;
@@ -586,7 +606,7 @@
         }
     }
 
-    function _appendAssistantOutput(content: any) {
+    function _appendAssistantOutput(content: string) {
         if (!content) return;
         _lineBuffer += content;
         var parts = _lineBuffer.split('\n');
@@ -603,7 +623,7 @@
         _processOutputLine(rest);
     }
 
-    function _setRunningState(running: any) {
+    function _setRunningState(running: boolean) {
         _isRunning = running;
         var btn = document.getElementById('cli-send-btn');
         var badge = document.getElementById('cli-mode-badge');
@@ -651,9 +671,9 @@
                 window.ToastModule.show(result.message || '无法停止', 'warning');
             }
             return result;
-        }).catch(function(err) {
+        }).catch(function(err: unknown) {
             if (window.ToastModule && window.ToastModule.show) {
-                window.ToastModule.show(err.message || '停止失败', 'error');
+                window.ToastModule.show(err instanceof Error ? err.message : '停止失败', 'error');
             }
             return { success: false };
         });
@@ -679,7 +699,14 @@
         });
     }
 
-    function _persistCliAgentSelection(agentId: any) {
+    /** list_cli_agents 返回 */
+    interface CliAgentListResult {
+        success?: boolean;
+        message?: string;
+        agents?: CliAgentInfo[];
+    }
+
+    function _persistCliAgentSelection(agentId: string) {
         var nextId = agentId || '';
         _savedCliAgentId = nextId;
         if (nextId) {
@@ -698,7 +725,7 @@
         });
     }
 
-    function applySavedAgentId(agentId: any) {
+    function applySavedAgentId(agentId: string) {
         var nextId = agentId || '';
         _savedCliAgentId = nextId;
         if (nextId) {
@@ -717,7 +744,7 @@
         return match ? match.id : null;
     }
 
-    function _applyCliAgentSelection(agentId: any) {
+    function _applyCliAgentSelection(agentId: string | null) {
         _selectedAgent = agentId || null;
         _sessionActive = false;
         var selector = document.getElementById('cli-agent-selector');
@@ -738,7 +765,7 @@
     function loadAgents() {
         if (!window.api || !window.api.listCliAgents) return Promise.resolve([]);
 
-        return window.api.listCliAgents().then(function(result) {
+        return window.api.listCliAgents().then(function(result: CliAgentListResult) {
             if (result && result.success && Array.isArray(result.agents)) {
                 _availableAgents = result.agents;
                 return _availableAgents;
@@ -746,11 +773,11 @@
             var msg = (result && result.message) || 'list_cli_agents 返回异常';
             console.error('[CliAgent]', msg, result);
             return [];
-        }).catch(function(err) {
+        }).catch(function(err: unknown) {
             console.error('[CliAgent] listCliAgents failed:', err);
             if (window.ToastModule && window.ToastModule.show) {
                 window.ToastModule.show(
-                    (window.t ? window.t('cli.noAgent') : '未检测到 CLI Agent') + ': ' + (err.message || err),
+                    (window.t ? window.t('cli.noAgent') : '未检测到 CLI Agent') + ': ' + (err instanceof Error ? err.message : String(err)),
                     'error'
                 );
             }
@@ -915,29 +942,29 @@
                     window.ToastModule.show(result && result.message || (window.t ? window.t('cliAgent.generateFailed') : '生成失败'), 'error');
                 }
             }
-        }).catch(function(err) {
+        }).catch(function(err: unknown) {
             if (window.ToastModule && window.ToastModule.show) {
-                window.ToastModule.show((window.t ? window.t('cliAgent.generateFailed') : '生成失败') + ': ' + (err.message || ''), 'error');
+                window.ToastModule.show((window.t ? window.t('cliAgent.generateFailed') : '生成失败') + ': ' + (err instanceof Error ? err.message : ''), 'error');
             }
         });
     }
 
-    function _getAgentName(agentId: any) {
+    function _getAgentName(agentId: string) {
         var agent = _availableAgents.find(function(a) { return a.id === agentId; });
         return agent ? agent.name : agentId;
     }
 
-    function _cliSpeakerLabel(role: any) {
+    function _cliSpeakerLabel(role: string) {
         if (role === 'user') {
             return (window.t && window.t('assistant.userLabel')) || '你';
         }
         if (role === 'error' || role === 'system') {
             return (window.t && window.t('assistant.system')) || '系统';
         }
-        return _getAgentName(_selectedAgent) || 'CLI';
+        return _getAgentName(_selectedAgent || '') || 'CLI';
     }
 
-    function _appendCliMessage(role: any, content: any) {
+    function _appendCliMessage(role: string, content: string) {
         var messagesEl = document.getElementById('cli-panel-messages');
         if (!messagesEl) return;
 
@@ -967,7 +994,7 @@
     /**
      * 发送消息（CLI Tab 专用）
      */
-    function sendCliMessage(prompt: any, options?: any) {
+    function sendCliMessage(prompt: string, options?: { newSession?: boolean }) {
         if (_isRunning) {
             if (window.ToastModule && window.ToastModule.show) {
                 window.ToastModule.show(window.t ? window.t('cliAgent.starting') : '上一个任务还在运行', 'warning');
@@ -1002,17 +1029,18 @@
             _setRunningState(false);
             _appendCliMessage('error', (result && result.message) || (window.t ? window.t('cliAgent.failed') : '启动失败'));
             return { success: false, message: result && result.message };
-        }).catch(function(err) {
+        }).catch(function(err: unknown) {
             _setRunningState(false);
-            _appendCliMessage('error', err.message || '执行异常');
-            return { success: false, message: err.message };
+            var message = err instanceof Error ? err.message : '执行异常';
+            _appendCliMessage('error', message);
+            return { success: false, message: message };
         });
     }
 
     /**
      * 处理 CLI agent 事件
      */
-    function handleEvent(payload: any) {
+    function handleEvent(payload: CliAgentEvent) {
         if (!payload || typeof payload !== 'object') return;
 
         var type = payload.type;

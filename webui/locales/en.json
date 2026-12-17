@@ -263,7 +263,6 @@
       "scopeDoc": "Current note",
       "limit": "Nodes",
       "docs": "Notes",
-      "minShare": "Co-occur",
       "relations": "Relations",
       "relationFilter": "Relation types",
       "filterAll": "All",
@@ -287,7 +286,8 @@
       "layout": {
         "force": "Force",
         "hierarchy": "Layered",
-        "cluster": "Clustered"
+        "cluster": "Clustered",
+        "category": "Category"
       },
       "exportSvg": "Export SVG",
       "exportPng": "Export PNG",
@@ -305,7 +305,6 @@
       "pathNone": "No available path between these nodes",
       "pathLoading": "Computing path…",
       "pathHops": "Path: {count} hops",
-      "relatedToWarning": "RELATED_TO fallback edges are {ratio}% of all edges (above 20%)",
       "empty": "No semantic objects in current scope"
     },
     "relation": {
@@ -321,8 +320,7 @@
       "COMPARES_WITH": "Compares with",
       "CONTRADICTS": "Contradicts",
       "SUPPORTS": "Supports",
-      "MENTIONED_IN": "Mentioned in",
-      "RELATED_TO": "Related to"
+      "MENTIONED_IN": "Mentioned in"
     },
     "dimension": {
       "hierarchy": "Hierarchy",

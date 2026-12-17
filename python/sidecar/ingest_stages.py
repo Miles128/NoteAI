@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from config import config
-from config.settings import NOTES_FOLDER, RAW_FOLDER
+from config.settings import ABSTRACT_FOLDER, NOTES_FOLDER, RAW_FOLDER
 from sidecar.ingest_state import save_ingest_state
 
 
@@ -195,7 +195,7 @@ def run_semantic_stage(ctx: IngestCtx) -> None:
         semantic_targets = pipe._scan_index_pending(ctx.workspace)
         removed_topics = set(store.purge_missing_documents())
     else:
-        semantic_targets = [md for md in iter_note_files(ctx.workspace) if "wiki" not in md.parts]
+        semantic_targets = [md for md in iter_note_files(ctx.workspace) if ABSTRACT_FOLDER not in md.parts]
         removed_topics = set(store.purge_missing_documents(keep_paths=semantic_targets))
     if semantic_targets:
         semantic_stats = compile_semantic_batch(
@@ -262,14 +262,14 @@ def run_index_stage(ctx: IngestCtx) -> None:
             path = Path(p)
             if not path.is_absolute():
                 path = ws_path / p
-            if path.exists() and path.suffix.lower() == ".md" and "wiki" not in path.parts:
+            if path.exists() and path.suffix.lower() == ".md" and ABSTRACT_FOLDER not in path.parts:
                 index_targets.append(path)
     else:
         index_targets = [
             md
             for md in ws_path.rglob("*.md")
             if not md.name.startswith(".")
-            and "wiki" not in md.parts
+            and ABSTRACT_FOLDER not in md.parts
             and not md.name.endswith("_综述.md")
             and NOTES_FOLDER in md.parts
         ]

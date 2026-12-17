@@ -272,7 +272,7 @@ def test_deactivate_noise_objects_cleans_legacy_rows(tmp_path: Path) -> None:
         conn.execute("INSERT INTO semantic_mentions VALUES('con-n1', 'concept', 'block-n')")
         conn.execute(
             "INSERT INTO relations(id, source_id, relation_type, target_id, confidence, block_id) "
-            "VALUES('rel-n', 'ent-n1', 'RELATED_TO', 'con-n1', 0.8, 'block-n')"
+            "VALUES('rel-n', 'ent-n1', 'USES', 'con-n1', 0.8, 'block-n')"
         )
 
     stats = store.deactivate_noise_objects()

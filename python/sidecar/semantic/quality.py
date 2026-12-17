@@ -79,8 +79,8 @@ def collect_quality_issues(store: SemanticStore) -> list[dict]:
     concept_by_fp: dict[str, str] = {}
     for concept in concepts:
         concept_by_fp.setdefault(name_fingerprint(concept["canonical_name"]), concept["id"])
-    # Relations legitimately link entities to concepts (RELATED_TO co-occurrence),
-    # so concept endpoints must count as known. Only truly missing endpoints are dangling.
+    # Typed relations legitimately link entities to concepts, so concept endpoints
+    # must count as known. Only truly missing endpoints are dangling.
     dangling_relations = relation_endpoint_ids - set(by_id) - concept_ids
     for entity in entities:
         canonical_groups.setdefault(normalized_entity_name(entity["canonical_name"]), []).append(entity["id"])

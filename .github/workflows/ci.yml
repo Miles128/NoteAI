@@ -42,6 +42,9 @@ jobs:
       - name: Verify one active PRD
         run: uv run python scripts/check_prd_single_source.py
 
+      - name: Validate RAG eval fixture
+        run: uv run python scripts/rag_eval.py --fixture tests/fixtures/rag_eval_queries.example.yaml --check
+
   python-typecheck:
     runs-on: ubuntu-latest
     timeout-minutes: 10

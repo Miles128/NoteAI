@@ -6,6 +6,8 @@ from urllib.parse import parse_qs, quote_plus, unquote_plus, urljoin, urlparse
 import requests
 from bs4 import BeautifulSoup
 
+from sidecar.rag import degrade_stats
+from utils.error_handler import log_exception
 from utils.logger import logger
 
 MAX_RESULTS = 5
@@ -18,6 +20,12 @@ _HEADERS = {
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
     "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
 }
+
+
+def _record_search_failure(stage: str, error: Exception) -> None:
+    """联网搜索失败：保留既有降级行为（返回空），但计入降级统计便于观测。"""
+    degrade_stats.record("web_search", error)
+    log_exception(f"[rag/web_search] {stage} failed", error, level="warning", logger=logger)
 
 
 def _string_attribute(value: object) -> str:
@@ -76,7 +84,7 @@ def duckduckgo_search(query: str) -> list:
 
         return results
     except Exception as e:
-        logger.warning(f"[rag/web_search] DuckDuckGo search error: {e}\n")
+        _record_search_failure("duckduckgo", e)
         return []
 
 
@@ -106,7 +114,7 @@ def bing_search(query: str) -> list:
                 break
         return results
     except Exception as e:
-        logger.warning(f"[rag/web_search] Bing search error: {e}\n")
+        _record_search_failure("bing", e)
         return []
 
 
@@ -185,7 +193,7 @@ def baidu_search(query: str) -> list:
 
         return results
     except Exception as e:
-        logger.warning(f"[rag/web_search] Baidu search error: {e}\n")
+        _record_search_failure("baidu", e)
         return []
 
 
@@ -246,7 +254,7 @@ def fetch_page_content(url: str) -> str:
         text = re.sub(r"\n{3,}", "\n\n", text)
         return text[:MAX_CONTENT_CHARS]
     except Exception as e:
-        logger.warning(f"[rag/web_search] fetch {url} error: {e}\n")
+        _record_search_failure(f"fetch {url}", e)
         return ""
 
 

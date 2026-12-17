@@ -29,8 +29,8 @@
     display: flex;
     align-items: center;
     gap: 2px;
-    border-bottom: 1px solid var(--border);
-    background: var(--surface);
+    border-bottom: 1px solid var(--chrome-border);
+    background: var(--article-bg);
     overflow-x: auto;
 }
 
@@ -56,12 +56,12 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 32px;
+    min-width: 30px;
     height: 28px;
-    padding: 4px 8px;
-    border-radius: 4px;
+    padding: 4px 7px;
+    border-radius: 6px;
     cursor: pointer;
-    transition: all 0.15s ease;
+    transition: background 0.15s ease, color 0.15s ease;
     background: transparent;
     border: none;
     color: var(--text-muted);
@@ -76,12 +76,12 @@
 }
 
 .tiptap-btn.active {
-    background: var(--primary);
-    color: var(--on-primary);
+    background: var(--primary-light);
+    color: var(--primary);
 }
 
 .tiptap-btn:disabled {
-    opacity: 0.5;
+    opacity: 0.45;
     cursor: not-allowed;
 }
 
@@ -93,8 +93,8 @@
 
 .tiptap-separator {
     width: 1px;
-    height: 20px;
-    background: var(--border);
+    height: 18px;
+    background: var(--divider);
     margin: 0 4px;
     flex-shrink: 0;
 }
@@ -103,20 +103,20 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 35px 35px calc(140px * var(--font-scale, 1));
+    padding: 44px max(40px, calc((100% - var(--content-max-width)) / 2)) calc(120px * var(--font-scale, 1));
     scroll-padding-bottom: calc(140px * var(--font-scale, 1));
 }
 
 .tiptap-prose {
     width: 100%;
-    max-width: none;
-    margin: 0;
+    max-width: var(--content-max-width);
+    margin: 0 auto;
     font-family: var(--preview-font-family);
     font-size: 16px;
-    line-height: 1.7;
+    line-height: 1.75;
     color: var(--text);
     outline: none;
-    padding-bottom: calc(80px * var(--font-scale, 1));
+    padding-bottom: calc(60px * var(--font-scale, 1));
 }
 
 /*
@@ -164,42 +164,42 @@
 .tiptap-prose h4,
 .tiptap-prose h5,
 .tiptap-prose h6 {
-    margin: 1.5em 0 0.55em 0;
+    margin: 1.6em 0 0.6em 0;
     font-weight: 600;
-    line-height: 1.3;
+    line-height: 1.32;
     color: var(--heading-color);
     background-color: var(--heading-bg);
     padding: 0;
-    letter-spacing: 0;
+    letter-spacing: -0.01em;
 }
 
 .tiptap-prose h1 {
     font-family: var(--typo-h1-font-family);
     font-weight: var(--typo-h1-font-weight);
     font-style: var(--typo-h1-font-style);
-    font-size: 34px;
+    font-size: 30px;
     color: var(--h1-color);
-    border-bottom: 1px solid var(--border);
-    padding-bottom: 20px;
-    text-align: center;
-    margin-top: 0.4em;
-    margin-bottom: 1.1em;
+    border-bottom: none;
+    padding-bottom: 0;
+    text-align: left;
+    margin-top: 0;
+    margin-bottom: 1.2em;
 }
 
 .tiptap-prose h2 {
     font-family: var(--typo-h2-font-family);
     font-weight: var(--typo-h2-font-weight);
     font-style: var(--typo-h2-font-style);
-    font-size: 24px;
-    border-bottom: 1px solid var(--border);
-    padding-bottom: 10px;
+    font-size: 22px;
+    border-bottom: none;
+    padding-bottom: 0;
 }
 
 .tiptap-prose h3 {
     font-family: var(--typo-h3-font-family);
     font-weight: var(--typo-h3-font-weight);
     font-style: var(--typo-h3-font-style);
-    font-size: 19px;
+    font-size: 18px;
 }
 
 .tiptap-prose h4 {
@@ -224,9 +224,9 @@
 .tiptap-prose em,
 .tiptap-prose i {
     font-style: italic;
-    background-color: var(--italic-bg);
-    padding: 0.1em 0.2em;
-    border-radius: 2px;
+    background: transparent;
+    padding: 0;
+    border-radius: 0;
 }
 
 .tiptap-prose s {
@@ -311,12 +311,12 @@
     font-family: var(--typo-quote-font-family);
     font-weight: var(--typo-quote-font-weight);
     font-style: var(--typo-quote-font-style);
-    margin: 1em 0;
-    padding: 0.5em 1em;
-    border-left: 4px solid var(--primary);
-    background: var(--surface-hover);
+    margin: 1.2em 0;
+    padding: 0 0 0 16px;
+    border-left: 2px solid var(--border);
+    background: transparent;
     color: var(--text-muted);
-    border-radius: 0 4px 4px 0;
+    border-radius: 0;
 }
 
 .tiptap-prose blockquote > *:first-child {
@@ -328,21 +328,21 @@
 }
 
 .tiptap-prose code {
-    background: var(--surface-hover);
+    background: var(--surface);
     padding: 0.15em 0.4em;
-    border-radius: 4px;
+    border-radius: 5px;
     font-family: 'SF Mono', 'Consolas', 'Monaco', monospace;
-    font-size: 0.875em;
-    color: var(--primary);
+    font-size: 0.88em;
+    color: var(--text-secondary);
 }
 
 .tiptap-prose pre {
-    background: var(--surface-hover);
-    border-radius: 8px;
-    padding: 1em;
-    margin: 1em 0;
+    background: var(--surface);
+    border-radius: 10px;
+    padding: 1em 1.1em;
+    margin: 1.2em 0;
     overflow-x: auto;
-    border: 1px solid var(--border);
+    border: none;
 }
 
 .tiptap-prose pre code {
@@ -370,37 +370,41 @@
 .tiptap-prose img {
     max-width: 100%;
     height: auto;
-    border-radius: 8px;
-    margin: 1em 0;
+    border-radius: 10px;
+    margin: 1.2em 0;
     display: block;
 }
 
 .tiptap-prose hr {
     border: none;
-    border-top: 2px solid var(--border);
-    margin: 2em 0;
+    border-top: 1px solid var(--divider);
+    margin: 2.4em 0;
 }
 
 .tiptap-prose table {
     width: 100%;
     border-collapse: collapse;
-    margin: 1em 0;
+    margin: 1.2em 0;
+    font-size: 14px;
 }
 
 .tiptap-prose table th,
 .tiptap-prose table td {
-    border: 1px solid var(--border);
-    padding: 0.5em 0.75em;
+    border: none;
+    border-bottom: 1px solid var(--divider);
+    padding: 0.6em 0.75em;
     text-align: left;
 }
 
 .tiptap-prose table th {
-    background: var(--surface-hover);
+    background: transparent;
+    color: var(--text-muted);
     font-weight: 600;
+    font-size: 13px;
 }
 
 .tiptap-prose table tr:hover {
-    background: var(--surface-hover);
+    background: transparent;
 }
 
 [data-theme="dark"] .tiptap-prose mark {

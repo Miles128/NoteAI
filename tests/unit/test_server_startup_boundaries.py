@@ -29,7 +29,7 @@ def test_auto_convert_uses_notes_output_directory(monkeypatch, tmp_path) -> None
             calls.append((source, output_dir, raw_path))
             return {"success": False}
 
-    monkeypatch.setattr("sidecar.server.threading.Thread", ImmediateThread)
+    monkeypatch.setattr("sidecar.workspace_watcher.threading.Thread", ImmediateThread)
     monkeypatch.setattr("modules.file_converter.FileConverterManager", Converter)
     monkeypatch.setattr("sidecar.server.config.workspace_path", str(tmp_path))
 
@@ -54,7 +54,7 @@ def test_auto_convert_does_not_process_generated_markdown_twice(monkeypatch, tmp
             assert raw_path == str(tmp_path / "Raw")
             return {"success": True, "output_path": str(tmp_path / "Notes" / "report.md")}
 
-    monkeypatch.setattr("sidecar.server.threading.Thread", ImmediateThread)
+    monkeypatch.setattr("sidecar.workspace_watcher.threading.Thread", ImmediateThread)
     monkeypatch.setattr("modules.file_converter.FileConverterManager", Converter)
     monkeypatch.setattr("sidecar.server.config.workspace_path", str(tmp_path))
     monkeypatch.setattr(server, "_auto_process_md_file", processed.append)
@@ -76,7 +76,7 @@ def test_auto_convert_deduplicates_inflight_source(monkeypatch, tmp_path) -> Non
         def start(self) -> None:
             return None
 
-    monkeypatch.setattr("sidecar.server.threading.Thread", DeferredThread)
+    monkeypatch.setattr("sidecar.workspace_watcher.threading.Thread", DeferredThread)
     monkeypatch.setattr("sidecar.server.config.workspace_path", str(tmp_path))
 
     server._auto_convert_new_file("/incoming/report.pdf")

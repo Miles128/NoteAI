@@ -9,10 +9,10 @@ from datetime import datetime
 from pathlib import Path
 
 from config import config
-from config.settings import WORKSPACE_APP_FOLDER
+from config.settings import ABSTRACT_FOLDER, WORKSPACE_APP_FOLDER
 
 _LOCK = threading.Lock()
-_LOG_REL = Path("wiki") / "log.md"
+_LOG_REL = Path(ABSTRACT_FOLDER) / "log.md"
 _LEGACY_JSON = Path(WORKSPACE_APP_FOLDER) / "activity_log.json"
 _LEGACY_MD = Path(WORKSPACE_APP_FOLDER) / "log.md"
 _MAX_LINES_PER_DAY = 200

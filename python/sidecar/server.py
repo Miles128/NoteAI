@@ -13,11 +13,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from modules.web_downloader import WebDownloader
 
-from watchdog.events import FileSystemEventHandler
-from watchdog.observers import Observer
-
-from config import config, is_ignored_dir
-from config.settings import BOOKS_FOLDER, NOTES_FOLDER
+from config import config
 from modules.file_converter import FileConverterManager
 from modules.file_preview import FilePreviewer
 from modules.folder_watcher import FolderWatcher, load_watched_folders
@@ -46,15 +42,20 @@ from sidecar.rpc_router import RpcRouter
 from sidecar.wiki_utils import (
     sync_wiki_with_files,
 )
+from sidecar.workspace_watcher import (
+    WATCHED_WORKSPACE_SUFFIXES,
+    WorkspaceWatcher,
+    is_hidden_or_ignored,
+    is_relevant_workspace_change,
+    rel_parts,
+    workspace_change_affects_wiki,
+)
 from utils.error_handler import log_exception
 from utils.fulltext_index import fulltext_index
 from utils.logger import logger
-from utils.topic.assigner import (
-    auto_process_md_file,
-)
 from utils.ttl_cache import TTLCache
 
-WATCHED_WORKSPACE_SUFFIXES = {".md", ".txt", ".docx", ".pptx", ".html", ".doc", ".ppt"}
+__all__ = ["SidecarServer", "WATCHED_WORKSPACE_SUFFIXES", "main"]
 
 
 class SidecarServer(PathHelpersMixin):
@@ -79,15 +80,7 @@ class SidecarServer(PathHelpersMixin):
         self._running_tasks = set()
         self._running_tasks_lock = threading.Lock()
         self._stdout_lock = threading.Lock()
-        self._watcher_observer = None
-        self._watcher_lock = threading.Lock()
-        self._watcher_debounce_timer = None
-        self._watcher_debounce_generation = 0
-        self._watcher_needs_wiki_sync = False
-        self._watcher_changed_paths: set[str] = set()
-        self._watcher_debounce_lock = threading.Lock()
-        self._auto_convert_inflight: set[str] = set()
-        self._auto_convert_lock = threading.Lock()
+        self._workspace_watcher: WorkspaceWatcher | None = None
         self._cache = TTLCache(ttl=300, max_size=500)
         self._router = RpcRouter(send_response=self._send_response)
         self._ctx = SimpleNamespace(config=config, logger=logger)
@@ -322,47 +315,18 @@ class SidecarServer(PathHelpersMixin):
         except Exception as e:
             logger.warning(f"[startup] auto rag index failed: {e}")
 
+    @property
+    def watcher(self) -> WorkspaceWatcher:
+        """工作区监听器（懒创建，兼容 ``SidecarServer.__new__`` 的测试用法）。"""
+        watcher = self.__dict__.get("_workspace_watcher")
+        if watcher is None:
+            watcher = WorkspaceWatcher(self)
+            self.__dict__["_workspace_watcher"] = watcher
+        return watcher
+
     def _setup_watcher(self, workspace_path):
-        with self._watcher_lock:
-            self._stop_watcher_locked()
-
-            server = self
-
-            class WorkspaceHandler(FileSystemEventHandler):
-                def on_created(self, event):
-                    server._on_workspace_file_changed("created", event.src_path, is_directory=event.is_directory)
-
-                def on_deleted(self, event):
-                    server._on_workspace_file_changed("deleted", event.src_path, is_directory=event.is_directory)
-
-                def on_moved(self, event):
-                    server._on_workspace_file_changed(
-                        "moved",
-                        event.dest_path,
-                        src_path=event.src_path,
-                        is_directory=event.is_directory,
-                    )
-
-                def on_modified(self, event):
-                    if not event.is_directory:
-                        server._on_workspace_file_changed("modified", event.src_path, is_directory=False)
-
-            try:
-                observer = Observer()
-                observer.schedule(WorkspaceHandler(), workspace_path, recursive=True)
-                observer.daemon = True
-                observer.start()
-                self._watcher_observer = observer
-            except Exception as e:
-                logger.warning(f"[watcher] start failed: {e}\n")
-            self._restart_folder_monitor()
-            # 上次退出时未触发的 LightRAG 增量同步在这里补一次。
-            try:
-                from sidecar.rag.lightrag_sync import schedule_if_pending
-
-                schedule_if_pending(workspace_path)
-            except Exception as e:
-                logger.debug(f"[watcher] lightrag resume failed: {e}")
+        self.watcher.setup(workspace_path)
+        self._restart_folder_monitor()
 
     def _restart_folder_monitor(self):
         """按当前工作区重新加载并启动文件夹监控（切换工作区后自动生效）。"""
@@ -371,17 +335,7 @@ class SidecarServer(PathHelpersMixin):
         self.folder_watcher.start(folders)
 
     def _stop_watcher(self):
-        with self._watcher_lock:
-            self._stop_watcher_locked()
-
-    def _stop_watcher_locked(self):
-        if self._watcher_observer:
-            try:
-                self._watcher_observer.stop()
-                self._watcher_observer.join(timeout=5)
-            except Exception as e:
-                logger.warning(f"[watcher] stop failed: {e}\n")
-            self._watcher_observer = None
+        self.watcher.stop()
 
     def _invalidate_cache(self):
         """文件变更时失效 RPC / 全文检索缓存（保留 zvec 集合句柄，避免锁冲突）"""
@@ -408,186 +362,32 @@ class SidecarServer(PathHelpersMixin):
 
     @staticmethod
     def _rel_parts(file_path: str | Path) -> tuple[str, ...]:
-        workspace = config.workspace_path
-        path = Path(file_path)
-        try:
-            return path.relative_to(workspace).parts if workspace else path.parts
-        except ValueError:
-            return path.parts
+        return rel_parts(file_path)
 
     @staticmethod
-    def _is_hidden_or_ignored(rel_parts: tuple[str, ...]) -> bool:
-        # books/ 是成品书稿，不参与素材监听/自动分类/链接发现等素材管线。
-        return (
-            any(part.startswith(".") for part in rel_parts)
-            or any(is_ignored_dir(part) for part in rel_parts)
-            or any(part.lower() == BOOKS_FOLDER for part in rel_parts)
-        )
+    def _is_hidden_or_ignored(parts: tuple[str, ...]) -> bool:
+        return is_hidden_or_ignored(parts)
 
     def _is_relevant_workspace_change(self, file_path, is_directory=False):
-        path = Path(file_path)
-        rel_parts = self._rel_parts(path)
-        if self._is_hidden_or_ignored(rel_parts):
-            return False
-        if "wiki" in rel_parts:
-            return False
-        if is_directory:
-            return True
-        return path.suffix.lower() in WATCHED_WORKSPACE_SUFFIXES
+        return is_relevant_workspace_change(file_path, is_directory=is_directory)
 
     def _workspace_change_affects_wiki(self, change_type, file_path, src_path=None, is_directory=False):
-        if change_type not in ("created", "deleted", "moved"):
-            return False
-
-        for changed_path in (file_path, src_path):
-            if not changed_path:
-                continue
-            path = Path(changed_path)
-            rel_parts = self._rel_parts(path)
-            if not rel_parts or rel_parts[0] != NOTES_FOLDER:
-                continue
-            if self._is_hidden_or_ignored(rel_parts):
-                continue
-            if is_directory or path.suffix.lower() == ".md":
-                return True
-        return False
+        return workspace_change_affects_wiki(change_type, file_path, src_path, is_directory=is_directory)
 
     def _track_watcher_path(self, file_path: str | None) -> None:
-        if not file_path:
-            return
-        path = Path(file_path)
-        if not path.is_file() or path.suffix.lower() != ".md":
-            return
-        rel_parts = self._rel_parts(path)
-        if not rel_parts or "wiki" in rel_parts or self._is_hidden_or_ignored(rel_parts):
-            return
-        rel = str(Path(*rel_parts))
-        with self._watcher_debounce_lock:
-            self._watcher_changed_paths.add(rel)
-        # LightRAG 走「标脏 + 空闲批量同步」：保存时不触发实体抽取，避免每次
-        # 保存都产生一次 LLM 调用。未启用或未建库时 mark_dirty 直接返回。
-        try:
-            from sidecar.rag.lightrag_sync import mark_dirty
-
-            mark_dirty(config.workspace_path, [rel])
-        except Exception as e:
-            logger.debug(f"[watcher] lightrag dirty mark failed: {e}")
+        self.watcher.track_path(file_path)
 
     def _on_workspace_file_changed(self, change_type, file_path, src_path=None, is_directory=False):
-        if not self._is_relevant_workspace_change(file_path, is_directory=is_directory) and (
-            not src_path or not self._is_relevant_workspace_change(src_path, is_directory=is_directory)
-        ):
-            return
-
-        if not is_directory:
-            if change_type in ("created", "modified", "moved"):
-                self._track_watcher_path(file_path)
-            if change_type == "moved" and src_path:
-                self._track_watcher_path(src_path)
-
-        path = Path(file_path)
-        if (
-            config.ingest_auto_enabled
-            and not is_directory
-            and change_type in ("created", "moved")
-            and path.suffix.lower() == ".md"
-        ):
-            rel_parts = self._rel_parts(path)
-            if not self._is_hidden_or_ignored(rel_parts):
-                self._auto_process_md_file(str(path))
-
-        # Auto-convert non-markdown files when they appear in workspace
-        if config.ingest_auto_enabled and not is_directory and change_type in ("created", "moved"):
-            ext = path.suffix.lower()
-            if ext in (".docx", ".doc", ".pptx", ".ppt", ".html", ".htm", ".txt"):
-                rp = self._rel_parts(path)
-                if not self._is_hidden_or_ignored(rp) and "wiki" not in rp and "Raw" not in rp:
-                    self._auto_convert_new_file(str(path))
-
-        with self._watcher_debounce_lock:
-            if self._workspace_change_affects_wiki(change_type, file_path, src_path, is_directory=is_directory):
-                self._watcher_needs_wiki_sync = True
-            self._watcher_debounce_generation += 1
-            current_generation = self._watcher_debounce_generation
-            if self._watcher_debounce_timer:
-                try:
-                    self._watcher_debounce_timer.cancel()
-                except RuntimeError:
-                    logger.warning("[watcher] debounce timer already cancelled")
-            self._watcher_debounce_timer = threading.Timer(5.0, self._emit_workspace_change, args=(current_generation,))
-            self._watcher_debounce_timer.start()
+        self.watcher.on_file_changed(change_type, file_path, src_path=src_path, is_directory=is_directory)
 
     def _auto_process_md_file(self, file_path):
-        def _send_event(event_dict):
-            self._send_response({"id": "event", "result": event_dict})
-
-        def _mark_wiki_sync():
-            with self._watcher_debounce_lock:
-                self._watcher_needs_wiki_sync = True
-
-        # watchdog 事件线程内同步执行会阻塞后续文件事件（auto_assign 可能
-        # 触发 LLM 调用，最长数十秒）；投后台线程执行。返回线程句柄供
-        # 测试 join，生产调用方忽略。
-        worker = threading.Thread(
-            target=auto_process_md_file,
-            args=(file_path,),
-            kwargs={"send_event": _send_event, "mark_wiki_sync": _mark_wiki_sync},
-            daemon=True,
-        )
-        worker.start()
-        return worker
+        return self.watcher.auto_process_md_file(file_path)
 
     def _auto_convert_new_file(self, file_path):
-        """Auto-convert newly added non-markdown files to Markdown."""
-
-        source_key = str(Path(file_path).resolve())
-        with self._auto_convert_lock:
-            if source_key in self._auto_convert_inflight:
-                return
-            self._auto_convert_inflight.add(source_key)
-
-        def _do():
-            try:
-                from sidecar.folder_import import convert_new_workspace_file
-
-                convert_new_workspace_file(file_path, send_response=self._send_response)
-            except Exception as e:
-                logger.warning("[watcher] auto-convert failed for %s: %s", file_path, e)
-            finally:
-                with self._auto_convert_lock:
-                    self._auto_convert_inflight.discard(source_key)
-
-        threading.Thread(target=_do, daemon=True).start()
+        self.watcher.auto_convert_new_file(file_path)
 
     def _emit_workspace_change(self, generation: int):
-        with self._watcher_debounce_lock:
-            if generation != self._watcher_debounce_generation:
-                # A newer timer has been scheduled; ignore this stale callback.
-                return
-        self._invalidate_cache()
-        needs_wiki_sync = False
-        changed_paths: list[str] = []
-        with self._watcher_debounce_lock:
-            needs_wiki_sync = self._watcher_needs_wiki_sync
-            self._watcher_needs_wiki_sync = False
-            changed_paths = sorted(self._watcher_changed_paths)
-            self._watcher_changed_paths.clear()
-        if needs_wiki_sync:
-            try:
-                sync_wiki_with_files()
-            except Exception as e:
-                logger.warning(f"[watcher] syncing WIKI after workspace change: {e}\n")
-        if needs_wiki_sync and config.ingest_auto_enabled and config.rag_enabled:
-            self._start_task("rag_auto_index", self._auto_rebuild_rag_index)
-        self._send_response(
-            {
-                "id": "event",
-                "result": {
-                    "type": "workspace_files_changed",
-                    "file_paths": changed_paths,
-                },
-            }
-        )
+        self.watcher.emit_workspace_change(generation)
 
     def _handle_watched_folder_files(self, files: list[str]):
         """监控目录新增文件/手动扫描后的统一入库入口。"""

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from config import config
-from config.constants import NOTES_FOLDER
+from config.constants import ABSTRACT_FOLDER, NOTES_FOLDER
 from utils.logger import logger
 
 VAULT_AGENTS_MD_TEMPLATE = """# AGENTS.md — NoteAI Vault Guide
@@ -157,7 +157,7 @@ def generate_vault_agents_md() -> dict[str, Any]:
         return {"success": False, "message": f"工作区路径不存在: {ws}"}
 
     notes_path = ws_path / NOTES_FOLDER
-    wiki_path = ws_path / "wiki"
+    wiki_path = ws_path / ABSTRACT_FOLDER
 
     note_count = _count_notes(notes_path)
     topic_count = _count_topics(notes_path)

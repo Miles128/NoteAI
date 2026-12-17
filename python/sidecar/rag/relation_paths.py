@@ -26,9 +26,9 @@ _MAX_DEGREE = 8
 _MAX_EDGES = 40
 _MAX_PATHS = 3
 _MAX_EVIDENCE_CHARS = 120
-# RELATED_TO 是兜底共现边，MENTIONED_IN 的终点是文档；两者都会把路径退化成
-# 无信息量的全连接，因此只沿真正的类型化关系行走。
-_EXCLUDED_TYPES = frozenset({"MENTIONED_IN", "RELATED_TO"})
+# MENTIONED_IN 的终点是文档，会把路径退化成无信息量的全连接，因此只沿真正
+# 的类型化关系行走。
+_EXCLUDED_TYPES = frozenset({"MENTIONED_IN"})
 _PATH_TYPES: tuple[str, ...] = tuple(sorted(RAG_EVIDENCE_RELATION_TYPES - _EXCLUDED_TYPES))
 
 

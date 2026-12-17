@@ -4,34 +4,34 @@
 (function() {
     'use strict';
 
-    function t(key: any, fallback: any, vars?: any) {
+    function t(key: string, fallback: string, vars?: Record<string, string | number>) {
         if (window.t) {
             try { return window.t(key, vars || {}); } catch (_e) { /* ignore */ }
         }
         var s = fallback;
         if (vars) {
-            Object.keys(vars).forEach(function(k: any) {
-                s = s.replace('{' + k + '}', vars[k]);
+            Object.keys(vars).forEach(function(k: string) {
+                s = s.replace('{' + k + '}', String(vars[k]));
             });
         }
         return s;
     }
 
-    function basename(p: any) {
+    function basename(p: unknown) {
         if (!p) return '';
         var s = String(p).replace(/\\/g, '/');
         var i = s.lastIndexOf('/');
         return i >= 0 ? s.slice(i + 1) : s;
     }
 
-    function clip(text: any, max: any) {
+    function clip(text: unknown, max: number) {
         var s = String(text || '').replace(/\s+/g, ' ').trim();
         if (!s) return '';
         if (s.length <= max) return s;
         return s.slice(0, max) + '…';
     }
 
-    function normalizeToolName(name: any) {
+    function normalizeToolName(name: string) {
         var n = String(name || '').trim();
         if (!n) return 'tool';
         var mcp = n.match(/^mcp__[^_]+__(.+)$/);
@@ -39,67 +39,67 @@
         return n;
     }
 
-    function parseMaybeJson(value: any) {
+    function parseMaybeJson(value: unknown): CliToolInput | null {
         if (value == null) return null;
-        if (typeof value === 'object') return value;
+        if (typeof value === 'object') return value as CliToolInput;
         var s = String(value).trim();
         if (!s) return null;
-        try { return JSON.parse(s); } catch (_e) { return null; }
+        try { return JSON.parse(s) as CliToolInput; } catch (_e) { return null; }
     }
 
-    function countLines(text: any) {
+    function countLines(text: unknown) {
         if (!text) return 0;
         return String(text).split('\n').length;
     }
 
-    var VAULT_CALL: any = {
-        vault_read_note: function(input: any) {
+    var VAULT_CALL: Record<string, (input: CliToolInput) => string> = {
+        vault_read_note: function(input: CliToolInput) {
             return t('cliAgent.tool.readNote', '读取笔记「{name}」', { name: basename(input.file_path) || input.file_path || '?' });
         },
-        vault_list_notes: function(input: any) {
+        vault_list_notes: function(input: CliToolInput) {
             if (input.topic) {
                 return t('cliAgent.tool.listNotesTopic', '列出主题「{topic}」下的笔记', { topic: input.topic });
             }
             return t('cliAgent.tool.listNotes', '列出工作区笔记');
         },
-        vault_search_notes: function(input: any) {
+        vault_search_notes: function(input: CliToolInput) {
             return t('cliAgent.tool.searchNotes', '搜索笔记「{query}」', { query: input.query || '?' });
         },
         vault_list_topics: function() {
             return t('cliAgent.tool.listTopics', '查看主题体系');
         },
-        vault_write_note: function(input: any) {
+        vault_write_note: function(input: CliToolInput) {
             return t('cliAgent.tool.writeNote', '写入笔记「{name}」', { name: basename(input.file_path) || '?' });
         },
-        vault_update_frontmatter: function(input: any) {
+        vault_update_frontmatter: function(input: CliToolInput) {
             return t('cliAgent.tool.updateMeta', '更新笔记元数据「{name}」', { name: basename(input.file_path) || '?' });
         },
-        vault_move_note: function(input: any) {
+        vault_move_note: function(input: CliToolInput) {
             return t('cliAgent.tool.moveNote', '移动笔记「{from}」→「{to}」', {
                 from: basename(input.from_path) || input.from_path || '?',
                 to: basename(input.to_path) || input.to_path || '?'
             });
         },
-        vault_append_log: function(input: any) {
+        vault_append_log: function(input: CliToolInput) {
             return t('cliAgent.tool.appendLog', '写入变更日志');
         },
-        vault_raw_archive: function(input: any) {
+        vault_raw_archive: function(input: CliToolInput) {
             return t('cliAgent.tool.archive', '归档文件「{name}」', { name: basename(input.file_path) || '?' });
         },
-        vault_ingest_url: function(input: any) {
+        vault_ingest_url: function(input: CliToolInput) {
             return t('cliAgent.tool.ingestUrl', '采集网页「{url}」', { url: clip(input.url, 48) || '?' });
         }
     };
 
-    var VAULT_RESULT: any = {
-        vault_read_note: function(input: any, result: any) {
+    var VAULT_RESULT: Record<string, (input: CliToolInput, result: string) => string> = {
+        vault_read_note: function(input: CliToolInput, result: string) {
             var lines = countLines(result);
             return t('cliAgent.tool.resultRead', '已读取「{name}」（约 {lines} 行）', {
                 name: basename(input && input.file_path) || '?',
                 lines: lines || '—'
             });
         },
-        vault_search_notes: function(input: any, result: any) {
+        vault_search_notes: function(input: CliToolInput, result: string) {
             var m = String(result || '').match(/Found (\d+)/i);
             var n = m ? m[1] : '';
             if (n) {
@@ -107,17 +107,17 @@
             }
             return t('cliAgent.tool.resultSearch', '搜索完成');
         },
-        vault_list_notes: function(_input: any, result: any) {
+        vault_list_notes: function(_input: CliToolInput, result: string) {
             var m = String(result || '').match(/Found (\d+)/i);
             if (m) {
                 return t('cliAgent.tool.resultListCount', '共 {count} 篇笔记', { count: m[1] });
             }
             return t('cliAgent.tool.resultList', '笔记列表已返回');
         },
-        vault_write_note: function(input: any) {
+        vault_write_note: function(input: CliToolInput) {
             return t('cliAgent.tool.resultWrite', '已保存「{name}」', { name: basename(input && input.file_path) || '?' });
         },
-        vault_move_note: function(input: any) {
+        vault_move_note: function(input: CliToolInput) {
             return t('cliAgent.tool.resultMove', '已移动到「{name}」', { name: basename(input && input.to_path) || '?' });
         },
         vault_ingest_url: function() {
@@ -125,57 +125,58 @@
         }
     };
 
-    var GENERIC_CALL: any = {
-        Read: function(input: any) {
+    var GENERIC_CALL: Record<string, (input: CliToolInput) => string> = {
+        Read: function(input: CliToolInput) {
             return t('cliAgent.tool.readFile', '读取文件「{name}」', { name: basename(input.file_path || input.path) || '?' });
         },
-        Write: function(input: any) {
+        Write: function(input: CliToolInput) {
             return t('cliAgent.tool.writeFile', '写入文件「{name}」', { name: basename(input.file_path || input.path) || '?' });
         },
-        Edit: function(input: any) {
+        Edit: function(input: CliToolInput) {
             return t('cliAgent.tool.editFile', '编辑文件「{name}」', { name: basename(input.file_path || input.path) || '?' });
         },
-        Bash: function(input: any) {
+        Bash: function(input: CliToolInput) {
             return t('cliAgent.tool.bash', '运行命令：{cmd}', { cmd: clip(input.command || input.cmd, 60) || '…' });
         },
-        Grep: function(input: any) {
+        Grep: function(input: CliToolInput) {
             return t('cliAgent.tool.grep', '搜索「{pattern}」', { pattern: clip(input.pattern || input.query, 40) || '?' });
         },
-        Glob: function(input: any) {
+        Glob: function(input: CliToolInput) {
             return t('cliAgent.tool.glob', '查找文件「{pattern}」', { pattern: input.pattern || input.glob_pattern || '?' });
         },
-        Task: function(input: any) {
+        Task: function(input: CliToolInput) {
             return t('cliAgent.tool.task', '子任务：{desc}', { desc: clip(input.description || input.prompt, 50) || '…' });
         },
-        WebSearch: function(input: any) {
+        WebSearch: function(input: CliToolInput) {
             return t('cliAgent.tool.webSearch', '联网搜索「{query}」', { query: clip(input.query || input.q, 40) || '?' });
         },
-        Skill: function(input: any) {
+        Skill: function(input: CliToolInput) {
             return t('cliAgent.tool.skill', '调用技能「{name}」', { name: input.skill || input.name || '?' });
         }
     };
 
-    function describeCall(toolName: any, input: any) {
+    function describeCall(toolName: string, input: unknown) {
         var name = normalizeToolName(toolName);
-        var args = parseMaybeJson(input) || input || {};
+        var args: CliToolInput = parseMaybeJson(input) || (input as CliToolInput) || {};
         if (VAULT_CALL[name]) return VAULT_CALL[name](args);
         if (GENERIC_CALL[name]) return GENERIC_CALL[name](args);
         return t('cliAgent.tool.genericCall', '调用工具「{name}」', { name: name });
     }
 
-    function describeResult(toolName: any, input: any, result: any, success: any) {
+    function describeResult(toolName: string, input: unknown, result: unknown, success?: boolean) {
         var name = normalizeToolName(toolName);
-        var args = parseMaybeJson(input) || input || {};
+        var args: CliToolInput = parseMaybeJson(input) || (input as CliToolInput) || {};
         var text = '';
         if (typeof result === 'string') {
             text = result;
         } else if (result && typeof result === 'object') {
-            if (result.content && Array.isArray(result.content)) {
-                text = result.content.map(function(c: any) { return c && c.text; }).filter(Boolean).join('\n');
-            } else if (result.text) {
-                text = result.text;
-            } else if (result.message) {
-                text = result.message;
+            var obj = result as CliToolResultObject;
+            if (obj.content && Array.isArray(obj.content)) {
+                text = obj.content.map(function(c: { text?: string }) { return c && c.text; }).filter(Boolean).join('\n');
+            } else if (obj.text) {
+                text = obj.text;
+            } else if (obj.message) {
+                text = obj.message;
             }
         }
         if (success === false) {
@@ -204,7 +205,7 @@
         return t('cliAgent.tool.resultGeneric', '操作完成');
     }
 
-    function describeRunning(toolName: any, input: any) {
+    function describeRunning(toolName: string, input: unknown) {
         return describeCall(toolName, input) + '…';
     }
 

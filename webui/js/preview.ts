@@ -5,7 +5,7 @@ var escapeAttr = window.escapeAttr;
 var formatFileSize = window.formatFileSize;
 var formatModifiedTime = window.formatModifiedTime;
 
-let currentPreviewData: any = null;
+let currentPreviewData: PreviewData | null = null;
 let isPreviewActive = false;
 let currentLoadRequestId = 0;
 
@@ -130,7 +130,7 @@ function formatRelativeTime(value: number | string): string {
     return formatModifiedTime(d.getTime() / 1000);
 }
 
-function buildSemanticMetaBarHtml(meta: any): string {
+function buildSemanticMetaBarHtml(meta: SemanticTopicMeta): string {
     var sourceCount = Number(meta.source_count) || 0;
     var parts = [window.escapeHtml(window.t('preview.semanticSources', { count: sourceCount }))];
     var compiledLabel = meta.compiled_at ? formatRelativeTime(meta.compiled_at) : '';
@@ -182,7 +182,7 @@ function maybeLoadSemanticPageMeta(path: string, content: string, requestId: num
     if (!topic) return;
     if (!window.api || typeof window.api.topicMeta !== 'function') return;
     // 异步获取，不阻塞正文渲染；到达后再插入元信息条
-    window.api.topicMeta(topic).then(function(meta) {
+    window.api.topicMeta(topic).then(function(meta: SemanticTopicMeta) {
         if (requestId !== currentLoadRequestId || !isPreviewActive) return;
         if (!meta || meta.exists === false) return;
         insertSemanticMetaBar(buildSemanticMetaBarHtml(meta));
@@ -327,7 +327,7 @@ async function loadFilePreview(path: string, fileName: string): Promise<void> {
     }
 }
 
-function renderPreviewContent(previewData: any) {
+function renderPreviewContent(previewData: PreviewData) {
     const previewContent = document.getElementById('preview-content');
     if (!previewContent) return;
 

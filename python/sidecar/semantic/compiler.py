@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from config.settings import NOTES_FOLDER
 from sidecar.semantic.ids import content_hash, stable_id
 from sidecar.semantic.parser import parse_semantic_blocks
 from sidecar.semantic.store import SCHEMA_VERSION, SemanticStore
@@ -29,7 +30,7 @@ def _relative_note_path(workspace: Path, file_path: str | Path) -> tuple[Path, s
         relative = full.relative_to(workspace.resolve())
     except ValueError as exc:
         raise ValueError("语义编译只允许处理当前工作区内的文件") from exc
-    if full.suffix.lower() != ".md" or "Notes" not in relative.parts:
+    if full.suffix.lower() != ".md" or NOTES_FOLDER not in relative.parts:
         raise ValueError("语义编译只处理 Notes/ 下的 Markdown 文件")
     return full, relative.as_posix()
 

@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from config import config
+from config.settings import NOTES_FOLDER
 from utils.logger import logger
 
 
@@ -62,7 +63,7 @@ def find_file_by_name_in_workspace(path: str) -> str | None:
         return None
     try:
         workspace_abs = Path(workspace).resolve()
-        notes_abs = workspace_abs / "Notes"
+        notes_abs = workspace_abs / NOTES_FOLDER
         if notes_abs.exists():
             for match in notes_abs.rglob(filename):
                 if match.is_file() and match.suffix.lower() == Path(filename).suffix.lower():

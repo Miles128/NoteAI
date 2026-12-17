@@ -1,4 +1,4 @@
-"""语义关系类型的单一事实源（PRD §10.3，固定 14 类）。
+"""语义关系类型的单一事实源（PRD §10.3，固定 13 类）。
 
 抽取提示词、落库校验与查询闸门都从这里取类型集合，禁止各处再写死字符串。
 新增类型必须同时合并或删除一条既有类型，保持总量不变。
@@ -45,8 +45,9 @@ RELATION_TYPES: tuple[RelationType, ...] = (
     RelationType("CONTRADICTS", "冲突", "对比", False, False, "manual", shortest_path=False),
     RelationType("SUPPORTS", "支持", "对比", True, False, "manual", shortest_path=False),
     # ---- 规则派生 ----
+    # 共现不再建「相关」边：任何两个同块出现的对象都能 related to，没有语义
+    # 信息量（2026-12-18 下线）。MENTIONED_IN 是唯一规则派生结构边。
     RelationType("MENTIONED_IN", "出现于", "结构", True, False, "rule", rag_evidence=True),
-    RelationType("RELATED_TO", "相关", "结构", False, False, "rule", shortest_path=False),
 )
 
 RELATION_TYPE_CODES: frozenset[str] = frozenset(item.code for item in RELATION_TYPES)
@@ -66,9 +67,6 @@ CLOSURE_RELATION_TYPES: frozenset[str] = frozenset(item.code for item in RELATIO
 RAG_EVIDENCE_RELATION_TYPES: frozenset[str] = frozenset(
     item.code for item in RELATION_TYPES if item.rag_evidence or item.tier == "llm"
 )
-
-# RELATED_TO 占全部边的比例上限，超过即告警（PRD §10.3 查询闸门）。
-RELATED_TO_RATIO_LIMIT = 0.20
 
 
 def describe_relation_types() -> list[dict]:

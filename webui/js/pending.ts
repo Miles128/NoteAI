@@ -1,9 +1,14 @@
 (function() { 'use strict';
 
 var _pendingViewVisible = false;
-var _pendingData = null;
-var _allTopics: any[] = [];
+var _pendingData: PendingViewPayload | null = null;
+var _allTopics: string[] = [];
 var _pendingLoadSeq = 0;
+
+function errText(err: unknown): string {
+    if (err instanceof Error) return err.message;
+    return String(err);
+}
 
 function togglePendingView() {
     _pendingViewVisible = !_pendingViewVisible;
@@ -56,22 +61,19 @@ function hidePendingView() {
         if (contentPanel) contentPanel.style.display = 'flex';
         if (graphPanel) graphPanel.style.display = 'none';
         if (home) home.style.display = '';
-        window.updateHomeStats!();
+        if (window.updateHomeStats) window.updateHomeStats();
         if (window.HomeDashboardModule && window.HomeDashboardModule.refresh) {
             window.HomeDashboardModule.refresh();
         }
     }
 }
 
-function _loadAllTopics() {
-    if (!window.api || !window.api.getTopicTree) {
-        return Promise.resolve([]);
-    }
+function _loadAllTopics(): Promise<string[]> {
     return window.api.getTopicTree().then(function(result) {
-        var topics = (result && result.topics) ? result.topics : [];
+        var topics: WorkspaceTreeNode[] = (result && result.topics) ? result.topics : [];
         _allTopics = [];
-        function walk(nodes: any, prefix: any) {
-            (nodes || []).forEach(function(node: any) {
+        function walk(nodes: WorkspaceTreeNode[] | undefined, prefix: string) {
+            (nodes || []).forEach(function(node: WorkspaceTreeNode) {
                 if (!node.name) return;
                 var name = prefix ? prefix + ' > ' + node.name : node.name;
                 _allTopics.push(name);
@@ -84,7 +86,7 @@ function _loadAllTopics() {
         return _allTopics;
     }).catch(function() {
         _allTopics = [];
-        return [];
+        return [] as string[];
     });
 }
 
@@ -96,9 +98,7 @@ function loadPendingItems() {
 
     listEl.innerHTML = '<div class="pending-view-empty">' + window.t('common.loading') + '</div>';
 
-    var pendingP = (window.api && window.api.getAllPending)
-        ? window.api.getAllPending()
-        : Promise.resolve({ items: [], count: 0, topic_options: [] });
+    var pendingP: Promise<PendingViewPayload> = window.api.getAllPending();
 
     pendingP.then(function(result) {
         if (seq !== _pendingLoadSeq) return;
@@ -116,7 +116,7 @@ function loadPendingItems() {
 
         renderPendingList(items, listEl);
 
-        if (!topicOpts.length && items.some(function(item: any) {
+        if (!topicOpts.length && items.some(function(item: PendingViewItem) {
             return item.type === 'topic' || item.action === 'assign_topic';
         })) {
             _loadAllTopics().then(function() {
@@ -125,18 +125,18 @@ function loadPendingItems() {
         }
     }).catch(function(e) {
         if (seq !== _pendingLoadSeq) return;
-        listEl.innerHTML = '<div class="pending-view-empty">' + window.t('pending.loadFailed', { error: window.escapeHtml(String(e)) }) + '</div>';
+        listEl.innerHTML = '<div class="pending-view-empty">' + window.t('pending.loadFailed', { error: window.escapeHtml(errText(e)) }) + '</div>';
     });
 }
 
-function renderPendingList(items: any, listEl: any) {
+function renderPendingList(items: PendingViewItem[], listEl: HTMLElement) {
     if (!items || items.length === 0) {
         listEl.innerHTML = '<div class="pending-view-empty">' + window.t('pending.allDone') + '</div>';
         return;
     }
 
     var html = '';
-    items.forEach(function(item: any, idx: any) {
+    items.forEach(function(item: PendingViewItem, idx: number) {
         if (item.type === 'topic') {
             html += renderPendingTopicItem(item, idx);
         } else if (item.type === 'link_batch') {
@@ -162,24 +162,25 @@ function renderPendingList(items: any, listEl: any) {
     listEl.innerHTML = html || '<div class="pending-view-empty">' + window.t('pending.allDone') + '</div>';
 }
 
-function renderPendingSummary(summary: any) {
+function renderPendingSummary(summary: Record<string, number>) {
     var el = document.getElementById('pending-summary');
     if (!el) return;
-    var rows = [
+    var rows: Array<[string, string]> = [
         ['ingest', 'pending.typeIngest'], ['cascade_fail', 'pending.typeCascade'],
         ['convert_fail', 'pending.typeConvert'], ['topic', 'pending.typeTopic'],
         ['link', 'pending.typeLink'], ['lint', 'pending.typeLint'],
         ['merge_candidate', 'pending.typeMergeCandidate'],
         ['topic_merge_candidate', 'pending.typeTopicMergeCandidate'],
         ['entity_quality', 'pending.typeEntityQuality']
-    ].filter(function(row) { return summary[row[0]]; });
-    el.innerHTML = rows.map(function(row) {
+    ];
+    var visibleRows = rows.filter(function(row) { return summary[row[0]]; });
+    el.innerHTML = visibleRows.map(function(row) {
         return '<span>' + window.escapeHtml(window.t(row[1])) + ' <strong>' + summary[row[0]] + '</strong></span>';
     }).join('');
 }
 
-function renderPendingTopicItem(item: any, idx: any) {
-    var title = window.escapeHtml(item.title || window.Path_stem(item.file));
+function renderPendingTopicItem(item: PendingViewItem, idx: number) {
+    var title = window.escapeHtml(item.title || window.Path_stem(item.file || ''));
 
     var html = '<div class="pending-item" data-pending-idx="' + idx + '" data-file="' + encodeURIComponent(item.file || '') + '">';
     html += '<span class="pending-item-type type-topic">' + window.t('pending.typeTopic') + '</span>';
@@ -201,7 +202,7 @@ function renderPendingTopicItem(item: any, idx: any) {
     return html;
 }
 
-function renderPendingLinkBatchItem(item: any, idx: any) {
+function renderPendingLinkBatchItem(item: PendingViewItem, idx: number) {
     var count = item.count || 0;
     var message = item.message || window.t('pending.linkBatchSummary', { count: count });
     var html = '<div class="pending-item pending-item-info" data-pending-idx="' + idx + '">';
@@ -215,7 +216,7 @@ function renderPendingLinkBatchItem(item: any, idx: any) {
     return html;
 }
 
-function renderPendingLinkItem(item: any, idx: any) {
+function renderPendingLinkItem(item: PendingViewItem, idx: number) {
     var source = window.escapeHtml(item.source || '');
     var target = window.escapeHtml(item.target || '');
     var context = window.escapeHtml(item.context || '');
@@ -234,12 +235,12 @@ function renderPendingLinkItem(item: any, idx: any) {
     return html;
 }
 
-function renderPendingInfoItem(item: any, idx: any, kind: any) {
+function renderPendingInfoItem(item: PendingViewItem, idx: number, kind: string) {
     var labelKey = kind === 'lint' ? 'pending.typeLint' : (kind === 'cascade' ? 'pending.typeCascade' : (kind === 'ingest' ? 'pending.typeIngest' : (kind === 'merge_candidate' ? 'pending.typeMergeCandidate' : (kind === 'topic_merge_candidate' ? 'pending.typeTopicMergeCandidate' : (kind === 'entity_quality' ? 'pending.typeEntityQuality' : 'pending.typeConvert')))));
     var title = item.message || item.topic || item.file || item.file_path || item.error || '';
     var detail = item.file_path || item.file || item.topic || item.error || '';
     if (kind === 'merge_candidate') {
-        title = (item.files || []).map(function(path: any) { return window.Path_stem(path); }).join(' · ');
+        title = (item.files || []).map(function(path: string) { return window.Path_stem(path); }).join(' · ');
         var reasonLabel = item.reason === 'chunk_overlap' ? window.t('pending.mergeReasonOverlap') : window.t('pending.mergeReasonSemantic');
         detail = window.t('pending.mergeCandidateScore', { score: Math.round((item.score || 0) * 100) }) + ' · ' + reasonLabel + ' · ' + window.t('pending.mergeCoverage', { coverage: Math.round((item.coverage || 0) * 100) });
     }
@@ -261,7 +262,7 @@ function renderPendingInfoItem(item: any, idx: any, kind: any) {
         }
         if (item.matches && item.matches.length) {
             html += '<div class="pending-item-matches">';
-            (item.matches || []).slice(0, 3).forEach(function(m: any) {
+            (item.matches || []).slice(0, 3).forEach(function(m: { left?: string; similarity?: number }) {
                 var snippet = (m.left || '').replace(/\s+/g, ' ').trim().slice(0, 40);
                 html += '<div class="pending-item-match">' + window.escapeHtml(snippet) + ' … <strong>' + Math.round((m.similarity || 0) * 100) + '%</strong></div>';
             });
@@ -299,12 +300,12 @@ function renderPendingInfoItem(item: any, idx: any, kind: any) {
     return html;
 }
 
-function _findPendingItem(el: any) {
+function _findPendingItem(el: Element): PendingItemInfo | null {
     var item = el.closest('.pending-item');
     if (!item) return null;
     return {
         el: item,
-        idx: parseInt(item.getAttribute('data-pending-idx'), 10),
+        idx: parseInt(item.getAttribute('data-pending-idx') || '', 10),
         filePath: decodeURIComponent(item.getAttribute('data-file') || ''),
         relatedFile: decodeURIComponent(item.getAttribute('data-related-file') || ''),
         source: decodeURIComponent(item.getAttribute('data-source') || ''),
@@ -317,8 +318,10 @@ function _findPendingItem(el: any) {
     };
 }
 
-function _handlePendingClick(e: any) {
-    var btn = e.target.closest('[data-action]');
+function _handlePendingClick(e: MouseEvent) {
+    var target = e.target as Element | null;
+    if (!target) return;
+    var btn = target.closest('[data-action]');
     if (!btn) return;
     var action = btn.getAttribute('data-action');
     var info = _findPendingItem(btn);
@@ -334,8 +337,8 @@ function _handlePendingClick(e: any) {
         return;
     }
     if (action === 'resolve-topic') {
-        var select = info.el.querySelector('.pending-topic-select');
-        var input = info.el.querySelector('.pending-custom-input');
+        var select = info.el.querySelector('.pending-topic-select') as HTMLSelectElement | null;
+        var input = info.el.querySelector('.pending-custom-input') as HTMLInputElement | null;
         var topic = '';
         if (input && input.value.trim()) {
             topic = input.value.trim();
@@ -373,9 +376,9 @@ function _handlePendingClick(e: any) {
     }
 }
 
-function reviewMergeGroup(info: any) {
+function reviewMergeGroup(info: PendingItemInfo) {
     if (!window.api || !window.api.mergeNoteGroup || !info.files || info.files.length < 2) return;
-    var list = info.files.map(function(path: any, index: any) { return (index + 1) + '. ' + path; }).join('\n');
+    var list = info.files.map(function(path: string, index: number) { return (index + 1) + '. ' + path; }).join('\n');
     if (!window.confirm(window.t('pending.mergeGroupConfirm', { count: info.files.length }) + '\n\n' + list)) return;
     var excludeAnswer = window.prompt(window.t('pending.mergeExcludePrompt'));
     if (excludeAnswer === null) return;
@@ -383,8 +386,8 @@ function reviewMergeGroup(info: any) {
     var exclude = String(excludeAnswer).split(/[,\s，、]+/).map(Number).filter(function(n) { return !isNaN(n) && n >= 1 && n <= info.files.length; });
     if (exclude.length) {
         var excludeSet: Record<number, boolean> = {};
-        exclude.forEach(function(n: any) { excludeSet[n - 1] = true; });
-        selected = info.files.filter(function(_path: any, index: any) { return !excludeSet[index]; });
+        exclude.forEach(function(n: number) { excludeSet[n - 1] = true; });
+        selected = info.files.filter(function(_path: string, index: number) { return !excludeSet[index]; });
     }
     if (selected.length < 2) {
         window.updateStatus(window.t('pending.mergeExcludeTooFew'));
@@ -402,29 +405,29 @@ function reviewMergeGroup(info: any) {
             window.updateStatus((result && result.message) || window.t('pending.operationFailed'));
         }
     }).catch(function(e) {
-        window.updateStatus(e.message || window.t('pending.operationFailed'));
+        window.updateStatus(errText(e) || window.t('pending.operationFailed'));
     });
 }
 
-function reviewTopicMerge(info: any) {
+function reviewTopicMerge(info: PendingItemInfo) {
     if (!window.api || !window.api.suggestTopicMergeNames || !info.topics || info.topics.length !== 2) return;
     window.updateStatus(window.t('pending.namingTopic'));
     window.api.suggestTopicMergeNames(info.topics).then(function(result) {
         if (!result || !result.success || !result.names || !result.names.length) throw new Error((result && result.message) || window.t('pending.operationFailed'));
-        var choices = result.names.map(function(item: any, index: any) { return (index + 1) + '. ' + item.name + ' — ' + item.reason; }).join('\n');
+        var choices = result.names.map(function(item: TopicMergeSuggestion, index: number) { return (index + 1) + '. ' + item.name + ' — ' + item.reason; }).join('\n');
         const newTopic = window.prompt(window.t('pending.chooseMergedTopic') + '\n\n' + choices, result.names[0].name);
         if (!newTopic) return null;
         if (!window.api.previewTopicMerge) return window.api.mergeSimilarTopics(info.topics, newTopic);
-        return window.api.previewTopicMerge(info.topics, newTopic).then(function(preview: any) {
+        return window.api.previewTopicMerge(info.topics, newTopic).then(function(preview: TopicMergePreview) {
             if (!preview || !preview.success) throw new Error((preview && preview.message) || window.t('pending.operationFailed'));
             var lines = [window.t('pending.previewTopicMergeSummary', { count: preview.note_count || 0 })];
             if (preview.conflicts && preview.conflicts.length) {
                 lines.push(window.t('pending.previewTopicMergeConflicts', { count: preview.conflicts.length }));
-                preview.conflicts.slice(0, 5).forEach(function(c: any) { lines.push('  · ' + c.name); });
+                preview.conflicts.slice(0, 5).forEach(function(c: { name?: string }) { lines.push('  · ' + c.name); });
             }
             if (preview.surveys && preview.surveys.length) {
                 lines.push(window.t('pending.previewTopicMergeSurveys', { count: preview.surveys.length }));
-                preview.surveys.slice(0, 5).forEach(function(s: any) { lines.push('  · ' + s); });
+                preview.surveys.slice(0, 5).forEach(function(s: string) { lines.push('  · ' + s); });
             }
             if (!window.confirm(lines.join('\n') + '\n\n' + window.t('pending.confirmTopicMerge', { old: info.topics.join('、'), name: newTopic }))) return null;
             return window.api.mergeSimilarTopics(info.topics, newTopic);
@@ -439,11 +442,11 @@ function reviewTopicMerge(info: any) {
             window.updateStatus(result.message || window.t('pending.operationFailed'));
         }
     }).catch(function(e) {
-        window.updateStatus(e.message || window.t('pending.operationFailed'));
+        window.updateStatus(errText(e));
     });
 }
 
-function keepPendingTopicItem(info: any) {
+function keepPendingTopicItem(info: PendingItemInfo) {
     if (!window.api || !window.api.keepNoteInTopic) return;
     window.api.keepNoteInTopic(info.filePath, info.currentTopic, info.topic).then(function(result) {
         if (result && result.success) {
@@ -458,16 +461,16 @@ function keepPendingTopicItem(info: any) {
     });
 }
 
-function reviewDuplicateItem(info: any) {
+function reviewDuplicateItem(info: PendingItemInfo) {
     if (!window.api || !window.api.getDuplicateReview || !info.filePath || !info.relatedFile) return;
-    window.api.getDuplicateReview(info.filePath, info.relatedFile).then(function(review) {
+    window.api.getDuplicateReview(info.filePath, info.relatedFile).then(function(review: DuplicateReviewResult) {
         if (!review || !review.success) throw new Error((review && review.message) || '无法读取重复笔记');
         var left = (review.primary && review.primary.body) || '';
         var right = (review.related && review.related.body) || '';
         var message = (review.exact ? window.t('pending.exactDuplicate') : window.t('pending.nearDuplicate')) + '\n\n' +
             info.filePath + '\n' + left.slice(0, 900) + '\n\n---\n\n' + info.relatedFile + '\n' + right.slice(0, 900);
         if (!window.confirm(message + '\n\n' + window.t('pending.mergeConfirm'))) return;
-        var title = window.prompt(window.t('pending.mergeTitlePrompt'), (review.primary.title || '笔记') + '（整合）');
+        var title = window.prompt(window.t('pending.mergeTitlePrompt'), ((review.primary && review.primary.title) || '笔记') + '（整合）');
         if (title === null) return;
         return window.api.mergeDuplicateNotes(info.filePath, info.relatedFile, title);
     }).then(function(result) {
@@ -481,12 +484,12 @@ function reviewDuplicateItem(info: any) {
             window.updateStatus(result.message || window.t('pending.operationFailed'));
         }
     }).catch(function(e) {
-        window.updateStatus(e.message || String(e));
+        window.updateStatus(errText(e));
     });
 }
 
-function retryPendingItem(info: any) {
-    var request;
+function retryPendingItem(info: PendingItemInfo) {
+    var request: Promise<{ success?: boolean; message?: string }>;
     if (info.actionKind === 'retry_cascade' || info.actionKind === 'refresh_survey') request = window.api.retryCascadeTopic(info.topic);
     else if (info.actionKind === 'retry_convert') request = window.api.retryConvertFile(info.filePath);
     else if (info.actionKind === 'retry_ingest') request = window.api.retryIngest({ mode: 'full' });
@@ -499,20 +502,20 @@ function retryPendingItem(info: any) {
         loadPendingItems();
         refreshPendingBtnState();
     }).catch(function(e) {
-        window.updateStatus(e.message || window.t('pending.operationFailed'));
+        window.updateStatus(errText(e) || window.t('pending.operationFailed'));
         loadPendingItems();
     });
 }
 
-function dismissPendingItem(info: any) {
-    var request;
+function dismissPendingItem(info: PendingItemInfo) {
+    var request: Promise<{ success?: boolean; message?: string }>;
     if (info.actionKind === 'retry_cascade') request = window.api.dismissCascadeFailure(info.topic);
     else if (info.actionKind === 'retry_convert') request = window.api.dismissConvertFailure(info.filePath);
     else return;
     request.then(function() { loadPendingItems(); refreshPendingBtnState(); }).catch(function() { loadPendingItems(); });
 }
 
-function resolvePendingTopicItem(filePath: any, topic: any, idx: any) {
+function resolvePendingTopicItem(filePath: string, topic: string, idx: number) {
     if (!window.api || !window.api.resolveTopic) return;
     window.api.resolveTopic(filePath, topic).then(function(result) {
         if (result && result.success) {
@@ -528,7 +531,7 @@ function resolvePendingTopicItem(filePath: any, topic: any, idx: any) {
     });
 }
 
-function confirmPendingLink(fromPath: any, toPath: any, idx: any) {
+function confirmPendingLink(fromPath: string, toPath: string, idx: number) {
     if (!window.api || !window.api.confirmLink) return;
     window.api.confirmLink(fromPath, toPath).then(function(result) {
         if (result && result.success) {
@@ -544,7 +547,7 @@ function confirmPendingLink(fromPath: any, toPath: any, idx: any) {
     });
 }
 
-function confirmAllPendingLinks(idx: any) {
+function confirmAllPendingLinks(idx: number) {
     if (!window.api || !window.api.confirmAllLinks) return;
     window.api.confirmAllLinks().then(function(result) {
         if (result && result.success) {
@@ -559,7 +562,7 @@ function confirmAllPendingLinks(idx: any) {
     });
 }
 
-function rejectPendingLink(fromPath: any, toPath: any, idx: any) {
+function rejectPendingLink(fromPath: string, toPath: string, idx: number) {
     if (!window.api || !window.api.rejectLink) return;
     window.api.rejectLink(fromPath, toPath).then(function(result) {
         if (result && result.success) {
@@ -573,7 +576,7 @@ function rejectPendingLink(fromPath: any, toPath: any, idx: any) {
     });
 }
 
-function removePendingItem(idx: any) {
+function removePendingItem(idx: number) {
     const itemEl = document.querySelector('.pending-item[data-pending-idx="' + idx + '"]') as HTMLElement | null;
     if (itemEl) {
         itemEl.style.transition = 'opacity 0.3s, transform 0.3s';
@@ -625,28 +628,28 @@ function refreshPendingBtnState() {
     }).catch(function() {});
 }
 
-function _setButtonBusy(btn: any, busy: any, labelKey: any) {
+function _setButtonBusy(btn: HTMLButtonElement | null, busy: boolean, labelKey?: string) {
     if (!btn) return;
     btn.disabled = !!busy;
     if (labelKey) btn.textContent = window.t(labelKey);
 }
 
 function runPendingHealthCheck() {
-    var btn = document.getElementById('pending-lint-run-btn');
+    var btn = document.getElementById('pending-lint-run-btn') as HTMLButtonElement | null;
     if (!window.api || !window.api.runKbLint) return;
     _setButtonBusy(btn, true, 'pending.healthCheckRunning');
     window.api.runKbLint().then(function() {
         loadPendingItems();
         refreshPendingBtnState();
     }).catch(function(e) {
-        window.updateStatus(window.t('pending.loadFailed', { error: e.message || String(e) }));
+        window.updateStatus(window.t('pending.loadFailed', { error: errText(e) }));
     }).finally(function() {
         _setButtonBusy(btn, false, 'pending.healthCheck');
     });
 }
 
 function scanPendingMergeCandidates() {
-    var btn = document.getElementById('pending-merge-scan-btn');
+    var btn = document.getElementById('pending-merge-scan-btn') as HTMLButtonElement | null;
     if (!window.api || !window.api.scanMergeCandidates) return;
     _setButtonBusy(btn, true, 'pending.scanningMergeCandidates');
     var ui = window.uiConfig || {};
@@ -657,7 +660,7 @@ function scanPendingMergeCandidates() {
         loadPendingItems();
         refreshPendingBtnState();
     }).catch(function(e) {
-        window.updateStatus(e.message || window.t('pending.operationFailed'));
+        window.updateStatus(errText(e) || window.t('pending.operationFailed'));
     }).finally(function() {
         _setButtonBusy(btn, false, 'pending.scanMergeCandidates');
     });
@@ -665,7 +668,7 @@ function scanPendingMergeCandidates() {
 
 function retryAllCascadeFailures() {
     if (window.AIGate && !window.AIGate.guard('compile')) return;
-    var btn = document.getElementById('pending-cascade-retry-btn');
+    var btn = document.getElementById('pending-cascade-retry-btn') as HTMLButtonElement | null;
     if (!window.api || !window.api.retryAllCascadeFailures) return;
     _setButtonBusy(btn, true, 'pending.retrying');
     window.api.retryAllCascadeFailures().then(function(result) {
@@ -673,7 +676,7 @@ function retryAllCascadeFailures() {
         loadPendingItems();
         refreshPendingBtnState();
     }).catch(function(e) {
-        window.updateStatus(e.message || window.t('pending.operationFailed'));
+        window.updateStatus(errText(e) || window.t('pending.operationFailed'));
     }).finally(function() {
         _setButtonBusy(btn, false, 'pending.retryAllSurveys');
     });

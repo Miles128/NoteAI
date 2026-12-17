@@ -7,12 +7,14 @@ import time
 from collections.abc import Iterable
 from typing import Any
 
+from sidecar.rag import degrade_stats
 from sidecar.rag.rag_config import (
     RERANK_IDLE_UNLOAD_SECONDS,
     RERANK_MODEL_FILE,
     RERANK_MODEL_NAME,
     rerank_enabled,
 )
+from utils.error_handler import log_exception
 from utils.logger import logger
 
 TextCrossEncoder = None  # filled lazily; tests may patch this name
@@ -161,7 +163,13 @@ def get_reranker():
             return _RERANKER
         except Exception as e:
             _RERANKER_DISABLED_UNTIL = time.time() + _RERANKER_COOLDOWN_SECONDS
-            logger.warning(f"[rag/reranker] unavailable, cooling down for {_RERANKER_COOLDOWN_SECONDS}s: {e}")
+            degrade_stats.record("reranker", e)
+            log_exception(
+                f"[rag/reranker] unavailable, cooling down for {_RERANKER_COOLDOWN_SECONDS}s",
+                e,
+                level="warning",
+                logger=logger,
+            )
             return None
 
 

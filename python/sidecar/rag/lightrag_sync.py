@@ -14,6 +14,8 @@ from pathlib import Path
 
 from config import config
 from config.constants import WORKSPACE_APP_FOLDER
+from sidecar.rag import degrade_stats
+from utils.error_handler import log_exception
 from utils.logger import logger
 
 IDLE_SECONDS = 300.0
@@ -113,7 +115,8 @@ def _on_idle(workspace: str) -> None:
     try:
         sync_now(workspace)
     except Exception as e:
-        logger.warning(f"[rag/lightrag] 空闲同步失败: {e}")
+        degrade_stats.record("lightrag_sync", e)
+        log_exception("[rag/lightrag] 空闲同步失败", e, level="warning", logger=logger)
 
 
 def cancel_timer() -> None:

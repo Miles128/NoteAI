@@ -43,11 +43,11 @@ body {
     border-top: 1px solid var(--chrome-border);
     display: flex;
     align-items: center;
-    padding: 0 8px 0 6px;
-    font-size: 12px;
-    color: var(--text-muted);
+    padding: 0 10px;
+    font-size: 11.5px;
+    color: var(--text-subtle);
     z-index: 100;
-    gap: 8px;
+    gap: 10px;
 }
 
 .statusbar-dock {
@@ -69,7 +69,7 @@ body {
 .app-statusbar .statusbar-right {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
     min-width: 0;
 }
 
@@ -96,40 +96,46 @@ body {
 }
 
 .app-statusbar .statusbar-filename {
-    color: var(--text);
+    color: var(--text-secondary);
     font-weight: 500;
-    max-width: 240px;
+    max-width: 220px;
 }
 
 .app-statusbar .statusbar-separator {
     width: 1px;
-    height: 14px;
-    background: var(--border);
-    margin: 0 4px;
+    height: 11px;
+    background: var(--divider);
+    margin: 0 2px;
 }
 
+/* 状态栏里的主题/标签只保留文字层级，不再使用彩色胶囊 */
 .app-statusbar .statusbar-tag-chip {
     display: inline-flex;
     align-items: center;
-    padding: 1px 6px;
-    border-radius: 999px;
-    background: var(--color-tag);
-    color: #fff;
-    font-size: 11px;
-    margin-right: 4px;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    color: var(--text-muted);
+    font-size: 11.5px;
+    margin-right: 8px;
 }
 
 .app-statusbar .statusbar-topic-chip {
     display: inline-flex;
     align-items: center;
-    padding: 1px 6px;
-    border-radius: 999px;
-    background: var(--color-topic);
-    color: #1a1a1a;
-    font-size: 11px;
-    margin-right: 4px;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    color: var(--text-muted);
+    font-size: 11.5px;
+    margin-right: 8px;
     box-sizing: border-box;
     gap: 0;
+}
+
+.app-statusbar .statusbar-topic-chip:last-child,
+.app-statusbar .statusbar-tag-chip:last-child {
+    margin-right: 0;
 }
 
 /* 文件列表 / 知识图谱 / 预览工具栏 — 统一顶栏高度与左右内边距 */
@@ -177,7 +183,7 @@ body {
     padding: 0;
     flex-shrink: 0;
     border: none;
-    border-radius: 4px;
+    border-radius: 6px;
     background: transparent;
     color: var(--text-muted);
     cursor: pointer;
@@ -200,9 +206,9 @@ body {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
-    color: var(--text);
+    color: var(--text-secondary);
 }
 
 .sidebar-workspace-name.is-empty {
@@ -332,7 +338,7 @@ body {
     justify-content: space-between;
     user-select: none;
     flex-shrink: 0;
-    padding: 0 8px 0 84px;
+    padding: 0 10px 0 84px;
     border-bottom: 1px solid var(--chrome-border);
     -webkit-app-region: drag;
 }
@@ -370,17 +376,17 @@ body {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 5px 10px;
+    padding: 5px 8px;
     width: auto;
     min-width: auto;
     background: transparent;
     color: var(--text-muted);
     border: none;
-    border-radius: 5px;
+    border-radius: var(--btn-radius);
     cursor: pointer;
     font-size: 12px;
     font-weight: 500;
-    transition: all 0.15s;
+    transition: background 0.15s, color 0.15s;
     white-space: nowrap;
 }
 
@@ -390,8 +396,8 @@ body {
 }
 
 .titlebar-btn.tab-btn svg {
-    width: 17.4px;
-    height: 17.4px;
+    width: 17px;
+    height: 17px;
     color: inherit;
 }
 
@@ -428,12 +434,12 @@ body {
 }
 
 .titlebar-file-name {
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 500;
-    color: var(--text);
+    color: var(--text-secondary);
     white-space: nowrap;
-    padding: 4px 12px;
-    background: var(--surface);
+    padding: 4px 10px;
+    background: transparent;
     border-radius: var(--btn-radius);
     text-align: center;
 }
@@ -468,8 +474,8 @@ body {
 }
 
 .titlebar-btn {
-    width: 29px;
-    height: 29px;
+    width: 30px;
+    height: 30px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -477,8 +483,8 @@ body {
     border: none;
     cursor: pointer;
     color: var(--text-muted);
-    border-radius: 5px;
-    transition: all 0.15s;
+    border-radius: var(--btn-radius);
+    transition: background 0.15s, color 0.15s;
     -webkit-app-region: no-drag;
 }
 
@@ -488,25 +494,25 @@ body {
 
 .pending-badge {
     position: absolute;
-    top: 2px;
-    right: 2px;
+    top: 3px;
+    right: 3px;
     min-width: 14px;
-    height: 14px;
-    padding: 0 4px;
+    height: 13px;
+    padding: 0 3px;
     border-radius: 7px;
-    background: var(--surface);
-    color: var(--text-muted);
-    border: 1px solid var(--border);
-    font-size: 9px;
-    font-weight: 800;
+    background: transparent;
+    color: var(--text-subtle);
+    border: none;
+    font-size: 9.5px;
+    font-weight: 600;
     line-height: 13px;
     text-align: center;
     pointer-events: none;
 }
 
 .titlebar-btn svg {
-    width: 21.6px;
-    height: 21.6px;
+    width: 17px;
+    height: 17px;
 }
 
 .titlebar-btn:hover {
@@ -567,13 +573,13 @@ body {
 }
 
 .titlebar-btn#titlebar-pending-btn.active {
-    color: var(--primary);
-    background: rgba(74, 144, 217, 0.1);
+    color: var(--text);
+    background: var(--surface-active);
 }
 
 .titlebar-btn#titlebar-pending-btn.active.has-pending {
-    color: var(--primary);
-    background: rgba(74, 144, 217, 0.1);
+    color: var(--text);
+    background: var(--surface-active);
 }
 
 .titlebar-btn.titlebar-toggle-btn {
@@ -581,7 +587,7 @@ body {
     height: 28px;
     padding: 0;
     border-radius: var(--btn-radius);
-    margin: 0 2px;
+    margin: 0 1px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -602,13 +608,13 @@ body {
 }
 
 .titlebar-btn.titlebar-toggle-btn.active {
-    color: var(--primary);
-    background: rgba(74, 144, 217, 0.12);
+    color: var(--text);
+    background: var(--surface-active);
 }
 
 .titlebar-btn svg {
-    width: 15.5px;
-    height: 15.5px;
+    width: 17px;
+    height: 17px;
     color: inherit;
 }
 
@@ -777,7 +783,7 @@ body {
 .sidebar-footer-btn:hover {
     color: var(--text);
     background: var(--surface-hover);
-    border-color: var(--border);
+    border-color: transparent;
 }
 
 .sidebar-footer-btn:disabled {
@@ -962,6 +968,117 @@ body {
     display: flex;
 }
 
+/* ── 专注问答：同一面板升格为居中弹窗，会话与流式输出不中断 ── */
+.ai-focus-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: var(--overlay-bg);
+    z-index: 9490;
+    opacity: 0;
+    transition: opacity 0.16s ease;
+}
+
+.ai-focus-backdrop.is-visible {
+    display: block;
+    opacity: 1;
+}
+
+#ai-panel.ai-panel-focus {
+    position: fixed !important;
+    inset: 0 !important;
+    margin: auto !important;
+    width: min(880px, 92vw) !important;
+    height: min(80vh, 760px) !important;
+    min-width: 0;
+    max-width: none;
+    max-height: none;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: var(--shadow-modal);
+    background: var(--ai-panel-bg);
+    overflow: hidden;
+    z-index: 9500;
+}
+
+#ai-panel.ai-panel-focus .ai-resizer,
+#ai-panel.ai-panel-focus .ai-panel-top-resizer {
+    display: none;
+}
+
+#ai-panel.ai-panel-focus .inspector-tabs {
+    padding: 0 10px 0 16px;
+    gap: 10px;
+    min-height: 46px;
+}
+
+#ai-panel.ai-panel-focus .inspector-tab:not([data-inspector-tab="ai"]) {
+    display: none;
+}
+
+#ai-panel.ai-panel-focus .inspector-tab[data-inspector-tab="ai"] {
+    flex: 0 0 auto;
+    font-size: 13px;
+}
+
+#ai-panel.ai-panel-focus .ai-panel-focus-btn {
+    margin-left: auto;
+}
+
+#ai-panel.ai-panel-focus .inspector-tabs .ai-panel-close-btn {
+    margin-left: 4px;
+}
+
+/* 专注态只保留模式说明，隐藏与 Tab 重复的 AI/CLI 切换行 */
+#ai-panel.ai-panel-focus .ai-panel-header {
+    display: none;
+}
+
+#ai-panel.ai-panel-focus .ai-panel-messages,
+#ai-panel.ai-panel-focus .ai-panel-input {
+    width: 100%;
+    max-width: 720px;
+    margin-left: auto;
+    margin-right: auto;
+}
+
+#ai-panel.ai-panel-focus .ai-panel-body {
+    padding-left: 24px;
+    padding-right: 24px;
+}
+
+.ai-panel-focus-btn {
+    width: 24px;
+    height: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    border-radius: 5px;
+    flex: none;
+    transition: background 0.15s, color 0.15s;
+}
+
+.ai-panel-focus-btn:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+}
+
+.ai-panel-focus-btn .icon-collapse {
+    display: none;
+}
+
+#ai-panel.ai-panel-focus .ai-panel-focus-btn .icon-expand {
+    display: none;
+}
+
+#ai-panel.ai-panel-focus .ai-panel-focus-btn .icon-collapse {
+    display: block;
+}
+
 #ai-panel .ai-panel-inner {
     flex: 1 1 auto;
     min-width: 0;
@@ -990,7 +1107,7 @@ body {
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 12px 16px;
+    padding: 10px 14px;
     border-bottom: 1px solid var(--ai-faint-border);
     flex-shrink: 0;
 }
@@ -1016,19 +1133,19 @@ body {
 }
 
 .ai-panel-header-title {
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 600;
-    color: var(--primary);
-    letter-spacing: 0.3px;
+    color: var(--text-secondary);
+    letter-spacing: 0;
 }
 
 .ai-panel-header-dot {
-    width: 6px;
-    height: 6px;
+    width: 5px;
+    height: 5px;
     border-radius: 50%;
     background: var(--color-confirmed);
-    animation: ai-pulse 2s ease-in-out infinite;
     flex-shrink: 0;
+    opacity: 0.8;
 }
 
 .multi-source-tabs {

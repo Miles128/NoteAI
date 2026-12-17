@@ -37,6 +37,9 @@ function initWorkspaceFileWatcher() {
         }
         _workspaceWatcherDebounce = setTimeout(function() {
             _workspaceWatcherDebounce = null;
+            if (window._pendingViewVisible && typeof window.loadPendingItems === 'function') {
+                window.loadPendingItems();
+            }
             refreshWorkspaceViewsAfterChange();
         }, 3000);
     }).then(function(unlisten: any) {

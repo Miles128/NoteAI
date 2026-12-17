@@ -5,6 +5,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING
 
+from sidecar.rag import degrade_stats
 from sidecar.rag.index_core import (
     _COLLECTION_IO_LOCK,
     _doc_to_result,
@@ -227,7 +228,8 @@ def hybrid_search(
                     r["score"] = sparse_weight * sparse_scores[cid]
                     results_map[cid] = r
             except Exception as e:
-                logger.warning(f"[rag/index] sparse-only fetch failed: {e}\n")
+                degrade_stats.record("index_query", e)
+                log_exception("[rag/index] sparse-only fetch failed", e, level="warning", logger=logger)
 
     sorted_results = sorted(results_map.values(), key=lambda x: x["score"], reverse=True)
     return filter_usable_chunks(sorted_results)[:top_k]
@@ -240,6 +242,7 @@ def _get_chunks_by_file(workspace: str, file_path: str) -> list[dict]:
         docs = collection.query(filter=filter_expr, topk=10000, output_fields=[])
         return [{"id": doc.id} for doc in docs]
     except Exception as e:
+        degrade_stats.record("index_query", e)
         log_exception(f"[rag/index] failed to get chunks for file {file_path}", e, level="warning", logger=logger)
         return []
 
@@ -255,5 +258,6 @@ def fetch_chunks_by_file(workspace: str, file_path: str, limit: int = 2) -> list
         )
         return [_doc_to_result(doc) for doc in docs]
     except Exception as e:
-        logger.warning(f"[rag/index] fetch_chunks_by_file error: {e}\n")
+        degrade_stats.record("index_query", e)
+        log_exception("[rag/index] fetch_chunks_by_file failed", e, level="warning", logger=logger)
         return []

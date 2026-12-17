@@ -369,11 +369,11 @@ def test_merge_duplicate_entities_transfers_aliases_and_dedups_relations(tmp_pat
         )
         conn.execute(
             "INSERT INTO relations(id, source_id, relation_type, target_id, confidence, evidence_id, block_id)"
-            " VALUES('r-1', 'e-1', 'RELATED_TO', 'x', 0.6, NULL, NULL)"
+            " VALUES('r-1', 'e-1', 'USES', 'x', 0.6, NULL, NULL)"
         )
         conn.execute(
             "INSERT INTO relations(id, source_id, relation_type, target_id, confidence, evidence_id, block_id)"
-            " VALUES('r-2', 'e-2', 'RELATED_TO', 'x', 0.9, NULL, NULL)"
+            " VALUES('r-2', 'e-2', 'USES', 'x', 0.9, NULL, NULL)"
         )
     store.merge_duplicate_entities()
     with store.connect() as conn:

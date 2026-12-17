@@ -118,3 +118,80 @@ def evaluate_cases(
         "hit_rate": round(sum(1 for r in rows if r["hit"]) / total, 4) if total else 0.0,
         "cases": rows,
     }
+
+
+REPORT_METRICS = ("recall_at_k", "mrr", "hit_rate")
+DEFAULT_MAX_DROP = 0.05
+
+
+def compare_reports(current: dict, baseline: dict, *, max_drop: float = DEFAULT_MAX_DROP) -> dict:
+    """对比两次评测报告，找出指标回归与逐题退化。
+
+    聚合指标低于基线超过 ``max_drop``（绝对值）即判为回归；逐题层面，
+    基线命中而当前未命中的问题单独列出，便于定位是"检索变差"还是"fixture 过期"。
+    """
+    tolerance = abs(float(max_drop))
+    deltas: dict[str, dict[str, float]] = {}
+    regressions: list[dict] = []
+    for metric in REPORT_METRICS:
+        cur = float(current.get(metric) or 0.0)
+        base = float(baseline.get(metric) or 0.0)
+        delta = round(cur - base, 4)
+        deltas[metric] = {"current": cur, "baseline": base, "delta": delta}
+        if delta < -tolerance:
+            regressions.append({"metric": metric, "current": cur, "baseline": base, "delta": delta})
+
+    def _hits(report: dict) -> dict[str, bool]:
+        return {
+            str(row.get("question")): bool(row.get("hit"))
+            for row in report.get("cases") or []
+            if isinstance(row, dict) and row.get("question")
+        }
+
+    base_hits = _hits(baseline)
+    cur_hits = _hits(current)
+    lost_cases = sorted(q for q, hit in base_hits.items() if hit and not cur_hits.get(q, False))
+
+    return {
+        "ok": not regressions,
+        "max_drop": tolerance,
+        "deltas": deltas,
+        "regressions": regressions,
+        "lost_cases": lost_cases,
+    }
+
+
+def check_gates(
+    report: dict,
+    *,
+    baseline: dict | None = None,
+    max_drop: float = DEFAULT_MAX_DROP,
+    min_recall: float = 0.0,
+    min_mrr: float = 0.0,
+    min_hit_rate: float = 0.0,
+) -> dict:
+    """把评测报告与绝对阈值、可选基线对比，返回是否放行及失败原因。"""
+    failures: list[str] = []
+    thresholds = (
+        ("recall_at_k", min_recall),
+        ("mrr", min_mrr),
+        ("hit_rate", min_hit_rate),
+    )
+    for metric, threshold in thresholds:
+        value = float(report.get(metric) or 0.0)
+        if value < float(threshold):
+            failures.append(f"{metric}={value:.3f} 低于阈值 {float(threshold):.3f}")
+
+    comparison = None
+    if baseline is not None:
+        comparison = compare_reports(report, baseline, max_drop=max_drop)
+        for item in comparison["regressions"]:
+            failures.append(
+                f"{item['metric']} 回归：{item['baseline']:.3f} → {item['current']:.3f}"
+                f"（允许下降 {comparison['max_drop']:.3f}）"
+            )
+        for question in comparison["lost_cases"]:
+            failures.append(f"从命中变为未命中：{question}")
+
+    return {"ok": not failures, "failures": failures, "comparison": comparison}
+

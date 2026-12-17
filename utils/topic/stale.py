@@ -7,7 +7,7 @@ from datetime import datetime
 from pathlib import Path
 
 from config import config
-from config.constants import WORKSPACE_APP_FOLDER
+from config.constants import ABSTRACT_FOLDER, WORKSPACE_APP_FOLDER
 from utils.text_utils import parse_frontmatter
 from utils.topic.membership import note_belongs_to_topic, split_topic_parts
 
@@ -58,7 +58,7 @@ def collect_stale_topics(workspace: str) -> list[str]:
     for md_file in ws.rglob("*.md"):
         if md_file.name.startswith("."):
             continue
-        if "wiki" in md_file.parts:
+        if ABSTRACT_FOLDER in md_file.parts:
             continue
         if md_file.name.endswith("_综述.md") or md_file.name.endswith("综述.md"):
             continue

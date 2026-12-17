@@ -277,6 +277,608 @@ declare global {
         [key: string]: any;
     }
 
+    /** RAG 问答的引用条目（sidecar/rag/chat_answer.py 产出）。
+     * 原文证据是数字编号；对象证据为 "O1"、关系证据为 "R1"，只有数字编号才可点开原文。 */
+    interface RagCitation {
+        index: number | string;
+        file_path?: string;
+        file_name?: string;
+        source_label?: string;
+        section_title?: string;
+        topic?: string;
+        source_type?: 'vector' | 'web' | 'object' | 'relation' | string;
+        score?: number | null;
+        url?: string;
+        object_id?: string;
+        object_kind?: 'entity' | 'concept' | string;
+        relation_id?: string;
+        relation_type?: string;
+        start_line?: number | null;
+        end_line?: number | null;
+    }
+
+    /** 引用质量评级（sidecar/rag/chat_support.py:_citation_quality） */
+    interface RagCitationQuality {
+        level?: 'none' | 'weak' | 'focused' | 'balanced' | 'broad' | string;
+        source_count?: number;
+        top_score?: number | null;
+    }
+
+    /** 检索过程调试信息（HYDE / 候选收敛 / 降级通道等） */
+    interface RagRetrievalDebug {
+        cached?: boolean;
+        legacy_cache?: boolean;
+        hyde_enabled?: boolean;
+        hyde_query?: string | null;
+        raw_hits?: number | null;
+        mmr_kept?: number | null;
+        final?: number | null;
+        anchor_terms?: string[];
+        degraded?: string[];
+        [key: string]: unknown;
+    }
+
+    /** 检索面板的 Top 片段 */
+    interface RagRetrievalSource {
+        path?: string;
+        section_title?: string;
+        score?: number | null;
+        rerank_score?: number | null;
+    }
+
+    /** rag_retrieval 事件的 data（sidecar/rag/chat_support.py:_build_retrieval_meta） */
+    interface RagRetrievalData {
+        intent?: string;
+        hyde_enabled?: boolean;
+        hyde_query?: string | null;
+        retrieval_debug?: RagRetrievalDebug;
+        top_sources?: RagRetrievalSource[];
+        degraded?: string[];
+        semantic?: Record<string, unknown>;
+    }
+
+    /** rag_index_built / rag-index-progress 的 data（与检索元信息复用同一 data 通道） */
+    interface RagIndexEventPayload {
+        success?: boolean;
+        chunk_count?: number;
+        percent?: number;
+        message?: string;
+    }
+
+    /** python-event 里 RAG 相关事件（TypeScript 侧按 type 分支读取字段） */
+    interface RagChatEvent {
+        type: string;
+        subtype?: string;
+        session_id?: string;
+        token?: string;
+        answer?: string;
+        suggestions?: string[];
+        citations?: RagCitation[];
+        citation_quality?: RagCitationQuality;
+        message?: string;
+        data?: RagRetrievalData & RagIndexEventPayload;
+        success?: boolean;
+        chunk_count?: number;
+    }
+
+    /** ragChat 的调用选项（selection_* 由划词解释传入） */
+    interface RagChatRequestOptions {
+        history?: Array<{ role: string; content: string }>;
+        selectionLookup?: boolean;
+        selectionRoute?: string;
+        selectionContext?: string;
+    }
+
+    /** books/{book_id}/book.json 的目录条目 */
+    interface BookTocEntry {
+        id: string;
+        title?: string;
+        order?: number | string;
+        path?: string | null;
+        status?: string;
+    }
+
+    /** 书库列表项 / 当前书籍（book.json 摘要） */
+    interface BookSummary {
+        id: string;
+        title?: string;
+        subtitle?: string;
+        status?: string;
+        chapter_count?: number;
+        word_count?: number;
+        toc?: BookTocEntry[];
+    }
+
+    /** book_chapter RPC 返回的章节实体 */
+    interface BookChapterBody {
+        id: string;
+        title?: string;
+        content?: string;
+    }
+
+    /** books.ts 的当前章节游标（正文 id + 相邻章节 id） */
+    interface BookChapterCursor {
+        id: string;
+        prev_id: string | null;
+        next_id: string | null;
+    }
+
+    interface BookChapterResult {
+        success?: boolean;
+        message?: string;
+        chapter?: BookChapterBody | null;
+        prev_id?: string | null;
+        next_id?: string | null;
+    }
+
+    interface BookReviewItem {
+        level?: 'error' | 'warning' | string;
+        message?: string;
+    }
+
+    interface BookReviewSummary {
+        chapter_count?: number;
+        written?: number;
+        word_count?: number;
+        citation_resolved?: number;
+        citation_total?: number;
+        errors?: number;
+        warnings?: number;
+        publishable?: boolean;
+    }
+
+    interface BookReviewReport {
+        success?: boolean;
+        message?: string;
+        summary?: BookReviewSummary;
+        items?: BookReviewItem[];
+    }
+
+    interface BookGenerationState {
+        progress?: number;
+        stage?: string;
+        current_chapter?: string;
+    }
+
+    interface BookStatusResult {
+        success?: boolean;
+        message?: string;
+        running?: boolean;
+        state?: BookGenerationState;
+    }
+
+    interface BookListResult {
+        success?: boolean;
+        message?: string;
+        books?: BookSummary[];
+    }
+
+    interface BookDetailResult {
+        success?: boolean;
+        message?: string;
+        book: BookSummary;
+    }
+
+    interface BookActionResult {
+        success?: boolean;
+        message?: string;
+        running?: boolean;
+        index_rebuild_started?: boolean;
+    }
+
+    interface BookExportResult {
+        success?: boolean;
+        message?: string;
+        file_path?: string;
+        absolute_path?: string;
+    }
+
+    /** book_chat_* 事件 detail（books.ts 监听，event-listeners 转发） */
+    interface BookChatEventDetail {
+        type: string;
+        token?: string;
+        answer?: string;
+        citations?: RagCitation[];
+        message?: string;
+    }
+
+    interface BookChatEvent {
+        detail?: BookChatEventDetail;
+    }
+
+    interface BookChatMessage {
+        role: 'user' | 'assistant';
+        content: string;
+    }
+
+    /** books.ts 的引用跳转载荷：书内章节或笔记原文 */
+    interface BookCitation {
+        heading?: string;
+        section_title?: string;
+        source_type?: string;
+        chapter_id?: string;
+        file_path?: string;
+        file_name?: string;
+    }
+
+    interface BookmarkItem {
+        chapter_id: string;
+        title?: string;
+        created_at?: number;
+    }
+
+    interface ReadingProgressItem {
+        chapter_id: string;
+        updated_at: number;
+    }
+
+    /** 工作区文件树节点（getWorkspaceTree / getTopicTree 返回） */
+    interface WorkspaceTreeNode {
+        name: string;
+        path: string;
+        type?: 'file' | 'folder' | string;
+        modified?: string | number;
+        file_count?: number;
+        children?: WorkspaceTreeNode[];
+    }
+
+    /** 后台任务条目（job_center / get_jobs 返回） */
+    interface JobInfo {
+        id?: string;
+        kind?: string;
+        status?: string;
+        progress?: number;
+        message?: string;
+    }
+
+    interface PendingItem {
+        kind?: string;
+        type?: string;
+        label?: string;
+        path?: string;
+    }
+
+    /** getAllPending 的原始载荷 */
+    interface PendingPayload {
+        items?: PendingItem[];
+        cascade_failures?: unknown[];
+        convert_failures?: unknown[];
+        lint?: { summary?: { total?: number } };
+    }
+
+    /** home.ts 归一后的待处理计数 */
+    interface PendingSummary {
+        count: number;
+        topics: number;
+        links: number;
+        cascade: number;
+        convert: number;
+        lint: number;
+    }
+
+    /** pending.ts 收件箱条目（get_all_pending 汇总，字段按 type/action 出现） */
+    interface PendingViewItem {
+        type?: string;
+        action?: string;
+        title?: string;
+        file?: string;
+        file_path?: string;
+        topic?: string;
+        topics?: string[];
+        current_topic?: string;
+        files?: string[];
+        related_file?: string;
+        score?: number;
+        coverage?: number;
+        content_score?: number;
+        title_score?: number;
+        topic_score?: number;
+        matches?: Array<{ left?: string; similarity?: number }>;
+        message?: string;
+        error?: string;
+        count?: number;
+        reason?: string;
+        source?: string;
+        target?: string;
+        context?: string;
+    }
+
+    interface PendingViewPayload {
+        success?: boolean;
+        items?: PendingViewItem[];
+        count?: number;
+        summary?: Record<string, number>;
+        topic_options?: string[];
+    }
+
+    /** pending.ts 从 DOM data-* 还原出的条目上下文 */
+    interface PendingItemInfo {
+        el: Element;
+        idx: number;
+        filePath: string;
+        relatedFile: string;
+        source: string;
+        target: string;
+        topic: string;
+        currentTopic: string;
+        files: string[];
+        topics: string[];
+        actionKind: string;
+    }
+
+    interface DuplicateReviewNote {
+        title?: string;
+        body?: string;
+    }
+
+    interface DuplicateReviewResult {
+        success?: boolean;
+        message?: string;
+        exact?: boolean;
+        primary?: DuplicateReviewNote;
+        related?: DuplicateReviewNote;
+    }
+
+    interface TopicMergeSuggestion {
+        name?: string;
+        reason?: string;
+    }
+
+    interface SuggestTopicMergeNamesResult {
+        success?: boolean;
+        message?: string;
+        names?: TopicMergeSuggestion[];
+    }
+
+    interface TopicMergePreview {
+        success?: boolean;
+        message?: string;
+        note_count?: number;
+        conflicts?: Array<{ name?: string }>;
+        surveys?: string[];
+    }
+
+    interface IngestStatus {
+        running?: boolean;
+        needs_resume?: boolean;
+        success?: boolean;
+        message?: string;
+    }
+
+    interface RagIndexStatus {
+        success?: boolean;
+        enabled?: boolean;
+        built?: boolean;
+        needs_rebuild?: boolean;
+        chunk_count?: number;
+        message?: string;
+    }
+
+    interface UpdatePlan {
+        success?: boolean;
+        message?: string;
+        action?: string;
+        mode?: string;
+        file_paths?: string[];
+        resume?: boolean;
+    }
+
+    interface DashboardStats {
+        notes?: number;
+        topics?: number;
+    }
+
+    /** get_dashboard_status RPC 返回 */
+    interface DashboardStatus {
+        success?: boolean;
+        pending?: PendingPayload;
+        pending_summary?: PendingSummary;
+        jobs?: JobInfo[];
+        ingest?: IngestStatus;
+        stats?: DashboardStats;
+        update_plan?: UpdatePlan | null;
+        index?: RagIndexStatus | null;
+    }
+
+    /** home.ts 顶部推荐条的命令描述 */
+    interface HomeCommand {
+        titleKey: string;
+        descKey: string;
+        params: Record<string, string | number>;
+        action: string;
+        actionTextKey: string;
+    }
+
+    /** get_semantic_changes 的条目 */
+    interface SemanticChangeItem {
+        label?: string;
+        object_id?: string;
+        object_kind?: string;
+        source_path?: string;
+        change_kind?: string;
+    }
+
+    interface SemanticChangeCount {
+        change_kind?: string;
+        count?: number;
+    }
+
+    interface SemanticChangesResult {
+        success?: boolean;
+        message?: string;
+        days?: number;
+        counts?: SemanticChangeCount[];
+        items?: SemanticChangeItem[];
+        total?: number;
+    }
+
+    /** get_semantic_detail 的原文出处（semantic/detail.py） */
+    interface SemanticDetailSource {
+        path?: string;
+        title?: string;
+        heading_path?: string[];
+        start_line?: number;
+        excerpt?: string;
+        topic?: string;
+    }
+
+    /** get_semantic_detail 的相关对象 */
+    interface SemanticDetailRelated {
+        object_kind?: string;
+        object_id?: string;
+        object_name?: string;
+        relation_type?: string;
+    }
+
+    interface SemanticAuditEntry {
+        action?: string;
+        created_at?: string | number;
+    }
+
+    /** get_semantic_workbench 的列表项：objects / quality / links 三类 tab 共用，字段按 tab 出现。
+     *  id 在 objects、quality tab 必有；links tab 条目以 from/to 标识。 */
+    interface SemanticWorkbenchItem {
+        id?: string;
+        canonical_name?: string;
+        description?: string | null;
+        entity_type?: string | null;
+        mention_count?: number;
+        confidence?: number | null;
+        // quality tab（semantic/quality.py）
+        entity_id?: string;
+        entity_name?: string;
+        rule?: string;
+        status?: string;
+        reason?: string;
+        candidate_names?: string[];
+        candidate_ids?: string[];
+        // links tab（workspace/.links.json）
+        from?: string;
+        to?: string;
+        has_reverse?: boolean;
+    }
+
+    /** 工作台详情面板的对象详情（entity / concept） */
+    interface SemanticObjectDetail extends SemanticWorkbenchItem {
+        sources?: SemanticDetailSource[];
+        aliases?: string[];
+        audit?: SemanticAuditEntry[];
+        related?: SemanticDetailRelated[];
+    }
+
+    /** get_semantic_workbench({tab:'overview'}) 的概览指标 */
+    interface SemanticWorkbenchOverview {
+        documents?: number;
+        blocks?: number;
+        concepts?: number;
+        entities?: number;
+        updated_at?: string | number | null;
+        source_documents?: number;
+        complete_documents?: number;
+        partial_documents?: number;
+        pending_documents?: number;
+        uncompiled_documents?: number;
+        topics?: number;
+        topics_with_changes?: number | string[];
+    }
+
+    interface SemanticPromptVersionStatus {
+        prompt_version?: string | null;
+        prompt_version_latest?: string;
+        prompt_version_stale?: boolean;
+    }
+
+    /** 语义编译任务状态（job_center 的 job 条目） */
+    interface SemanticCompileJob {
+        status?: string;
+        message?: string;
+        progress?: number;
+    }
+
+    /** get_semantic_workbench 的查询参数 */
+    interface SemanticWorkbenchQuery {
+        tab?: string;
+        query?: string;
+        status?: string;
+        intensity?: string;
+        limit?: number;
+        offset?: number;
+    }
+
+    /** 周报 / 主题简报生成结果 */
+    interface WeeklyBriefResult {
+        success?: boolean;
+        message?: string;
+        brief?: string;
+        fallback?: boolean;
+        topics?: Array<string | { name?: string }>;
+    }
+
+    /** create_note_from_draft 返回 */
+    interface NoteCreateResult {
+        success?: boolean;
+        message?: string;
+        path?: string;
+    }
+
+    /** 外部 CLI Agent 的工具调用参数（模型输出的任意 JSON，已知字段做精确声明） */
+    interface CliToolInput {
+        file_path?: string;
+        path?: string;
+        from_path?: string;
+        to_path?: string;
+        topic?: string;
+        query?: string;
+        pattern?: string;
+        glob_pattern?: string;
+        command?: string;
+        cmd?: string;
+        description?: string;
+        prompt?: string;
+        q?: string;
+        skill?: string;
+        name?: string;
+        url?: string;
+        [key: string]: unknown;
+    }
+
+    /** CLI 工具调用结果（string 或含 content/text/message 的对象） */
+    interface CliToolResultObject {
+        content?: Array<{ text?: string }>;
+        text?: string;
+        message?: string;
+    }
+
+    /** list_cli_agents 返回的单个 agent */
+    interface CliAgentInfo {
+        id: string;
+        name: string;
+        installed?: boolean;
+        resolved_path?: string;
+    }
+
+    /** cli_agent_tool 事件载荷（cli-agent.ts 渲染工具卡片） */
+    interface CliToolEventPayload {
+        phase?: string;
+        tool_id?: string;
+        tool?: string;
+        input?: CliToolInput;
+        input_ready?: boolean;
+        success?: boolean;
+        result?: unknown;
+    }
+
+    /** cli_agent_* 事件载荷（sidecar cli_agent_runner 推送） */
+    interface CliAgentEvent extends CliToolEventPayload {
+        type?: string;
+        continue_session?: boolean;
+        content?: string;
+        seconds?: number;
+        kind?: string;
+        stopped_by_user?: boolean;
+        message?: string;
+    }
+
     interface Window {
         api: WindowApi;
         __TAURI__: any;
@@ -343,20 +945,22 @@ declare global {
             askSelection(text: string): void;
             toggleBookmark(chapterId?: string): void;
             exportMarkdown(): Promise<any>;
-            openCitation(citation: any): void;
+            openCitation(citation: BookCitation): void;
             reset(): void;
         } | undefined;
         toggleSearchModal(): void;
         toggleAIPanel(): void;
+        toggleAIFocus?(): void;
         AssistantModule: {
             init(): void;
-            handleEvent(evt: any): void;
+            handleEvent(evt: RagChatEvent): void;
             rebuildIndex(): void;
             toggle(): void;
+            toggleFocus(): void;
             close(): void;
             ensureOpen(): void;
-            ask(question: any): void;
-            askSelection(selection: any, options?: any): void;
+            ask(question: string): void;
+            askSelection(selection: string, options?: { route?: string; context?: string }): void;
         } | undefined;
         closeSettingsPanel(): void;
         saveApiConfig(config?: Partial<ApiConfig>): void;
@@ -376,9 +980,9 @@ declare global {
             show?(): void;
             checkUpdates?(): Promise<any>;
             runRecommendedAction?(): void;
-            deriveRecommendation?(summary: any, ingestStatus: any, jobs: any, updatePlan: any, indexStatus: any): any;
-            countFiles?(nodes: any): number;
-            countTopics?(nodes: any): number;
+            deriveRecommendation?(summary: PendingSummary | null, ingestStatus: IngestStatus | null, jobs: JobInfo[] | null, updatePlan: UpdatePlan | null, indexStatus: RagIndexStatus | null): HomeCommand;
+            countFiles?(nodes: WorkspaceTreeNode[] | null | undefined): number;
+            countTopics?(nodes: WorkspaceTreeNode[] | null | undefined): number;
             openSemanticChanges?(): void;
             generateWeeklyBrief?(): void;
             saveWeeklyBriefAsNote?(): void;
@@ -386,16 +990,15 @@ declare global {
             close?(): void;
         } | undefined;
         InspectorModule: {
-            onFileSelected?(path: string): void;
-            switchTab?(tabName: any): void;
-            loadProperties?(filePath: any): void;
-            loadBacklinks?(filePath: any): void;
-            loadSemantic?(filePath: any): void;
-            setChatMode?(mode: any): void;
+            onFileSelected?(path: string | null): void;
+            switchTab(tabName: string): void;
+            loadProperties?(filePath: string | null): void;
+            loadBacklinks?(filePath: string | null): void;
+            loadSemantic?(filePath: string | null): void;
+            setChatMode(mode: string): void;
             init?(): void;
-            getCurrentTab?(): any;
-        } | undefined;
-        NoteListModule: {
+            getCurrentTab?(): string;
+        } | undefined;        NoteListModule: {
             showTopicNotes?(path: string, name?: string): void;
             showAllNotes?(): void;
             setActiveFile?(path: string): void;
@@ -693,9 +1296,9 @@ declare global {
             loadTreeState(): void;
             saveTreeState(): void;
             toggleTreeFolder(element: HTMLElement): void;
-            loadFileTree(force?: boolean): Promise<void>;
+            loadFileTree(force?: boolean): Promise<unknown>;
             selectFile(path: string, fileName?: string): void;
-            setSelectedFile(path: string, name?: string): void;
+            setSelectedFile(path: string | null, name?: string | null): void;
             isTreeFileCountEnabled(): boolean;
             setTreeFileCountEnabled(enabled: boolean): void;
             refreshTreeDisplay(): void;
@@ -726,11 +1329,11 @@ declare global {
             show(message: string, type?: string): void;
         } | undefined;
         CliToolSummary: {
-            clip(text: string, max?: number): string;
+            clip(text: unknown, max: number): string;
             normalizeToolName(name: string): string;
-            describeCall(toolName: string, input: any): string;
-            describeResult(toolName: string, input: any, result: any, success?: boolean): string;
-            describeRunning(toolName: string, input: any): string;
+            describeCall(toolName: string, input: unknown): string;
+            describeResult(toolName: string, input: unknown, result: unknown, success?: boolean): string;
+            describeRunning(toolName: string, input: unknown): string;
         } | undefined;
         CliAgentModule: {
             init(): void;
@@ -763,13 +1366,37 @@ declare global {
         _surveyStreamUnlisten: (() => void) | null;
     }
 
+    /** 预览面板的渲染数据（preview.ts 组装，get_file_preview 的 RPC 结果） */
+    interface PreviewData {
+        path: string;
+        name: string;
+        type: string;
+        content: string;
+        contentKind: string;
+        metadata?: {
+            type?: string;
+            size?: number;
+            modified?: number;
+            mime?: string;
+        };
+    }
+
+    /** topic_meta RPC 返回的语义页元信息（preview.ts 的可信度元信息条） */
+    interface SemanticTopicMeta {
+        exists?: boolean;
+        source_count?: number;
+        compiled_at?: number | string;
+        is_stale?: boolean;
+        conflict_pending_count?: number;
+    }
+
     interface PreviewModule {
-        readonly currentPreviewData: any;
+        readonly currentPreviewData: PreviewData | null;
         readonly isPreviewActive: boolean;
         showContentView(): void;
         showPreviewView(): void;
         loadFilePreview(path: string, fileName: string): Promise<void>;
-        renderPreviewContent(previewData: any): void;
+        renderPreviewContent(previewData: PreviewData): void;
         showPreviewError(title: string, message: string): void;
         closePreview(): void;
         backToContent(): void;

@@ -104,11 +104,12 @@ Tauri v2 shell (src-tauri/)
 - **Chunk ID**：`hashlib.sha256(f"{file_path}::{section_title or ''}::{content[:100]}".encode()).hexdigest()[:16]`，位于 `chunker.py:268`。注意 `section_title` 可能为 `None`；chunk 同时记录 `start_line` / `end_line` 供引用回溯。
 - **线程安全**：`SidecarServer` 用锁保护 stdout（`_stdout_lock`）、运行中任务（`_running_tasks_lock`）、watcher 防抖（`_watcher_debounce_lock`）、自动转换（`_auto_convert_lock`）。`_cache` 是 TTLCache，无独立锁。RAG 对话按会话串行（`rag_handler.py` 的 `SessionGate`），不同会话可并行。历史上的 `_cache_lock` / `_link_discovery_lock` / `_rag_chat_lock` 均不存在（前两者从未被 `with` 使用，已删），不要照旧文档添加。
 - **文件监听**：watchdog 监听工作区；3 秒防抖；忽略点文件、`wiki/` 目录及非媒体后缀。
-- **语义关系类型**：14 类关系在 `python/sidecar/semantic/relation_types.py` 是单一事实源（`RELATION_TYPES` 及派生集合），抽取提示词、落库校验、查询闸门与 RAG 证据通道都从这里取集合，禁止另处写死字符串。新增类型必须同时合并或删除一条既有类型，保持总量不变（PRD §10.3）。
+- **语义关系类型**：13 类关系在 `python/sidecar/semantic/relation_types.py` 是单一事实源（`RELATION_TYPES` 及派生集合），抽取提示词、落库校验、查询闸门与 RAG 证据通道都从这里取集合，禁止另处写死字符串。新增类型必须同时合并或删除一条既有类型，保持总量不变（PRD §10.3）。
 - **工作区路径**：始终使用 `config.workspace_path`，禁止硬编码。`scripts/` 中的脚本如需导入项目模块，先执行 `sys.path.insert(0, str(Path(__file__).parent.parent))`，再从 `config.settings` 导入。
 
 ## 5. 关键陷阱
 
+- **RAG 可选通道降级**：LightRAG 召回、图谱扩展、HyDE、语义对象/关系/主题注入、联网搜索、索引查询、精排加载、LightRAG 空闲同步失败时统一调用 `sidecar/rag/degrade_stats.record(channel, error)`，计数经 `rag_index_status.degraded_stats` 与前端的 `retrieval_debug.degraded` 暴露。新增可选通道要同时补 `CHANNELS` 与前端通道名映射，并让失败路径走 `log_exception`（保留堆栈），不要只留一行 `logger.warning` 后静默返回空。
 - **`rag/index.py:delete_by_file()`**：先查询 chunks 再删除（此前是 delete-then-query；zvec 的最终一致性可能丢失 sparse 索引条目）。
 - **`rag/retriever.py:_rerank()`**：不再用 `rerank_score` 覆盖 `score`，两者同时保留；rerank 后排序使用 `rerank_score`。
 - **`rag_chat_with_actions` RPC 已移除**：它只是 `rag_chat` 的别名。文件操作现在通过 CLI Agent 对话框完成（PRD §3.8）。内置的 `agent_runner.py` / `agent_handler.py`（6 个结构化工具）已删除。
@@ -129,7 +130,7 @@ Tauri v2 shell (src-tauri/)
 - **Tauri sidecar**：配置在 `src-tauri/tauri.conf.json`。Python 二进制通过 `python/main.py` → `sidecar.server.main()` 解析。
 - **测试覆盖**：约 103 个单元测试模块 + 4 个集成测试模块（含 `tests/integration/test_sidecar_contracts.py`）；发布前运行 `uv run pytest`。
 - **Prompts**：`prompts/yaml/*.yaml` 是单一事实来源；`prompts/__init__.py` 经 `prompts/loader.py` 在导入时解析常量。
-- **RAG 离线评测**：`scripts/rag_eval.py --fixture <yaml> --workspace <path>` 跑真实检索并输出 recall@k / MRR / 命中率；fixture 样例见 `tests/fixtures/rag_eval_queries.example.yaml`，`--check` 只校验结构。
+- **RAG 离线评测**：`scripts/rag_eval.py --fixture <yaml> --workspace <path>` 跑真实检索并输出 recall@k / MRR / 命中率；`--json-out` 存报告，`--baseline <report.json>` 与基线对比（默认允许下降 0.05，`--max-drop` 可调），`--min-recall` / `--min-mrr` / `--min-hit-rate` 卡绝对下限，任一不达标 exit 1。fixture 样例见 `tests/fixtures/rag_eval_queries.example.yaml`；`--check` 只校验结构（配合 `--workspace` 还会校验 gold 路径是否仍存在，CI 走这一步）。
 - **语义图谱导出**：`export_semantic_graph` RPC 把前端快照写入工作区 `graph-exports/`（SVG / PNG），只写导出目录，不触碰 `Notes/` 与语义库。
 - **Sidecar Python**：开发使用项目 `.venv`；发布包不内嵌 `.venv`。`scripts/bundle_sidecar_python.sh` 把无 `__pycache__` 的 Python 包暂存到 `src-tauri/resources/release/`，运行时用 `NOTEAI_PYTHON`、附近项目 `.venv` 或系统 `python3`。
 - **`rag_enabled`**：默认 `True`（`config/app_config.py`）；关闭时拒绝对话与索引构建（无 classic 检索伪装 RAG）。全文搜索仍走 `utils/fulltext_index.py`（情报搜索等）。
@@ -138,7 +139,7 @@ Tauri v2 shell (src-tauri/)
 
 ## 7. 产品行为规范
 
-- **链接索引**（`utils/link_indexer.py` 门面，实现在 `utils/links/{persist,discover,actions}.py`，存储于 `workspace/.links.json`）：保存触发的 `discover_cross_refs_for_file(use_llm=False)` 只产生「正文提及标题 / 对方摘要提及标题 / 共享实体概念」三类真实引用，一律 `pending` 待人工确认；**综述页不参与链接图**（`utils/links/persist.py:_is_survey_note`：文件名以「综述」结尾 **或** frontmatter `type: survey`，两条判据任一命中即剔除），它既不作来源也不进候选池，与 README 同级处理；**禁止**再引入「共享标签 / 语义相关 / 邻居传播 / 同主题」等对称弱启发式（曾导致 92% 链接双向爆炸；对应的 `_vector_search_candidates` / `_one_hop_neighbors` 生成器已作为死代码删除，别再挂回链路上）。语义共享建议的门槛是 `_SEMANTIC_SHARE_MIN = 6`（`utils/links/discover.py`）——3~5 这一档曾占用户待确认积压的 65%（1636 条已批量丢弃），**不要**再调低。两个全库治理接口 `backfill_semantic_bidirectional` / `purge_weak_links` 已于 2026-09-26 下线（Python 路由、Rust 白名单与 `DESTRUCTIVE_METHODS`、`api.ts` 封装全部移除）：前者只补「两侧都零边」的文档对、且一产出就是双份 pending，后者只对已绝迹的弱启发式 reason 生效，对真实工作区空转——**不要**再接回，历史弱链接爆炸的一次清洗已由其备份 `.links.json.bak`（16236→2533）证明完成。
+- **链接索引**（`utils/link_indexer.py` 门面，实现在 `utils/links/{persist,discover,actions}.py`，存储于 `workspace/.links.json`）：保存触发的 `discover_cross_refs_for_file(use_llm=False)` 只产生「正文提及标题 / 对方摘要提及标题 / 共享实体概念」三类真实引用，先写成 `pending`，随后由收件箱全自动处理（`python/sidecar/pending_automation.py`，配置 `pending_auto_enabled` 默认开）批量确认；合并重复笔记与合并主题仍保留人工确认；**综述页不参与链接图**（`utils/links/persist.py:_is_survey_note`：文件名以「综述」结尾 **或** frontmatter `type: survey`，两条判据任一命中即剔除），它既不作来源也不进候选池，与 README 同级处理；**禁止**再引入「共享标签 / 语义相关 / 邻居传播 / 同主题」等对称弱启发式（曾导致 92% 链接双向爆炸；对应的 `_vector_search_candidates` / `_one_hop_neighbors` 生成器已作为死代码删除，别再挂回链路上）。语义共享建议的门槛是 `_SEMANTIC_SHARE_MIN = 6`（`utils/links/discover.py`）——3~5 这一档曾占用户待确认积压的 65%（1636 条已批量丢弃），**不要**再调低。两个全库治理接口 `backfill_semantic_bidirectional` / `purge_weak_links` 已于 2026-09-26 下线（Python 路由、Rust 白名单与 `DESTRUCTIVE_METHODS`、`api.ts` 封装全部移除）：前者只补「两侧都零边」的文档对、且一产出就是双份 pending，后者只对已绝迹的弱启发式 reason 生效，对真实工作区空转——**不要**再接回，历史弱链接爆炸的一次清洗已由其备份 `.links.json.bak`（16236→2533）证明完成。
 - **综述写作规则**（硬化于 `prompts/yaml/cascade.yaml` 的 `CASCADE_SURVEY_NEW_PROMPT`/`CASCADE_SURVEY_UPDATE_PROMPT`）：综述定位为**简略概括而非复述**——每个知识点用 1-3 句讲清核心结论；完整代码、长表格、逐步操作等深度内容一律不写入综述，用「详见：文件名.md」替代；篇幅约为原始笔记总量的 10%-30%。修改综述提示词或撰写综述时须遵守此原则。
 - **问答**：`question_shape.py` 启发式分型（定义 / 讲解 / 对比 / 缺口）；检索到的主题综述进入 `【讲解骨架】`，不得作为 `[n]` 引用。Notes 才进 `【可引用原文】`。产品赌注见 `documents/PRD.md` v4.4。
 - NoteAI 内置 AI 功能（自动分类、标签提取、知识问答、综述生成、主题存储格式、两层记忆体系等）的产品行为规范见 [documents/PRD.md](documents/PRD.md) 第 12 章「通用 AI 行为规范」。编码代理修改仓库时无需加载该章节；仅当改动涉及这些产品行为时才查阅。

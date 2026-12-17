@@ -4,6 +4,14 @@
     uv run python scripts/rag_eval.py --fixture tests/fixtures/rag_eval_queries.example.yaml --workspace /path/to/workspace
     uv run python scripts/rag_eval.py --fixture ... --check   # 只校验 fixture 结构，不触发检索
 
+回归门禁（改检索参数前后各跑一次）：
+    # 第一次：把结果存成基线
+    uv run python scripts/rag_eval.py --fixture gold.yaml --workspace ~/vault --json-out baseline.json
+    # 之后：与基线对比，recall/mrr/hit_rate 任一下降超过 0.05 即失败
+    uv run python scripts/rag_eval.py --fixture gold.yaml --workspace ~/vault --baseline baseline.json
+    # 也可以只卡绝对下限
+    uv run python scripts/rag_eval.py --fixture gold.yaml --workspace ~/vault --min-recall 0.8
+
 fixture 形如：
     cases:
       - question: "RAG 的检索是怎么做的？"
@@ -71,10 +79,36 @@ def main(argv: list[str] | None = None) -> int:
         help="临时覆盖 LightRAG 召回模式，用于三模式对比（不写回配置）",
     )
     parser.add_argument("--check", action="store_true", help="只校验 fixture，不执行检索")
+    parser.add_argument("--baseline", default="", help="基线报告 JSON（由 --json-out 产生），用于对比回归")
+    parser.add_argument(
+        "--max-drop",
+        type=float,
+        default=0.05,
+        help="与基线对比时允许的指标下降幅度（默认 0.05）",
+    )
+    parser.add_argument("--min-recall", type=float, default=0.0, help="recall@k 绝对下限，低于则失败")
+    parser.add_argument("--min-mrr", type=float, default=0.0, help="MRR 绝对下限，低于则失败")
+    parser.add_argument("--min-hit-rate", type=float, default=0.0, help="命中率绝对下限，低于则失败")
     args = parser.parse_args(argv)
 
     cases = load_fixture(Path(args.fixture).expanduser())
     if args.check:
+        # 给了工作区就顺手校验 gold set 的路径是否还存在，避免笔记改名后 fixture 悄悄失效。
+        if args.workspace:
+            workspace = Path(args.workspace).expanduser().resolve()
+            missing = sorted(
+                {
+                    path
+                    for case in cases
+                    for path in case["expected_paths"]
+                    if not (workspace / path).exists()
+                }
+            )
+            if missing:
+                print(f"fixture 中存在工作区不存在的路径（{len(missing)} 条）：", file=sys.stderr)
+                for path in missing:
+                    print(f"  - {path}", file=sys.stderr)
+                return 1
         print(f"fixture OK: {len(cases)} 条用例")
         return 0
 
@@ -89,7 +123,7 @@ def main(argv: list[str] | None = None) -> int:
         config.rag_lightrag_mode = args.lightrag_mode
     print(f"LightRAG 模式：{getattr(config, 'rag_lightrag_mode', 'off')}", file=sys.stderr)
 
-    from sidecar.rag.eval_metrics import evaluate_cases
+    from sidecar.rag.eval_metrics import check_gates, evaluate_cases
     from sidecar.rag.retriever import retrieve
 
     report = evaluate_cases(cases, retrieve, k=max(1, args.top_k))
@@ -100,7 +134,40 @@ def main(argv: list[str] | None = None) -> int:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
         print(f"\nJSON 报告：{out}")
-    return 0
+
+    baseline = None
+    if args.baseline:
+        baseline_path = Path(args.baseline).expanduser()
+        try:
+            baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"基线报告无法读取：{baseline_path}（{exc}）", file=sys.stderr)
+            return 2
+
+    gate = check_gates(
+        report,
+        baseline=baseline,
+        max_drop=args.max_drop,
+        min_recall=args.min_recall,
+        min_mrr=args.min_mrr,
+        min_hit_rate=args.min_hit_rate,
+    )
+    comparison = gate["comparison"]
+    if comparison:
+        print("")
+        for metric, item in comparison["deltas"].items():
+            print(
+                f"{metric}: {item['baseline']:.3f} → {item['current']:.3f}"
+                f"（{item['delta']:+.3f}，允许下降 {comparison['max_drop']:.3f}）"
+            )
+
+    if gate["ok"]:
+        print("\n门禁通过")
+        return 0
+    print("", file=sys.stderr)
+    for failure in gate["failures"]:
+        print(f"[FAIL] {failure}", file=sys.stderr)
+    return 1
 
 
 if __name__ == "__main__":

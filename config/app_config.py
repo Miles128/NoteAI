@@ -64,6 +64,9 @@ class AppConfig:
     merge_preset: str = "balanced"
     merge_overrides: dict[str, Any] = field(default_factory=dict)
     ingest_auto_enabled: bool = True
+    # 收件箱全自动：自动确认链接、按最高候选归档主题、重试转换/综述/入库失败。
+    # 合并重复笔记与合并主题会删除或批量改写笔记，仍保留人工确认。
+    pending_auto_enabled: bool = True
     semantic_compile_enabled: bool = True
     # AI 总开关：关闭后不再发起任何 LLM 请求，前端隐藏 AI 入口。
     ai_enabled: bool = True

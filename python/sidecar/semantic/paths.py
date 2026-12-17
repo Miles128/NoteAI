@@ -61,7 +61,7 @@ def get_neighbors(
     include_pending: bool = True,
     limit: int = 100,
 ) -> dict[str, Any]:
-    """一跳邻居（全部 14 类，pending 默认保留并标记）。"""
+    """一跳邻居（全部 13 类，pending 默认保留并标记）。"""
     if not object_id:
         return {"success": False, "message": "缺少对象 ID"}
     limit = _clamp(limit, 100, 1, _MAX_NEIGHBORS)

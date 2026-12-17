@@ -3,7 +3,7 @@ import time
 from pathlib import Path
 
 from config import config
-from config.constants import TOPIC_SEP
+from config.constants import ABSTRACT_FOLDER, TOPIC_SEP
 from sidecar.cascade import (
     append_changelog,
     ensure_topic_folder,
@@ -129,7 +129,7 @@ class TopicsHandler(BaseHandler, Topics3TierMixin):
         assigned = 0
         ws = Path(workspace)
         for md_file in ws.rglob("*.md"):
-            if md_file.name.startswith(".") or "wiki" in md_file.parts:
+            if md_file.name.startswith(".") or ABSTRACT_FOLDER in md_file.parts:
                 continue
             try:
                 text = md_file.read_text(encoding="utf-8")
@@ -248,6 +248,7 @@ class TopicsHandler(BaseHandler, Topics3TierMixin):
         return True
 
     def _run_pending_maintenance(self) -> None:
+        from sidecar.pending_automation import auto_resolve_pending
         from sidecar.pending_items import run_pending_cleanups_if_due
 
         workspace = config.workspace_path
@@ -255,7 +256,18 @@ class TopicsHandler(BaseHandler, Topics3TierMixin):
             return
         cleaned = run_pending_cleanups_if_due(workspace)
         placement = self._apply_topic_placement_threshold({"skip_recent": True})
-        if cleaned or placement.get("moved_count") or placement.get("errors"):
+        ingest_handler = getattr(self._server, "_ingest_handler", None)
+        automated = auto_resolve_pending(
+            workspace,
+            converter=self.file_converter,
+            retry_ingest=getattr(ingest_handler, "ensure_running", None),
+            send_response=self._send_response,
+        )
+        auto_count = sum(
+            int(automated.get(key) or 0)
+            for key in ("links", "topics", "convert_retries", "cascade_retries", "ingest_retries")
+        )
+        if cleaned or placement.get("moved_count") or placement.get("errors") or auto_count:
             self._send_response(
                 {
                     "id": "event",
@@ -396,7 +408,7 @@ class TopicsHandler(BaseHandler, Topics3TierMixin):
         router.register("resolve_topic", self._resolve_topic)
         router.register("keep_note_in_topic", self._keep_note_in_topic)
         router.register("apply_topic_placement_threshold", self._apply_topic_placement_threshold)
-        router.register("suggest_topic_merge_names", self._suggest_topic_merge_names)
+        router.register("suggest_topic_merge_names", self._suggest_topic_merge_names, slow=True)
         router.register("merge_similar_topics", self._merge_similar_topics)
         router.register("preview_topic_merge", self._preview_topic_merge)
         router.register("get_all_pending", self._get_all_pending)

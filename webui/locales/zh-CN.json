@@ -263,7 +263,6 @@
       "scopeDoc": "当前文档",
       "limit": "节点数",
       "docs": "文档",
-      "minShare": "共现",
       "relations": "关系",
       "relationFilter": "关系类型",
       "filterAll": "全选",
@@ -287,7 +286,8 @@
       "layout": {
         "force": "力导向",
         "hierarchy": "分层",
-        "cluster": "聚类"
+        "cluster": "聚类",
+        "category": "类别"
       },
       "exportSvg": "导出 SVG",
       "exportPng": "导出 PNG",
@@ -305,7 +305,6 @@
       "pathNone": "两节点之间没有可用路径",
       "pathLoading": "正在计算路径…",
       "pathHops": "路径：{count} 跳",
-      "relatedToWarning": "RELATED_TO 兜底边占比 {ratio}%，超过 20% 阈值",
       "empty": "当前范围没有语义对象"
     },
     "relation": {
@@ -321,8 +320,7 @@
       "COMPARES_WITH": "对比",
       "CONTRADICTS": "冲突",
       "SUPPORTS": "支持",
-      "MENTIONED_IN": "出现于",
-      "RELATED_TO": "相关"
+      "MENTIONED_IN": "出现于"
     },
     "dimension": {
       "hierarchy": "层级",

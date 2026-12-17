@@ -3,30 +3,37 @@
 var _visible = false;
 var _category = 'objects';
 var _objectKind = 'entities';
-var _items: any[] = [];
+var _items: SemanticWorkbenchItem[] = [];
 var _selectedIndex = -1;
-var _overview: any = {};
-var _promptVersionStatus: any = null;
+var _overview: SemanticWorkbenchOverview = {};
+var _promptVersionStatus: SemanticPromptVersionStatus | null = null;
 var _loadSeq = 0;
 var _detailSeq = 0;
-var _searchTimer: any = null;
-var _compileTimer: any = null;
-var _activeDetail: any = null;
-var _activeDetailKind: any = null;
+var _searchTimer: number | undefined = undefined;
+var _compileTimer: number | undefined = undefined;
+var _activeDetail: SemanticObjectDetail | null = null;
+var _activeDetailKind: string | null = null;
 
-var _pendingTargetId: any = null;
+var _pendingTargetId: string | null = null;
 var _suppressAutoSelect = false;
 var _degradedHidden = 0;
-var _recentAdded: any = null;
+var _recentAdded: number | null = null;
 var _intensity = 'standard';
 var _enabledCategories = ['objects', 'quality', 'links'];
 var _workbenchEnabled = true;
 
-function esc(value: any): string {
+function esc(value: unknown): string {
     return window.escapeHtml ? window.escapeHtml(String(value == null ? '' : value)) : String(value == null ? '' : value);
 }
-function t(key: string, vars?: any): string { return window.t ? window.t(key, vars) : key; }
-function currentTab() { return _category === 'objects' ? _objectKind : _category; }
+function t(key: string, vars?: Record<string, string | number>): string { return window.t ? window.t(key, vars) : key; }
+function errText(err: unknown): string {
+    if (err instanceof Error) return err.message;
+    return String(err);
+}
+function currentTab(): string { return _category === 'objects' ? _objectKind : _category; }
+function closestButton(target: Element, selector: string): HTMLButtonElement | null {
+    return target.closest(selector) as HTMLButtonElement | null;
+}
 
 function isEnabled() {
     // 本地偏好优先（后端不再持久化这三个键）；降级走旧逻辑
@@ -39,7 +46,7 @@ function isEnabled() {
     return ui ? ui.semantic_workbench_enabled !== false : _workbenchEnabled;
 }
 
-function show(category: any) {
+function show(category?: string) {
     if (!isEnabled()) return;
     if (window.BooksModule && window.BooksModule.close) window.BooksModule.close();
     if (category) _category = category;
@@ -114,7 +121,7 @@ function hide() {
     }
 }
 
-function setCategory(category: any) {
+function setCategory(category: string) {
     // Clicking the already-active category dismisses the workbench, giving
     // users an explicit way to return to the standard note view.
     if (_visible && _category === category) {
@@ -138,7 +145,7 @@ function setCategory(category: any) {
     loadList();
 }
 
-function setObjectKind(kind: any) {
+function setObjectKind(kind: string) {
     _objectKind = kind;
     _selectedIndex = -1;
     document.querySelectorAll('#semantic-object-switch [data-object-kind]').forEach(function(button) {
@@ -158,7 +165,7 @@ function configureStatusFilter() {
     }
 }
 
-function requestOptions() {
+function requestOptions(): SemanticWorkbenchQuery {
     var search = document.getElementById('semantic-search');
     var status = document.getElementById('semantic-status-filter');
     return {
@@ -216,8 +223,8 @@ function loadList() {
         if (seq !== _loadSeq) return;
         _suppressAutoSelect = false;
         _pendingTargetId = null;
-        list.innerHTML = '<div class="semantic-error">' + esc(t('semantic.loadFailed', { error: String(error.message || error) })) + '</div>';
-        renderEmptyDetail(String(error.message || error));
+        list.innerHTML = '<div class="semantic-error">' + esc(t('semantic.loadFailed', { error: errText(error) })) + '</div>';
+        renderEmptyDetail(errText(error));
     });
 }
 
@@ -229,10 +236,8 @@ function renderList() {
         return;
     }
     var html = '';
-    if (_category === 'quality' && (window.api as any).resolveCrossKindMerges) {
+    if (_category === 'quality') {
         html += '<button type="button" class="semantic-list-action" data-quality-resolve-cross-kind>' + esc(t('semantic.resolveAllCrossKind')) + '</button>';
-    }
-    if (_category === 'quality' && (window.api as any).enqueueCrossKindSemanticMerges) {
         html += '<button type="button" class="semantic-list-action" data-quality-enqueue-all-cross-kind>' + esc(t('semantic.enqueueAllCrossKind')) + '</button>';
     }
     html += _items.map(function(item, index) {
@@ -248,16 +253,16 @@ function renderList() {
     }
 }
 
-function listMeta(item: any) {
+function listMeta(item: SemanticWorkbenchItem) {
     if (_category === 'objects') return '<span>' + esc(item.entity_type || t('semantic.tabs.' + _objectKind)) + '</span><span>' + esc(t('semantic.mentions', { count: item.mention_count || 0 })) + '</span>';
     if (_category === 'quality') return '<span>' + esc(t('semantic.qualityRules.' + item.rule)) + '</span><span>' + esc(t('semantic.status.' + (item.status || 'pending'))) + '</span>';
     return '<span>' + esc(t('semantic.status.' + (item.status || 'confirmed'))) + '</span>' + (item.has_reverse ? '<span>↔</span>' : '');
 }
 
-function linkTitle(item: any) { return shortPath(item.from) + ' → ' + shortPath(item.to); }
-function shortPath(path: any) { var parts = String(path || '').split('/'); return parts[parts.length - 1] || path || ''; }
+function linkTitle(item: SemanticWorkbenchItem) { return shortPath(item.from) + ' → ' + shortPath(item.to); }
+function shortPath(path?: string) { var parts = String(path || '').split('/'); return parts[parts.length - 1] || path || ''; }
 
-function selectItem(index: any) {
+function selectItem(index: number) {
     if (!_items[index]) return;
     _selectedIndex = index;
     renderList();
@@ -267,24 +272,26 @@ function selectItem(index: any) {
     else renderLocalDetail(item);
 }
 
-function loadDetail(item: any) {
+function loadDetail(item: SemanticWorkbenchItem) {
     const detail = document.getElementById('semantic-workbench-detail');
     if (!detail || !window.api.getSemanticDetail) return;
+    var id = item.id;
+    if (!id) return;
     var kind = _objectKind === 'entities' ? 'entity' : 'concept';
     var seq = ++_detailSeq;
     detail.innerHTML = '<div class="semantic-loading">' + esc(t('common.loading')) + '</div>';
-    window.api.getSemanticDetail(kind, item.id).then(function(result) {
+    window.api.getSemanticDetail(kind, id).then(function(result) {
         if (seq !== _detailSeq) return;
         if (!result || !result.success) throw new Error(result && result.message ? result.message : t('common.unknownError'));
         renderObjectDetail(kind, result.item || {});
     }).catch(function(error) {
         if (seq !== _detailSeq) return;
-        detail.innerHTML = '<div class="semantic-error">' + esc(String(error.message || error)) + '</div>';
+        detail.innerHTML = '<div class="semantic-error">' + esc(errText(error)) + '</div>';
     });
 }
 
-function openObject(kind: any, id: any) {
-    if (kind !== 'entity' && kind !== 'concept') return;
+function openObject(kind: string, id?: string) {
+    if ((kind !== 'entity' && kind !== 'concept') || !id) return;
     if (!isEnabled()) return;
     _category = 'objects';
     _objectKind = kind === 'entity' ? 'entities' : 'concepts';
@@ -294,7 +301,7 @@ function openObject(kind: any, id: any) {
     loadDetail({ id: id });
 }
 
-function renderObjectDetail(kind: any, item: any) {
+function renderObjectDetail(kind: string, item: SemanticObjectDetail) {
     var detail = document.getElementById('semantic-workbench-detail');
     if (!detail) return;
     var title = item.canonical_name || '';
@@ -303,47 +310,48 @@ function renderObjectDetail(kind: any, item: any) {
     var sources = item.sources || [];
     _activeDetail = item;
     _activeDetailKind = kind;
-    var sourceHtml = sources.map(function(source: any) { return renderSource(source); }).join('');
+    var sourceHtml = sources.map(function(source: SemanticDetailSource) { return renderSource(source); }).join('');
     var typeLabel = item.entity_type || '';
-    var topic = ((item.sources || [])[0] || {}).topic || '';
+    var topic = sources.length ? (sources[0].topic || '') : '';
     var topicActions = topic ? '<button data-preview-topic-page="' + esc(topic) + '">' + esc(t('semantic.previewTopicPage')) + '</button><button data-publish-topic-page="' + esc(topic) + '">' + esc(t('semantic.publishTopicPage')) + '</button>' : '';
     var pageControls = '<div class="semantic-actions"><button data-view-in-graph data-object-kind="' + kind + '" data-object-id="' + esc(item.id) + '">' + esc(t('semantic.viewInGraph')) + '</button><button data-preview-object-page data-object-kind="' + kind + '" data-object-id="' + esc(item.id) + '">' + esc(t('semantic.previewTopicPage')) + '</button><button data-publish-object-page data-object-kind="' + kind + '" data-object-id="' + esc(item.id) + '">' + esc(t('semantic.publishTopicPage')) + '</button>' + topicActions + '</div>';
     var controls = kind === 'entity' ? renderEntityAliasControls(item) + pageControls : pageControls;
     var audit = renderAudit(item.audit || []);
-    var related = (item.related || []).map(function(relation: any) {
+    var related = (item.related || []).map(function(relation: SemanticDetailRelated) {
         return '<button class="semantic-related-object" data-open-semantic-kind="' + esc(relation.object_kind) + '" data-open-semantic-id="' + esc(relation.object_id) + '">' + esc(relation.relation_type) + ' · ' + esc(relation.object_name) + '</button>';
     }).join('');
     var relatedSection = '<section class="semantic-detail-section"><h3>' + esc(t('semantic.related')) + '</h3>' + (related || '<div class="semantic-empty">' + esc(t('semantic.empty')) + '</div>') + '</section>';
     detail.innerHTML = '<div class="semantic-detail-inner"><p class="semantic-detail-kicker">' + esc(kicker) + '</p><h2>' + esc(title) + '</h2>' + (description ? '<p class="semantic-detail-description">' + esc(description) + '</p>' : '') + '<div class="semantic-detail-meta"><span>' + esc(typeLabel) + '</span><span>' + Math.round((item.confidence || 0) * 100) + '%</span><span>' + esc(t('semantic.sources', { count: sources.length })) + '</span></div>' + controls + relatedSection + '<section class="semantic-detail-section"><h3>' + esc(t('semantic.sourceLocations')) + '</h3>' + (sourceHtml || '<div class="semantic-empty">' + esc(t('semantic.empty')) + '</div>') + '</section>' + audit + '</div>';
 }
 
-function renderEntityAliasControls(item: any) {
-    var aliases = (item.aliases || []).map(function(alias: any) { return '<span class="semantic-alias-chip">' + esc(alias) + '</span>'; }).join('');
+function renderEntityAliasControls(item: SemanticObjectDetail) {
+    var aliases = (item.aliases || []).map(function(alias: string) { return '<span class="semantic-alias-chip">' + esc(alias) + '</span>'; }).join('');
     return '<section class="semantic-detail-section"><h3>' + esc(t('semantic.aliases')) + '</h3><div class="semantic-aliases">' + (aliases || '<span class="semantic-muted">' + esc(t('semantic.noAliases')) + '</span>') + '</div><form class="semantic-alias-form"><input name="alias" required placeholder="' + esc(t('semantic.aliasPlaceholder')) + '"><button type="submit">' + esc(t('semantic.addAlias')) + '</button></form></section>';
 }
 
-function renderAudit(items: any) {
+function renderAudit(items: SemanticAuditEntry[]) {
     if (!items.length) return '';
-    return '<section class="semantic-detail-section semantic-audit"><h3>' + esc(t('semantic.auditTitle')) + '</h3>' + items.map(function(item: any) { return '<div><span>' + esc(t('semantic.auditActions.' + item.action)) + '</span><time>' + esc(item.created_at || '') + '</time></div>'; }).join('') + '</section>';
+    return '<section class="semantic-detail-section semantic-audit"><h3>' + esc(t('semantic.auditTitle')) + '</h3>' + items.map(function(item: SemanticAuditEntry) { return '<div><span>' + esc(t('semantic.auditActions.' + item.action)) + '</span><time>' + esc(item.created_at || '') + '</time></div>'; }).join('') + '</section>';
 }
 
-function renderSource(source: any) {
+function renderSource(source: SemanticDetailSource) {
     var heading = (source.heading_path || []).join(' › ');
     var label = (source.title || shortPath(source.path)) + (heading ? ' · ' + heading : '') + ' · L' + (source.start_line || 1);
     return '<article class="semantic-source-card"><div class="semantic-source-heading"><button class="semantic-source" data-open-path="' + esc(source.path) + '">' + esc(label) + '</button></div><blockquote>' + esc(source.excerpt || '') + '</blockquote></article>';
 }
 
-function renderLocalDetail(item: any) {
+function renderLocalDetail(item: SemanticWorkbenchItem) {
     if (_category === 'links') return renderLinkDetail(item);
 }
 
-function renderQualityDetail(item: any) {
+function renderQualityDetail(item: SemanticWorkbenchItem) {
     var detail = document.getElementById('semantic-workbench-detail');
     if (!detail) return;
     _activeDetail = item;
     _activeDetailKind = 'quality';
-    var candidates = (item.candidate_names || []).map(function(name: any, index: any) {
-        var candidateId = (item.candidate_ids || [])[index] || '';
+    var candidateIds = item.candidate_ids || [];
+    var candidates = (item.candidate_names || []).map(function(name: string, index: number) {
+        var candidateId = candidateIds[index] || '';
         return '<li>' + (candidateId ? '<button data-quality-merge-candidate="' + esc(candidateId) + '">' + esc(name) + '</button>' : esc(name)) + '</li>';
     }).join('');
     var action = item.status === 'pending'
@@ -353,20 +361,21 @@ function renderQualityDetail(item: any) {
     detail.innerHTML = '<div class="semantic-detail-inner"><p class="semantic-detail-kicker">' + esc(t('semantic.categories.quality')) + '</p><h2>' + esc(item.entity_name || '') + '</h2><div class="semantic-detail-meta"><span>' + esc(t('semantic.qualityRules.' + item.rule)) + '</span><span>' + esc(t('semantic.status.' + item.status)) + '</span><span>' + Math.round((item.confidence || 0) * 100) + '%</span></div><section class="semantic-detail-section"><h3>' + esc(t('semantic.qualityReason')) + '</h3><p>' + esc(item.reason || '') + '</p></section>' + (candidates ? '<section class="semantic-detail-section"><h3>' + esc(t('semantic.qualityCandidates')) + '</h3><ul>' + candidates + '</ul></section>' : '') + '<div class="semantic-actions"><button data-quality-open-entity="' + esc(item.entity_id) + '">' + esc(t('semantic.openEntity')) + '</button>' + inbox + action + '</div></div>';
 }
 
-function renderLinkDetail(item: any) {
+function renderLinkDetail(item: SemanticWorkbenchItem) {
     var detail = document.getElementById('semantic-workbench-detail');
+    if (!detail) return;
     var actions = item.status === 'pending' ? '<div class="semantic-actions"><button class="primary" data-link-action="confirm" data-from="' + esc(item.from) + '" data-to="' + esc(item.to) + '">' + esc(t('semantic.confirm')) + '</button><button data-link-action="reject" data-from="' + esc(item.from) + '" data-to="' + esc(item.to) + '">' + esc(t('semantic.reject')) + '</button></div>' : '';
-    (detail as HTMLElement).innerHTML = '<div class="semantic-detail-inner"><p class="semantic-detail-kicker">' + esc(t('semantic.categories.links')) + '</p><h2>' + esc(t('semantic.linkRelation')) + '</h2><p class="semantic-detail-description">' + esc(item.reason || t('semantic.related')) + '</p><div class="semantic-detail-meta"><span>' + esc(t('semantic.status.' + item.status)) + '</span>' + (item.has_reverse ? '<span class="semantic-reverse">↔ ' + esc(t('semantic.bidirectional')) + '</span>' : '') + '</div><div class="semantic-route"><button class="semantic-link-endpoint" data-open-path="' + esc(item.from) + '">' + esc(item.from) + '</button><span>→</span><button class="semantic-link-endpoint" data-open-path="' + esc(item.to) + '">' + esc(item.to) + '</button></div>' + actions + '</div>';
+    detail.innerHTML = '<div class="semantic-detail-inner"><p class="semantic-detail-kicker">' + esc(t('semantic.categories.links')) + '</p><h2>' + esc(t('semantic.linkRelation')) + '</h2><p class="semantic-detail-description">' + esc(item.reason || t('semantic.related')) + '</p><div class="semantic-detail-meta"><span>' + esc(t('semantic.status.' + item.status)) + '</span>' + (item.has_reverse ? '<span class="semantic-reverse">↔ ' + esc(t('semantic.bidirectional')) + '</span>' : '') + '</div><div class="semantic-route"><button class="semantic-link-endpoint" data-open-path="' + esc(item.from) + '">' + esc(item.from) + '</button><span>→</span><button class="semantic-link-endpoint" data-open-path="' + esc(item.to) + '">' + esc(item.to) + '</button></div>' + actions + '</div>';
 }
 
-function renderEmptyDetail(error?: any) {
+function renderEmptyDetail(error?: string) {
     var detail = document.getElementById('semantic-workbench-detail');
     if (!detail) return;
     if (error) {
         detail.innerHTML = '<div class="semantic-error">' + esc(error) + '</div>';
         return;
     }
-    var keys = ['documents', 'blocks', 'concepts', 'entities'];
+    var keys: Array<'documents' | 'blocks' | 'concepts' | 'entities'> = ['documents', 'blocks', 'concepts', 'entities'];
     var metrics = keys.map(function(key) {
         return '<div class="semantic-metric"><strong>' + esc(_overview[key] || 0) + '</strong><span>' + esc(t('semantic.metrics.' + key)) + '</span></div>';
     }).join('');
@@ -378,10 +387,10 @@ function renderEmptyDetail(error?: any) {
 // 「你的知识库」叙事卡片：把概览指标转译为用户语言（PRD §10.10.1：仅陈述事实数量，无任何评分/健康度）。
 // 主题覆盖数来自 get_semantic_overview；近 7 天新增来自 get_semantic_changes。
 // 某数据缺失时优雅降级（省略对应短语）。
-function narrativePhrases() {
-    var overview = _overview || {};
-    var phrases = [];
-    var topics = overview.topics_with_changes;
+function narrativePhrases(): string[] {
+    var overview = _overview;
+    var phrases: string[] = [];
+    var topics: number | string[] | undefined = overview.topics_with_changes;
     if (Array.isArray(topics)) topics = topics.length;
     if (typeof topics !== 'number' && typeof overview.topics === 'number') topics = overview.topics;
     if (typeof topics === 'number') {
@@ -420,24 +429,25 @@ function loadChanges() {
     });
 }
 
-function renderChanges(result: any) {
+function renderChanges(result: SemanticChangesResult) {
     var box = document.getElementById('semantic-changes');
     if (!box) return;
     var counts = result.counts || [];
     var items = result.items || [];
     var total = result.total || 0;
-    var summary: any = {};
-    counts.forEach(function(entry: any) {
-        summary[entry.change_kind] = (summary[entry.change_kind] || 0) + entry.count;
+    var summary: Record<string, number> = {};
+    counts.forEach(function(entry: SemanticChangeCount) {
+        var kind = entry.change_kind || '';
+        summary[kind] = (summary[kind] || 0) + (entry.count || 0);
     });
     _recentAdded = summary.added || 0;
     updateNarrativeText();
     var badgeOrder = ['added', 'updated', 'invalidated', 'removed'];
-    var badges = badgeOrder.filter(function(kind: any) { return summary[kind]; }).map(function(kind: any) {
+    var badges = badgeOrder.filter(function(kind: string) { return summary[kind]; }).map(function(kind: string) {
         return '<span class="semantic-change-badge semantic-change-' + kind + '">' + esc(t('semantic.changes.' + kind)) + ' ' + summary[kind] + '</span>';
     }).join('');
-    var rows = items.map(function(item: any) {
-        var objectLabel = t('semantic.changes.objects.' + item.object_kind) || item.object_kind;
+    var rows = items.map(function(item: SemanticChangeItem) {
+        var objectLabel = t('semantic.changes.objects.' + (item.object_kind || '')) || item.object_kind;
         var source = item.source_path ? '<span class="semantic-change-source">' + esc(item.source_path) + '</span>' : '';
         return '<li class="semantic-change-row"><span class="semantic-change-badge semantic-change-' + esc(item.change_kind) + '">' + esc(t('semantic.changes.' + item.change_kind)) + '</span><span class="semantic-change-kind">' + esc(objectLabel) + '</span><span class="semantic-change-label" title="' + esc(item.label || '') + '">' + esc(item.label || '') + '</span>' + source + '</li>';
     }).join('');
@@ -459,7 +469,7 @@ function loadOverview() {
     }).catch(function() {});
 }
 
-function renderCoverage(job: any) {
+function renderCoverage(job: SemanticCompileJob | null) {
     var coverage = document.getElementById('semantic-coverage');
     var button = document.getElementById('semantic-compile-all');
     var progress = document.getElementById('semantic-compile-progress');
@@ -474,9 +484,9 @@ function renderCoverage(job: any) {
     if (versionHint) {
         var pvs = _promptVersionStatus;
         if (pvs && pvs.prompt_version_stale) {
-            versionHint.textContent = t('semantic.versionHint', { version: pvs.prompt_version_latest });
+            versionHint.textContent = t('semantic.versionHint', { version: pvs.prompt_version_latest || '' });
             versionHint.hidden = false;
-            versionHint.title = t('semantic.versionHintTitle', { current: pvs.prompt_version, latest: pvs.prompt_version_latest });
+            versionHint.title = t('semantic.versionHintTitle', { current: pvs.prompt_version || '', latest: pvs.prompt_version_latest || '' });
         } else {
             versionHint.hidden = true;
         }
@@ -499,7 +509,7 @@ function startCompileAll() {
         scheduleCompilePoll();
     }).catch(function(error) {
         if (button) (button as HTMLButtonElement).disabled = false;
-        if (window.ToastModule) window.ToastModule.error(String(error.message || error));
+        if (window.ToastModule) window.ToastModule.error(errText(error));
     });
 }
 
@@ -518,105 +528,105 @@ function scheduleCompilePoll() {
     }, 1600);
 }
 
-function openSource(path: any) {
+function openSource(path?: string) {
     if (!path) return;
     deactivate();
     if (window.TreeModule && window.TreeModule.selectFile) window.TreeModule.selectFile(path, shortPath(path));
     else if (typeof window.showPreview === 'function') window.showPreview({ path: path });
 }
 
-function onDetailClick(event: any) {
-    var viewInGraph = event.target.closest('[data-view-in-graph]');
+function onDetailClick(event: MouseEvent) {
+    var target = event.target as Element | null;
+    if (!target) return;
+    var viewInGraph = closestButton(target, '[data-view-in-graph]');
     if (viewInGraph) {
         if (window.SemanticGraphModule && window.SemanticGraphModule.locateObject) {
-            window.SemanticGraphModule.locateObject(viewInGraph.dataset.objectKind, viewInGraph.dataset.objectId);
+            window.SemanticGraphModule.locateObject(viewInGraph.dataset.objectKind || '', viewInGraph.dataset.objectId || '');
         }
         return;
     }
-    var relatedObject = event.target.closest('[data-open-semantic-kind]');
+    var relatedObject = closestButton(target, '[data-open-semantic-kind]');
     if (relatedObject) {
-        openObject(relatedObject.dataset.openSemanticKind, relatedObject.dataset.openSemanticId);
+        openObject(relatedObject.dataset.openSemanticKind || '', relatedObject.dataset.openSemanticId);
         return;
     }
-    var source = event.target.closest('[data-open-path]');
+    var source = closestButton(target, '[data-open-path]');
     if (source) return openSource(source.dataset.openPath);
-    var previewTopic = event.target.closest('[data-preview-topic-page]');
+    var previewTopic = closestButton(target, '[data-preview-topic-page]');
     if (previewTopic && window.api.getSemanticTopicWikiPage) {
         var previewButton = previewTopic;
         previewButton.disabled = true;
-        window.api.getSemanticTopicWikiPage(previewButton.dataset.previewTopicPage).then(function(result) {
+        window.api.getSemanticTopicWikiPage(previewButton.dataset.previewTopicPage || '').then(function(result) {
             if (!result || !result.success) throw new Error((result && result.message) || t('common.unknownError'));
             var detail = document.getElementById('semantic-workbench-detail');
             if (detail) detail.innerHTML = '<div class="semantic-detail-inner"><p class="semantic-detail-kicker">' + esc(t('semantic.topicPagePreview')) + '</p><h2>' + esc(result.topic) + '</h2><pre class="semantic-topic-page-preview">' + esc(result.content || '') + '</pre></div>';
         }).catch(function(error) {
-            if (window.ToastModule) window.ToastModule.error(String(error.message || error));
+            if (window.ToastModule) window.ToastModule.error(errText(error));
         }).finally(function() { previewButton.disabled = false; });
         return;
     }
-    var previewObject = event.target.closest('[data-preview-object-page]');
+    var previewObject = closestButton(target, '[data-preview-object-page]');
     if (previewObject && window.api.getSemanticObjectWikiPage) {
-        window.api.getSemanticObjectWikiPage(previewObject.dataset.objectKind, previewObject.dataset.objectId).then(function(result) {
+        window.api.getSemanticObjectWikiPage(previewObject.dataset.objectKind || '', previewObject.dataset.objectId || '').then(function(result) {
             if (!result || !result.success) throw new Error((result && result.message) || t('common.unknownError'));
             var detail = document.getElementById('semantic-workbench-detail');
             if (detail) detail.innerHTML = '<div class="semantic-detail-inner"><pre class="semantic-topic-page-preview">' + esc(result.content || '') + '</pre></div>';
-        }).catch(function(error) { if (window.ToastModule) window.ToastModule.error(String(error.message || error)); });
+        }).catch(function(error) { if (window.ToastModule) window.ToastModule.error(errText(error)); });
         return;
     }
-    var publishObject = event.target.closest('[data-publish-object-page]');
+    var publishObject = closestButton(target, '[data-publish-object-page]');
     if (publishObject && window.api.publishSemanticObjectWikiPage) {
-        window.api.publishSemanticObjectWikiPage(publishObject.dataset.objectKind, publishObject.dataset.objectId).then(function(result) {
+        window.api.publishSemanticObjectWikiPage(publishObject.dataset.objectKind || '', publishObject.dataset.objectId || '').then(function(result) {
             if (!result || !result.success) throw new Error((result && result.message) || t('common.unknownError'));
             if (window.ToastModule) window.ToastModule.success(t('semantic.topicPagePublished'));
-        }).catch(function(error) { if (window.ToastModule) window.ToastModule.error(String(error.message || error)); });
+        }).catch(function(error) { if (window.ToastModule) window.ToastModule.error(errText(error)); });
         return;
     }
-    var publishTopic = event.target.closest('[data-publish-topic-page]');
+    var publishTopic = closestButton(target, '[data-publish-topic-page]');
     if (publishTopic && window.api.publishSemanticTopicWikiPage) {
         var publishButton = publishTopic;
         publishButton.disabled = true;
-        window.api.publishSemanticTopicWikiPage(publishButton.dataset.publishTopicPage).then(function(result) {
+        window.api.publishSemanticTopicWikiPage(publishButton.dataset.publishTopicPage || '').then(function(result) {
             if (!result || !result.success) throw new Error((result && result.message) || t('common.unknownError'));
             if (window.ToastModule) window.ToastModule.success(t('semantic.topicPagePublished'));
         }).catch(function(error) {
-            if (window.ToastModule) window.ToastModule.error(String(error.message || error));
+            if (window.ToastModule) window.ToastModule.error(errText(error));
         }).finally(function() { publishButton.disabled = false; });
         return;
     }
-    var qualityEntity = event.target.closest('[data-quality-open-entity]');
+    var qualityEntity = closestButton(target, '[data-quality-open-entity]');
     if (qualityEntity) {
         _category = 'objects';
         _objectKind = 'entities';
         show('objects');
-        if ((window.api as any).getSemanticDetail) {
-            loadDetail({ id: qualityEntity.dataset.qualityOpenEntity });
-        }
+        loadDetail({ id: qualityEntity.dataset.qualityOpenEntity });
         return;
     }
-    var quality = event.target.closest('[data-quality-id]');
+    const quality = closestButton(target, '[data-quality-id]');
     if (quality && window.api.reviewSemanticEntityQuality) {
         quality.disabled = true;
-        window.api.reviewSemanticEntityQuality(quality.dataset.qualityId, quality.dataset.qualityStatus).then(function(result) {
+        window.api.reviewSemanticEntityQuality(quality.dataset.qualityId || '', quality.dataset.qualityStatus || '').then(function(result) {
             if (!result || !result.success) throw new Error((result && result.message) || t('common.unknownError'));
             loadList();
         }).catch(function(error) {
             quality.disabled = false;
-            if (window.ToastModule) window.ToastModule.error(String(error.message || error));
+            if (window.ToastModule) window.ToastModule.error(errText(error));
         });
         return;
     }
-    var enqueueQuality = event.target.closest('[data-quality-enqueue]');
+    const enqueueQuality = closestButton(target, '[data-quality-enqueue]');
     if (enqueueQuality && window.api.enqueueSemanticEntityQuality) {
         enqueueQuality.disabled = true;
-        window.api.enqueueSemanticEntityQuality(enqueueQuality.dataset.qualityEnqueue).then(function(result) {
+        window.api.enqueueSemanticEntityQuality(enqueueQuality.dataset.qualityEnqueue || '').then(function(result) {
             if (!result || !result.success) throw new Error((result && result.message) || t('common.unknownError'));
             if (window.ToastModule) window.ToastModule.success(t('semantic.qualityAddedToInbox'));
         }).catch(function(error) {
             enqueueQuality.disabled = false;
-            if (window.ToastModule) window.ToastModule.error(String(error.message || error));
+            if (window.ToastModule) window.ToastModule.error(errText(error));
         });
         return;
     }
-    var enqueueAllCrossKind = event.target.closest('[data-quality-enqueue-all-cross-kind]');
+    const enqueueAllCrossKind = closestButton(target, '[data-quality-enqueue-all-cross-kind]');
     if (enqueueAllCrossKind && window.api.enqueueCrossKindSemanticMerges) {
         enqueueAllCrossKind.disabled = true;
         window.api.enqueueCrossKindSemanticMerges().then(function(result) {
@@ -624,11 +634,11 @@ function onDetailClick(event: any) {
             if (window.ToastModule) window.ToastModule.success(t('semantic.enqueueAllCrossKindDone', { count: result.count || 0 }));
         }).catch(function(error) {
             enqueueAllCrossKind.disabled = false;
-            if (window.ToastModule) window.ToastModule.error(String(error.message || error));
+            if (window.ToastModule) window.ToastModule.error(errText(error));
         });
         return;
     }
-    var resolveCrossKind = event.target.closest('[data-quality-resolve-cross-kind]');
+    const resolveCrossKind = closestButton(target, '[data-quality-resolve-cross-kind]');
     if (resolveCrossKind && window.api.resolveCrossKindMerges) {
         if (!window.confirm(t('semantic.resolveAllCrossKindConfirm'))) return;
         resolveCrossKind.disabled = true;
@@ -639,62 +649,67 @@ function onDetailClick(event: any) {
             loadList();
         }).catch(function(error) {
             resolveCrossKind.disabled = false;
-            if (window.ToastModule) window.ToastModule.error(String(error.message || error));
+            if (window.ToastModule) window.ToastModule.error(errText(error));
         });
         return;
     }
-    var mergeCandidate = event.target.closest('[data-quality-merge-candidate]');
-    if (mergeCandidate && _activeDetail && window.api.getSemanticEntityMergePreview) {
+    const mergeCandidate = closestButton(target, '[data-quality-merge-candidate]');
+    if (mergeCandidate && _activeDetail && _activeDetail.entity_id && window.api.getSemanticEntityMergePreview) {
+        var activeEntityId = _activeDetail.entity_id;
         mergeCandidate.disabled = true;
-        window.api.getSemanticEntityMergePreview(_activeDetail.entity_id, mergeCandidate.dataset.qualityMergeCandidate).then(function(result) {
+        window.api.getSemanticEntityMergePreview(activeEntityId, mergeCandidate.dataset.qualityMergeCandidate || '').then(function(result) {
             if (!result || !result.success) throw new Error((result && result.message) || t('common.unknownError'));
             var source = result.source || {};
-            var target = result.target || {};
+            var targetObject = result.target || {};
             var impact = result.impact || {};
             var sourceImpact = impact[source.id] || {};
-            var targetImpact = impact[target.id] || {};
+            var targetImpact = impact[targetObject.id] || {};
             var detail = document.getElementById('semantic-workbench-detail');
-            if (detail) detail.innerHTML = '<div class="semantic-detail-inner"><p class="semantic-detail-kicker">' + esc(t('semantic.mergePreview')) + '</p><h2>' + esc(source.canonical_name || '') + ' → ' + esc(target.canonical_name || '') + '</h2><p class="semantic-detail-description">' + esc(result.message || '') + '</p><section class="semantic-detail-section"><h3>' + esc(t('semantic.mergeImpact')) + '</h3><div class="semantic-route"><span>' + esc(source.canonical_name || '') + ' · ' + esc(t('semantic.mergeImpactSummary', { mentions: sourceImpact.mentions || 0, aliases: (sourceImpact.aliases || []).length, relations: sourceImpact.relations || 0 })) + '</span><span>→</span><span>' + esc(target.canonical_name || '') + ' · ' + esc(t('semantic.mergeImpactSummary', { mentions: targetImpact.mentions || 0, aliases: (targetImpact.aliases || []).length, relations: targetImpact.relations || 0 })) + '</span></div></section><div class="semantic-actions"><button class="danger" data-confirm-entity-merge data-merge-source="' + esc(source.id) + '" data-merge-target="' + esc(target.id) + '">' + esc(t('semantic.confirmEntityMerge')) + '</button></div></div>';
+            if (detail) detail.innerHTML = '<div class="semantic-detail-inner"><p class="semantic-detail-kicker">' + esc(t('semantic.mergePreview')) + '</p><h2>' + esc(source.canonical_name || '') + ' → ' + esc(targetObject.canonical_name || '') + '</h2><p class="semantic-detail-description">' + esc(result.message || '') + '</p><section class="semantic-detail-section"><h3>' + esc(t('semantic.mergeImpact')) + '</h3><div class="semantic-route"><span>' + esc(source.canonical_name || '') + ' · ' + esc(t('semantic.mergeImpactSummary', { mentions: sourceImpact.mentions || 0, aliases: (sourceImpact.aliases || []).length, relations: sourceImpact.relations || 0 })) + '</span><span>→</span><span>' + esc(targetObject.canonical_name || '') + ' · ' + esc(t('semantic.mergeImpactSummary', { mentions: targetImpact.mentions || 0, aliases: (targetImpact.aliases || []).length, relations: targetImpact.relations || 0 })) + '</span></div></section><div class="semantic-actions"><button class="danger" data-confirm-entity-merge data-merge-source="' + esc(source.id) + '" data-merge-target="' + esc(targetObject.id) + '">' + esc(t('semantic.confirmEntityMerge')) + '</button></div></div>';
         }).catch(function(error) {
             mergeCandidate.disabled = false;
-            if (window.ToastModule) window.ToastModule.error(String(error.message || error));
+            if (window.ToastModule) window.ToastModule.error(errText(error));
         });
         return;
     }
-    var confirmMerge = event.target.closest('[data-confirm-entity-merge]');
+    const confirmMerge = closestButton(target, '[data-confirm-entity-merge]');
     if (confirmMerge && window.api.mergeSemanticEntities) {
         if (!window.confirm(t('semantic.confirmEntityMergeWarning'))) return;
         confirmMerge.disabled = true;
-        window.api.mergeSemanticEntities(confirmMerge.dataset.mergeSource, confirmMerge.dataset.mergeTarget).then(function(result) {
+        window.api.mergeSemanticEntities(confirmMerge.dataset.mergeSource || '', confirmMerge.dataset.mergeTarget || '').then(function(result) {
             if (!result || !result.success) throw new Error((result && result.message) || t('common.unknownError'));
             if (window.ToastModule) window.ToastModule.success(result.message || t('semantic.entityMerged'));
             show('objects');
         }).catch(function(error) {
             confirmMerge.disabled = false;
-            if (window.ToastModule) window.ToastModule.error(String(error.message || error));
+            if (window.ToastModule) window.ToastModule.error(errText(error));
         });
         return;
     }
-    var link = event.target.closest('[data-link-action]');
+    const link = closestButton(target, '[data-link-action]');
     if (!link) return;
     link.disabled = true;
-    var promise = link.dataset.linkAction === 'confirm' ? window.api.confirmLink(link.dataset.from, link.dataset.to) : window.api.rejectLink(link.dataset.from, link.dataset.to);
+    var promise = link.dataset.linkAction === 'confirm' ? window.api.confirmLink(link.dataset.from || '', link.dataset.to || '') : window.api.rejectLink(link.dataset.from || '', link.dataset.to || '');
     promise.then(loadList).catch(function(error) {
         link.disabled = false;
-        if (window.ToastModule) window.ToastModule.error(String(error.message || error));
+        if (window.ToastModule) window.ToastModule.error(errText(error));
     });
 }
 
-function onDetailSubmit(event: any) {
-    var aliasForm = event.target.closest('.semantic-alias-form');
-    if (aliasForm && _activeDetail && window.api.addSemanticEntityAlias) {
+function onDetailSubmit(event: SubmitEvent) {
+    var target = event.target as Element | null;
+    if (!target) return;
+    var aliasForm = target.closest('.semantic-alias-form') as HTMLFormElement | null;
+    if (aliasForm && _activeDetail && _activeDetail.id && window.api.addSemanticEntityAlias) {
         event.preventDefault();
-        var alias = aliasForm.elements.alias.value.trim();
+        var activeId = _activeDetail.id;
+        var aliasInput = aliasForm.elements.namedItem('alias') as HTMLInputElement | null;
+        var alias = aliasInput ? aliasInput.value.trim() : '';
         if (!alias) return;
-        window.api.addSemanticEntityAlias(_activeDetail.id, alias).then(function(result) {
+        window.api.addSemanticEntityAlias(activeId, alias).then(function(result) {
             if (!result || !result.success) throw new Error(result && result.message ? result.message : t('common.unknownError'));
-            loadDetail(_activeDetail);
-        }).catch(function(error) { if (window.ToastModule) window.ToastModule.error(String(error.message || error)); });
+            loadDetail({ id: activeId });
+        }).catch(function(error) { if (window.ToastModule) window.ToastModule.error(errText(error)); });
     }
 }
 
@@ -711,7 +726,7 @@ function applyVisibilityConfig() {
     }
 }
 
-function applyVisibilityConfigWith(ui: any) {
+function applyVisibilityConfigWith(ui: UiConfig) {
     if (!ui) return;
     // localStorage 优先（后端不再持久化这三个键，仅作迁移期兜底）
     if (window.SettingsSemantic && window.SettingsSemantic.readSemanticWorkbenchPrefs) {
@@ -729,17 +744,17 @@ function applyVisibilityConfigWith(ui: any) {
     }
     // 只认侧栏真实存在的类别：历史配置里可能留着已下线的 tab 值，
     // 直接照单渲染会把所有入口隐藏掉。
-    var available: any = [];
+    var available: string[] = [];
     document.querySelectorAll('#semantic-categories [data-category]').forEach(function(button) {
-        available.push((button as HTMLElement).dataset.category);
+        available.push((button as HTMLElement).dataset.category || '');
     });
-    var tabs = (Array.isArray(ui.semantic_workbench_tabs) ? ui.semantic_workbench_tabs : []).filter(function(tab: any) {
+    var tabs: string[] = (Array.isArray(ui.semantic_workbench_tabs) ? ui.semantic_workbench_tabs : []).filter(function(tab: string) {
         return available.indexOf(tab) !== -1;
     });
     if (!tabs.length) tabs = available.slice();
     _enabledCategories = tabs.slice();
-    var visible: any = {};
-    tabs.forEach(function(tab: any) { visible[tab] = true; });
+    var visible: Record<string, boolean> = {};
+    tabs.forEach(function(tab: string) { visible[tab] = true; });
     document.querySelectorAll('#semantic-categories [data-category]').forEach(function(button) {
         (button as HTMLElement).style.display = visible[(button as HTMLElement).dataset.category as string] ? '' : 'none';
     });
@@ -763,18 +778,21 @@ function applyVisibilityConfigWith(ui: any) {
 
 function init() {
     var categories = document.getElementById('semantic-categories');
-    if (categories) categories.addEventListener('click', function(event) {
-        var button = (event.target as Element).closest('[data-category]');
-        if (button) setCategory((button as HTMLElement).dataset.category);
+    if (categories) categories.addEventListener('click', function(event: MouseEvent) {
+        var target = event.target as Element | null;
+        var button = target ? target.closest('[data-category]') : null;
+        if (button) setCategory((button as HTMLElement).dataset.category || '');
     });
     var objectSwitch = document.getElementById('semantic-object-switch');
-    if (objectSwitch) objectSwitch.addEventListener('click', function(event) {
-        var button = (event.target as Element).closest('[data-object-kind]');
-        if (button) setObjectKind((button as HTMLElement).dataset.objectKind);
+    if (objectSwitch) objectSwitch.addEventListener('click', function(event: MouseEvent) {
+        var target = event.target as Element | null;
+        var button = target ? target.closest('[data-object-kind]') : null;
+        if (button) setObjectKind((button as HTMLElement).dataset.objectKind || '');
     });
     var list = document.getElementById('semantic-workbench-list');
-    if (list) list.addEventListener('click', function(event) {
-        var button = (event.target as Element).closest('[data-semantic-index]');
+    if (list) list.addEventListener('click', function(event: MouseEvent) {
+        var target = event.target as Element | null;
+        var button = target ? target.closest('[data-semantic-index]') : null;
         if (button) selectItem(Number((button as HTMLElement).dataset.semanticIndex));
     });
     var detail = document.getElementById('semantic-workbench-detail');

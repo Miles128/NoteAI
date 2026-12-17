@@ -379,6 +379,10 @@ class RagHandler(BaseHandler):
         if err:
             return err
 
+        from sidecar.rag.degrade_stats import snapshot as degrade_snapshot
+
+        degraded_stats = degrade_snapshot()
+
         from sidecar.ingest_pipeline import load_ingest_state
         from sidecar.rag.index import cached_manifest, count_indexed_chunks, index_exists, manifest_path
 
@@ -442,6 +446,7 @@ class RagHandler(BaseHandler):
                 "is_building": is_building,
                 "percent": percent,
                 "stage": ingest_state.get("stage") if is_building else None,
+                "degraded_stats": degraded_stats,
             }
         except Exception as e:
             return {"success": False, "message": str(e)}

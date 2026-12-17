@@ -106,7 +106,7 @@ def rebuild_search_indices(
     metadata = _empty_metadata()
     for chunk in corpus:
         _update_metadata_index(metadata, chunk, mode="add")
-    _save_metadata(workspace, metadata)
+    _save_metadata(workspace, metadata, replace_files=True)
 
     if progress_callback:
         progress_callback(total, total, "重建 FTS 索引")

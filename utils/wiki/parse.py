@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import TypedDict
 
 from config import config
-from config.constants import TOPIC_SEP
+from config.constants import ABSTRACT_FOLDER, TOPIC_SEP
 from utils.logger import logger
 
 # ---------------------------------------------------------------------------
@@ -33,7 +33,7 @@ def _get_wiki_path(workspace_str=None):
     if not workspace_str:
         return None
     ws = Path(workspace_str)
-    new_path = ws / "wiki" / "WIKI.md"
+    new_path = ws / ABSTRACT_FOLDER / "WIKI.md"
     if new_path.exists():
         return new_path
     old_path = ws / "WIKI.md"

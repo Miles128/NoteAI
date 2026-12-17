@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from config.settings import ABSTRACT_FOLDER, NOTES_FOLDER, RAW_FOLDER
 from sidecar.cli_agent.base import BaseCliAgent
 from sidecar.cli_agent.workspace_bounds import append_workspace_boundary, boundary_block
 
@@ -41,9 +42,9 @@ class OpenCodeAgent(BaseCliAgent):
     @staticmethod
     def enrich_prompt(prompt: str, workspace: Path) -> str:
         """为 OpenCode 注入工作区上下文，避免在错误目录搜索笔记。"""
-        notes = workspace / "Notes"
-        wiki = workspace / "wiki"
-        raw = workspace / "Raw"
+        notes = workspace / NOTES_FOLDER
+        wiki = workspace / ABSTRACT_FOLDER
+        raw = workspace / RAW_FOLDER
         return (
             "[NoteAI 工作区上下文]\n"
             f"- 工作区根目录: {workspace}\n"

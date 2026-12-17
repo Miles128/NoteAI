@@ -354,18 +354,18 @@ Phase 1 固定支持以下对象，不允许模型自由扩展类型：
 | `CONTRADICTS` | 冲突 | 对称 | 说法冲突、互相否定 | 人工 / 高置信候选 |
 | `SUPPORTS` | 支持 | 有向 | 论据支持结论 | 人工 / 高置信候选 |
 | `MENTIONED_IN` | 出现于 | 对象 → 文档 | 出现位置 | 规则派生 |
-| `RELATED_TO` | 相关 | 对称 | 兜底，无法归类时使用 | 规则派生，占比受限 |
 
-**对称与存储**：`SAME_AS`、`COMPARES_WITH`、`CONTRADICTS`、`RELATED_TO` 为对称关系，只存一份（`source_id < target_id`），查询时双向展开；`PRECEDES` 不另存反向边。
+**对称与存储**：`SAME_AS`、`COMPARES_WITH`、`CONTRADICTS` 为对称关系，只存一份（`source_id < target_id`），查询时双向展开；`PRECEDES` 不另存反向边。
 
 **写入分级**：
 
-- 规则派生：`MENTIONED_IN`、`RELATED_TO`，不调用 LLM。
+- 规则派生：`MENTIONED_IN`，不调用 LLM。
 - LLM 抽取：表中前 8 类，只允许同一 Block 内两个已抽取对象之间建边；每条边必须携带 `evidence_text`，去空白后须为来源 Block 正文子串，否则整条丢弃；单 Block 关系上限 8 条；`CAUSES` 一律以 `pending` 写入，人工确认后生效。
 - 人工与流程：`SAME_AS` 由实体合并流程产生；`COMPARES_WITH`、`CONTRADICTS`、`SUPPORTS` 只在人工标注或高置信候选时产生。`SUPPORTS` 指向 Claim，Claim 层未启用时不产生该边。
 
 **不建边的内容**：
 
+- 共现不建边：任意两个同块出现的对象都能"相关"，没有语义信息量（`RELATED_TO` 已于 2026-12-18 下线）。
 - 相似度只在检索时计算并用于排序，不落库为边；embedding 升级会让固化边成批失效，且会导致图趋向全连接。
 - 作者、组织、地点、指标、属性值等属于对象字段；主题归属使用 `documents.topic`，均不建边。
 - 笔记之间的显式引用继续由 `.links.json` 链接索引承载，不进入语义边表。
@@ -374,15 +374,14 @@ Phase 1 固定支持以下对象，不允许模型自由扩展类型：
 
 **查询闸门**：
 
-- 邻居导航：全部 14 类，`pending` 边淡化展示。
-- 两节点最短路：排除 `RELATED_TO`、`COMPARES_WITH`、`SAME_AS`、`CONTRADICTS`、`SUPPORTS`。
+- 邻居导航：全部 13 类，`pending` 边淡化展示。
+- 两节点最短路：排除 `COMPARES_WITH`、`SAME_AS`、`CONTRADICTS`、`SUPPORTS`。
 - 传递闭包：仅 `IS_A`、`PART_OF`，深度不超过 5。
 - RAG 证据扩展：仅 `MENTIONED_IN` 与 `active` 的 8 类抽取关系。
-- `RELATED_TO` 占全部边的比例超过 20% 时告警。
 
 **旧类型处理**：删除 `DEFINED_BY`（定义出处由 `MENTIONED_IN` 的证据块承担）；`INSTANCE_OF` 并入 `IS_A`；`MADE_OF`、`MEMBER_OF`、`STEP_OF` 并入 `PART_OF`；`DEPENDS_ON`、`CAPABLE_OF` 并入 `USES`；`USED_FOR` 并入 `APPLIES_TO`；`ENABLES`、`MOTIVATED_BY` 并入 `CAUSES`；`BASED_ON`、`EXTENDS`、`IMPLIES`、`REPLACES` 并入 `DERIVES_FROM`；`SYNONYM_OF`、`ALIAS_OF`、`CLOSE_MATCH` 并入 `SAME_AS`；`CONTRASTS_WITH`、`OPPOSITE_OF` 并入 `COMPARES_WITH`；`CITES` 交给链接索引。
 
-**Phase 1 范围**：只实现 `MENTIONED_IN`、`RELATED_TO` 两条结构边与主题归属（文档字段）；LLM 关系抽取从 Phase 2 启用，其余关系按阶段逐步放开。
+**Phase 1 范围**：只实现 `MENTIONED_IN` 结构边与主题归属（文档字段）；LLM 关系抽取从 Phase 2 启用，其余关系按阶段逐步放开。
 
 每个正式 Claim 必须包含：规范化陈述、适用范围、`conclusion` 或 `hypothesis` 类型、抽取置信度、至少一个 Evidence、来源文档 ID 和来源块 ID。置信度表示抽取可靠程度，不表示命题为真的概率。
 

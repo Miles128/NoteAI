@@ -5,8 +5,10 @@ from __future__ import annotations
 from pathlib import Path
 
 from config import config
+from sidecar.rag import degrade_stats
 from sidecar.rag.chat_stream import RagChatChunkBatcher
 from sidecar.rag.question_shape import classify_question_shape
+from utils.error_handler import log_exception
 from utils.logger import logger
 
 _SKELETON_SOURCE_TYPES = frozenset({"survey"})
@@ -126,6 +128,16 @@ def answer_without_retrieval(handler, question: str, compressed_history: str, *,
     return handler._finish_chat(question, answer, citations=citations)
 
 
+def _note_injection_failure(retrieval_debug: dict | None, channel: str, error: Exception) -> None:
+    """结构化语义注入失败：计入降级统计并标记到本次检索 debug。"""
+    if isinstance(retrieval_debug, dict):
+        degraded = retrieval_debug.setdefault("degraded", [])
+        if channel not in degraded:
+            degraded.append(channel)
+    degrade_stats.record(channel, error)
+    log_exception(f"[rag/{channel}] injection failed", error, level="warning", logger=logger)
+
+
 def answer_with_rag(handler, params, question: str, compressed_history: str, *, intent: str = "workspace") -> dict:
     cls = type(handler)
     from prompts import RAG_CHAT_PROMPT
@@ -173,9 +185,9 @@ def answer_with_rag(handler, params, question: str, compressed_history: str, *, 
 
         object_items = retrieve_object_context(config.workspace_path, question, topics=topics, tags=tags)
     except Exception as e:
-        logger.warning(f"[rag/object_context] injection failed: {e}")
+        _note_injection_failure(retrieval_debug, "object_context", e)
 
-    # 关系证据：从命中对象出发取 1 跳类型化关系（排除 RELATED_TO 等兜底边）。
+    # 关系证据：从命中对象出发取 1 跳类型化关系（排除 MENTIONED_IN 结构边）。
     # 与对象层同属结构化语义证据，随 rag_semantic_objects_v2 一起启停。
     relation_items: list[dict] = []
     if bool(getattr(config, "rag_semantic_objects_v2", True)) and object_items:
@@ -184,7 +196,7 @@ def answer_with_rag(handler, params, question: str, compressed_history: str, *, 
 
             relation_items = retrieve_relation_context(config.workspace_path, object_items)
         except Exception as e:
-            logger.warning(f"[rag/relation_context] injection failed: {e}")
+            _note_injection_failure(retrieval_debug, "relation_context", e)
 
     # 关系路径：从同一批焦点对象出发的 2 跳串联（A→B→C），默认关闭。
     path_items: list[dict] = []
@@ -194,7 +206,7 @@ def answer_with_rag(handler, params, question: str, compressed_history: str, *, 
 
             path_items = retrieve_relation_paths(config.workspace_path, object_items)
         except Exception as e:
-            logger.warning(f"[rag/relation_paths] injection failed: {e}")
+            _note_injection_failure(retrieval_debug, "relation_paths", e)
 
     question_shape = classify_question_shape(question)
 
@@ -206,7 +218,7 @@ def answer_with_rag(handler, params, question: str, compressed_history: str, *, 
 
             topic_overview = build_topic_overview(config.workspace_path)
         except Exception as e:
-            logger.warning(f"[rag/topic_overview] injection failed: {e}")
+            _note_injection_failure(retrieval_debug, "topic_overview", e)
 
     # v2：对象独立编号 O1..On，只用于定位与命名，不占用原文 [n] 编号；
     # 关闭开关则回退为旧行为（对象混入【可引用原文】）。

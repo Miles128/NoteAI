@@ -610,7 +610,7 @@ class SemanticHandler(BaseHandler):
         router.register("review_semantic_entity_quality", self._review_entity_quality)
         router.register("enqueue_semantic_entity_quality", self._enqueue_entity_quality)
         router.register("enqueue_cross_kind_semantic_merges", self._enqueue_cross_kind_merges)
-        router.register("resolve_cross_kind_merges", self._resolve_cross_kind_merges)
+        router.register("resolve_cross_kind_merges", self._resolve_cross_kind_merges, slow=True)
         router.register("get_semantic_entity_merge_preview", self._get_entity_merge_preview)
         router.register("merge_semantic_entities", self._merge_entities)
         router.register("add_semantic_entity_alias", self._add_entity_alias)
@@ -627,13 +627,13 @@ class SemanticHandler(BaseHandler):
         router.register("export_semantic_graph", self._export_semantic_graph)
 
     def _get_relation_types(self, _params):
-        """固定 14 类语义关系定义（只读）。"""
+        """固定 13 类语义关系定义（只读）。"""
         from sidecar.semantic.relation_types import describe_relation_types
 
         return {"success": True, "types": describe_relation_types()}
 
     def _get_semantic_neighbors(self, params):
-        """一跳邻居（全部 14 类，pending 默认保留）。"""
+        """一跳邻居（全部 13 类，pending 默认保留）。"""
         from sidecar.semantic.paths import get_neighbors
 
         store = self._store()
@@ -727,7 +727,6 @@ class SemanticHandler(BaseHandler):
                 scope=str(params.get("scope", "all") or "all"),
                 filter_path=str(params.get("filter", "") or ""),
                 limit=params.get("limit", 80),
-                min_share=params.get("min_share", 2),
                 include_docs=bool(params.get("include_docs", False)),
                 max_docs=params.get("max_docs", 60),
                 center_id=str(params.get("center_id", "") or ""),

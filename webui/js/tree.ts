@@ -1,13 +1,13 @@
 (function() { 'use strict';
 
 var treeExpandedState = window.AppState.treeExpandedState;
-var selectedFilePath: any = null;
-var selectedFileName: any = null;
-var _activeTreeItem: any = null;
+var selectedFilePath: string | null = null;
+var selectedFileName: string | null = null;
+var _activeTreeItem: Element | null = null;
 
 var Icons = window.Icons as { get(name: string, size?: number): string };
 
-function setSelectedFile(path: any, name: any) {
+function setSelectedFile(path: string | null, name: string | null) {
     selectedFilePath = path;
     selectedFileName = name;
     window.AppState.selectedFilePath = path;
@@ -35,7 +35,7 @@ function isTreeFileCountEnabled() {
     return !!window.Storage.getItem(window.Storage.KEYS.TREE_SHOW_FILE_COUNT, false, { silent: true });
 }
 
-function setTreeFileCountEnabled(enabled: any) {
+function setTreeFileCountEnabled(enabled: boolean) {
     window.Storage.setItem(window.Storage.KEYS.TREE_SHOW_FILE_COUNT, !!enabled);
     refreshTreeDisplay();
 }
@@ -48,14 +48,14 @@ function refreshTreeDisplay() {
     renderVirtualTree(container);
 }
 
-function _treeFileCountForNode(node: any) {
+function _treeFileCountForNode(node: WorkspaceTreeNode) {
     if (node.file_count != null && Number.isFinite(Number(node.file_count))) {
         return Number(node.file_count);
     }
     return _countFilesInTreeNode(node);
 }
 
-function _countFilesInTreeNode(node: any) {
+function _countFilesInTreeNode(node: WorkspaceTreeNode) {
     if (!node || node.type !== 'folder') return 0;
     var count = 0;
     if (node.children) {
@@ -68,22 +68,22 @@ function _countFilesInTreeNode(node: any) {
     return count;
 }
 
-function _buildTreeFileCountMap(treeData: any) {
+function _buildTreeFileCountMap(treeData: WorkspaceTreeNode[]) {
     var map: Record<string, number> = {};
-    function walk(nodes: any) {
+    function walk(nodes: WorkspaceTreeNode[]) {
         if (!nodes) return;
         for (var i = 0; i < nodes.length; i++) {
             var node = nodes[i];
             if (node.type !== 'folder') continue;
             map[node.path] = _treeFileCountForNode(node);
-            walk(node.children);
+            if (node.children) walk(node.children);
         }
     }
     walk(treeData);
     return map;
 }
 
-function _treeFileCountBadge(count: any) {
+function _treeFileCountBadge(count: number) {
     if (!isTreeFileCountEnabled()) return '';
     var n = Number(count);
     if (!Number.isFinite(n) || n < 0) n = 0;
@@ -101,7 +101,7 @@ function initTreeFileCountSetting() {
     });
 }
 
-function toggleTreeFolder(element: any) {
+function toggleTreeFolder(element: HTMLElement) {
     var children = element.nextElementSibling;
     if (!children || !children.classList.contains('tree-children')) return;
 
@@ -124,15 +124,17 @@ function toggleTreeFolder(element: any) {
     }
 }
 
-function setActiveTreeItem(itemEl: any) {
+function setActiveTreeItem(itemEl: Element | null) {
     if (_activeTreeItem) _activeTreeItem.classList.remove('is-active');
     _activeTreeItem = itemEl;
     if (itemEl) itemEl.classList.add('is-active');
 }
 
-function formatModifiedTime(modified: any) {
+function formatModifiedTime(modified: string | number) {
     if (!modified) return '';
-    var d = new Date(modified * 1000);
+    var ts = typeof modified === 'number' ? modified : Number(modified);
+    if (!Number.isFinite(ts)) return '';
+    var d = new Date(ts * 1000);
     if (isNaN(d.getTime())) return '';
     var now = new Date();
     var diff = now.getTime() - d.getTime();
@@ -148,12 +150,12 @@ function formatModifiedTime(modified: any) {
     return d.getFullYear() + '/' + m + '/' + day;
 }
 
-function showTreeContextMenu(e: any, itemEl: any) {
+function showTreeContextMenu(e: MouseEvent, itemEl: Element) {
     hideTreeContextMenu();
 
     var isFolder = itemEl.classList.contains('folder');
-    var path = itemEl.getAttribute('data-path');
-    var name = itemEl.getAttribute('data-name');
+    var path = itemEl.getAttribute('data-path') || '';
+    var name = itemEl.getAttribute('data-name') || '';
 
     var menu = document.createElement('div');
     menu.className = 'tree-context-menu';
@@ -205,11 +207,11 @@ function showTreeContextMenu(e: any, itemEl: any) {
         items.push({
             label: window.t('tree.delete'),
             icon: Icons.get('trash'),
-            action: function() { showDeleteConfirm(itemEl, path, name); }
+            action: function() { showDeleteConfirm(itemEl as HTMLElement, path, name); }
         });
     }
 
-    items.forEach(function(item: any) {
+    items.forEach(function(item: { label: string; icon: string; action: () => void }) {
         var el = document.createElement('div');
         el.className = 'ctx-menu-item';
         el.innerHTML = item.icon + '<span>' + item.label + '</span>';
@@ -234,7 +236,7 @@ function showTreeContextMenu(e: any, itemEl: any) {
     menu.style.top = y + 'px';
 }
 
-async function showDeleteTopicFolderConfirm(path: any, name: any) {
+async function showDeleteTopicFolderConfirm(path: string, name: string) {
     var topicName = name;
     var message = window.t('tree.deleteTopicFolderConfirm', { name: window.escapeHtml(name) }) + '\n\n' +
         window.t('tree.deleteTopicFolderDetail', { path: window.escapeHtml(path) }) + '\n' +
@@ -267,7 +269,7 @@ function hideTreeContextMenu() {
     if (existing) existing.remove();
 }
 
-function showDeleteConfirm(itemEl: any, path: any, name: any) {
+function showDeleteConfirm(itemEl: HTMLElement, path: string, name: string) {
     var existingConfirm = itemEl.querySelector('.delete-confirm-bar');
     if (existingConfirm) return;
 
@@ -299,7 +301,7 @@ function showDeleteConfirm(itemEl: any, path: any, name: any) {
     setTimeout(function() { document.addEventListener('click', outsideClick); }, 10);
 }
 
-async function doDeleteFile(path: any, name: any, confirmBar: any) {
+async function doDeleteFile(path: string, name: string, confirmBar: HTMLElement | null) {
     if (confirmBar) confirmBar.remove();
     try {
         var result = await window.api.deleteFile(path);
@@ -316,13 +318,13 @@ async function doDeleteFile(path: any, name: any, confirmBar: any) {
     }
 }
 
-function revealInFinder(path: any) {
+function revealInFinder(path: string) {
     if (window.api && window.api.revealInFinder) {
         window.api.revealInFinder(path);
     }
 }
 
-async function deleteFile(path: any, name: any) {
+async function deleteFile(path: string, name: string) {
     if (!(await window._customConfirm(window.t('tree.confirmDeleteItem', { name: name })))) return;
     if (window.api && window.api.deleteFile) {
         window.api.deleteFile(path).then(function(result) {
@@ -335,11 +337,12 @@ async function deleteFile(path: any, name: any) {
     }
 }
 
-var _fileTreeDragData: any = { filePath: null, fileName: null, isFolder: false };
+interface FileTreeDragData { filePath: string | null; fileName: string | null; isFolder: boolean }
+var _fileTreeDragData: FileTreeDragData = { filePath: null, fileName: null, isFolder: false };
 
 var _dragDropInitialized = false;
 
-function setupFileTreeDragDrop(container: any) {
+function setupFileTreeDragDrop(container: HTMLElement) {
     if (_dragDropInitialized) return;
     _dragDropInitialized = true;
 
@@ -364,7 +367,7 @@ function setupFileTreeDragDrop(container: any) {
         var itemEl = (e.target as Element).closest('.tree-item');
         if (itemEl) itemEl.classList.remove('dragging');
 
-        container.querySelectorAll('.tree-item').forEach(function(item: any) {
+        container.querySelectorAll('.tree-item').forEach(function(item: Element) {
             item.classList.remove('drag-over', 'drag-over-top');
         });
 
@@ -381,7 +384,7 @@ function setupFileTreeDragDrop(container: any) {
 
         var itemEl = (e.target as Element).closest('.tree-item');
 
-        container.querySelectorAll('.tree-item').forEach(function(item: any) {
+        container.querySelectorAll('.tree-item').forEach(function(item: Element) {
             item.classList.remove('drag-over', 'drag-over-top');
         });
 
@@ -426,7 +429,7 @@ function setupFileTreeDragDrop(container: any) {
             }
         }
 
-        container.querySelectorAll('.tree-item').forEach(function(item: any) {
+        container.querySelectorAll('.tree-item').forEach(function(item: Element) {
             item.classList.remove('drag-over', 'drag-over-top');
         });
     });
@@ -437,34 +440,46 @@ document.addEventListener('contextmenu', function(e) {
     if (!(e.target as Element).closest('.tree-item')) hideTreeContextMenu();
 });
 
-var _virtualScrollRAF: any = null;
+var _virtualScrollRAF: number | null = null;
 // 本模块由 main.mjs 动态 import，执行时 DOM 已解析完成，直接初始化（不再依赖 DOMContentLoaded 重放）
 (function() {
     initTreeFileCountSetting();
     var container = document.getElementById('file-tree');
     if (container) {
+        var treeContainer = container;
         container.addEventListener('scroll', function() {
             if (_virtualScrollRAF) return;
             _virtualScrollRAF = requestAnimationFrame(function() {
                 _virtualScrollRAF = null;
                 if (_flatVisibleNodes && _flatVisibleNodes.length > 50) {
-                    renderVirtualTree(container);
+                    renderVirtualTree(treeContainer);
                 }
             });
         });
     }
 })();
 
-var _lastFileTreeData = null;
-var _flatVisibleNodes: any = null;
+var _lastFileTreeData: WorkspaceTreeNode[] | null = null;
+var _flatVisibleNodes: FlatTreeRow[] | null = null;
 var _virtualScrollItemHeight = 28;
 var _virtualScrollVisibleCount = 0;
 var _virtualScrollStartIdx = 0;
 
-function flattenVisibleNodes(treeData: any) {
+/** 虚拟滚动用的扁平行（只含侧边栏文件夹） */
+interface FlatTreeRow {
+    path: string;
+    name: string;
+    type?: string;
+    depth: number;
+    modified?: string | number;
+    expanded: boolean;
+    fileCount: number;
+}
+
+function flattenVisibleNodes(treeData: WorkspaceTreeNode[]) {
     var countMap = _buildTreeFileCountMap(treeData);
-    var result: any[] = [];
-    function walk(nodes: any, depth: any) {
+    var result: FlatTreeRow[] = [];
+    function walk(nodes: WorkspaceTreeNode[], depth: number) {
         if (!nodes) return;
         for (var i = 0; i < nodes.length; i++) {
             var node = nodes[i];
@@ -491,7 +506,7 @@ function flattenVisibleNodes(treeData: any) {
     return result;
 }
 
-function renderVirtualTree(container: any) {
+function renderVirtualTree(container: HTMLElement) {
     if (!_flatVisibleNodes || _flatVisibleNodes.length === 0) {
         container.innerHTML = '<div class="tree-empty">' + window.t('common.noWorkspace') + '</div>';
         return;
@@ -531,7 +546,9 @@ function renderVirtualTree(container: any) {
 
     container.innerHTML = html;
 
-    if (!container._treeDelegated) {
+    var treeEl = container as HTMLElement & { _treeDelegated?: boolean };
+
+    if (!treeEl._treeDelegated) {
         container.addEventListener('click', function(e: MouseEvent) {
             var item = (e.target as Element).closest('.tree-item');
             if (!item) return;
@@ -541,7 +558,7 @@ function renderVirtualTree(container: any) {
             var currentExpanded = treeExpandedState.hasOwnProperty(path) ? treeExpandedState[path] : true;
             treeExpandedState[path] = !currentExpanded;
             saveTreeState();
-            _flatVisibleNodes = flattenVisibleNodes(_lastTreeData);
+            _flatVisibleNodes = flattenVisibleNodes(_lastTreeData || []);
             renderVirtualTree(container);
             var refreshedItem = container.querySelector('.tree-item[data-path="' + path.replace(/"/g, '&quot;') + '"]');
             if (refreshedItem) setActiveTreeItem(refreshedItem);
@@ -558,7 +575,7 @@ function renderVirtualTree(container: any) {
                 showTreeContextMenu(e, item);
             }
         });
-        container._treeDelegated = true;
+        treeEl._treeDelegated = true;
     }
 
     setupFileTreeDragDrop(container);
@@ -569,11 +586,11 @@ function renderVirtualTree(container: any) {
     }
 }
 
-var _lastTreeData: any = null;
+var _lastTreeData: WorkspaceTreeNode[] | null = null;
 
-function extractFileSet(treeData: any) {
+function extractFileSet(treeData: WorkspaceTreeNode[]) {
     var files: Record<string, string> = {};
-    function walk(nodes: any) {
+    function walk(nodes: WorkspaceTreeNode[]) {
         if (!nodes) return;
         for (var i = 0; i < nodes.length; i++) {
             var n = nodes[i];
@@ -585,30 +602,30 @@ function extractFileSet(treeData: any) {
     return files;
 }
 
-function _findFirstFolderWithFiles(nodes: any): any {
+function _findFirstFolderWithFiles(nodes: WorkspaceTreeNode[] | undefined): WorkspaceTreeNode | null {
     if (!nodes) return null;
     for (var i = 0; i < nodes.length; i++) {
         var node = nodes[i];
         if (node.type === 'folder') {
-            var hasFileChild = node.children && node.children.some(function(child: any) {
+            var hasFileChild = node.children && node.children.some(function(child: WorkspaceTreeNode) {
                 return child.type === 'file' && child.name && child.name.toLowerCase().endsWith('.md');
             });
             if (hasFileChild) return node;
-            var found: any = _findFirstFolderWithFiles(node.children);
+            var found: WorkspaceTreeNode | null = _findFirstFolderWithFiles(node.children);
             if (found) return found;
         }
     }
     return null;
 }
 
-var _lastFileSet: any = null;
+var _lastFileSet: string | null = null;
 var FILE_TREE_LOAD_TIMEOUT_MS = 15000;
-var _loadFileTreeInFlight: any = null;
+var _loadFileTreeInFlight: Promise<unknown> | null = null;
 
-function _describeTreeLoadError(error: any) {
+function _describeTreeLoadError(error: unknown) {
     if (!error) return window.t('common.unknownError');
     if (typeof error === 'string') return error;
-    if (error.message) return error.message;
+    if (typeof error === 'object' && 'message' in error) return String((error as { message?: unknown }).message);
     try {
         return JSON.stringify(error);
     } catch (_) {
@@ -616,7 +633,7 @@ function _describeTreeLoadError(error: any) {
     }
 }
 
-async function loadFileTree(force?: any) {
+async function loadFileTree(force?: boolean) {
     if (_loadFileTreeInFlight) {
         return _loadFileTreeInFlight;
     }
@@ -628,7 +645,7 @@ async function loadFileTree(force?: any) {
     }
 }
 
-async function _loadFileTreeOnce(force: any) {
+async function _loadFileTreeOnce(force: boolean) {
     var container = document.getElementById('file-tree');
     if (!container) return;
 
@@ -685,7 +702,7 @@ async function _loadFileTreeOnce(force: any) {
             if (currentTopic) {
                 window.NoteListModule.refresh!();
             } else {
-                var defaultFolder = _findFirstFolderWithFiles(treeData);
+                var defaultFolder: { path: string; name: string } | null = _findFirstFolderWithFiles(treeData);
                 if (!defaultFolder && _flatVisibleNodes && _flatVisibleNodes.length) {
                     defaultFolder = _flatVisibleNodes[0];
                 }
@@ -703,7 +720,7 @@ async function _loadFileTreeOnce(force: any) {
     }
 }
 
-function selectFile(path: any, fileName: any) {
+function selectFile(path: string, fileName: string) {
     if (window.SemanticWorkbenchModule && window.SemanticWorkbenchModule.deactivate) window.SemanticWorkbenchModule.deactivate();
     setSelectedFile(path, fileName);
 

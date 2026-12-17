@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from config import is_ignored_dir
-from config.settings import BOOKS_FOLDER, NOTES_FOLDER, RAW_FOLDER
+from config.settings import ABSTRACT_FOLDER, BOOKS_FOLDER, NOTES_FOLDER, RAW_FOLDER
 from modules.file_converter import FileConverterManager
 from utils.topic.file_ops import check_topic_needs_processing
 from utils.wiki_store import topic_from_notes_path
@@ -39,7 +39,7 @@ def _scan_index_pending(workspace: str) -> list[Path]:
         if (
             md.name.startswith(".")
             or any(part.startswith(".") for part in md.relative_to(ws).parts[:-1])
-            or "wiki" in md.parts
+            or ABSTRACT_FOLDER in md.parts
         ):
             continue
         if md.name.endswith("_综述.md"):
@@ -59,7 +59,7 @@ def _scan_classify_pending(workspace: str) -> list[Path]:
     ws = Path(workspace)
     out: list[Path] = []
     for md in ws.rglob("*.md"):
-        if md.name.startswith(".") or "wiki" in md.parts:
+        if md.name.startswith(".") or ABSTRACT_FOLDER in md.parts:
             continue
         if any(is_ignored_dir(p) for p in md.parts):
             continue

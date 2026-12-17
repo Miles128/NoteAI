@@ -114,6 +114,47 @@ class TestRpcRouter:
         assert "<home>" in msg
 
 
+    def test_slow_handler_does_not_block_fast_pool(self, captured):
+        """慢池被占满时，快方法仍应立即返回（不能被长任务拖住）。"""
+        import threading
+
+        router, cap = captured
+        first_started = threading.Event()
+        release = threading.Event()
+
+        def blocking(params):
+            first_started.set()
+            release.wait(timeout=5)
+            return {"done": params["n"]}
+
+        router.register("slow_a", blocking, slow=True)
+        router.register("slow_b", blocking, slow=True)
+        router.register("fast", lambda _params: {"ok": True})
+
+        try:
+            router.handle({"id": "s1", "method": "slow_a", "params": {"n": 1}})
+            router.handle({"id": "s2", "method": "slow_b", "params": {"n": 2}})
+            assert first_started.wait(timeout=2)
+
+            router.handle({"id": "f1", "method": "fast", "params": {}})
+            deadline = time.monotonic() + 1.0
+            while time.monotonic() < deadline:
+                if any(resp["id"] == "f1" for resp in cap.responses):
+                    break
+                time.sleep(0.005)
+            assert any(resp["id"] == "f1" for resp in cap.responses), "快方法被慢池阻塞"
+        finally:
+            release.set()
+            _wait_for_responses(cap, count=3)
+
+    def test_registration_defaults_to_fast_pool(self, captured):
+        router, _cap = captured
+        router.register("normal", lambda _params: {})
+        assert router._handlers["normal"].slow is False
+        router.register("heavy", lambda _params: {}, slow=True)
+        assert router._handlers["heavy"].slow is True
+
+
 def test_sanitize_error_message_replaces_paths():
     home = str(Path.home())
     raw = f"cannot read {home}/secret/workspace/file.txt"

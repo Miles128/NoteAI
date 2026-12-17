@@ -3,6 +3,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from config.settings import ABSTRACT_FOLDER, NOTES_FOLDER
 from utils.atomic_write import atomic_write_text
 from utils.logger import logger
 from utils.text_utils import (
@@ -30,7 +31,7 @@ def _collect_workspace_md_filenames(workspace_path: str) -> list[str]:
     """
     from utils.note_scanner import iter_note_files
 
-    files = iter_note_files(workspace_path, folders=["Notes", "wiki"], include_surveys=True)
+    files = iter_note_files(workspace_path, folders=[NOTES_FOLDER, ABSTRACT_FOLDER], include_surveys=True)
     return [path.name for path in files]
 
 

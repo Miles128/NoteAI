@@ -201,7 +201,7 @@ def test_topic_meta_route_registered(workspace: Path) -> None:
     registered: list[str] = []
 
     class Router:
-        def register(self, name, fn):
+        def register(self, name, fn, **_kwargs):
             registered.append(name)
 
     _make_handler().register_routes(Router())

@@ -6,7 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from config import config
-from config.settings import NOTES_FOLDER
+from config.settings import ABSTRACT_FOLDER, NOTES_FOLDER
 from sidecar.ingest_state import is_cancelled
 from utils.logger import logger
 
@@ -57,7 +57,7 @@ def _index_markdown_files_locked(
             for md in ws_path.rglob("*.md")
             if not md.name.startswith(".")
             and not any(part.startswith(".") for part in md.relative_to(ws_path).parts[:-1])
-            and "wiki" not in md.parts
+            and ABSTRACT_FOLDER not in md.parts
             and NOTES_FOLDER in md.parts
             and not md.name.endswith("_综述.md")
         ]

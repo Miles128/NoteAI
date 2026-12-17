@@ -16,9 +16,9 @@
     font-size: 12px;
     line-height: 1.4;
     padding: 4px 10px;
-    border-radius: 12px;
+    border-radius: 999px;
     border: 1px solid var(--ai-faint-border, var(--border));
-    background: var(--surface);
+    background: transparent;
     color: var(--text-muted);
     cursor: pointer;
     max-width: 100%;
@@ -29,17 +29,18 @@
 }
 
 .ai-suggestion-chip:hover {
-    color: var(--primary);
-    border-color: var(--primary);
-    background: var(--primary-light, var(--surface-hover));
+    color: var(--text);
+    border-color: var(--border);
+    background: var(--surface-hover);
 }
 
 /* ---- P9：检索过程面板（原生 details，默认折叠） ---- */
 
 .ai-retrieval-details {
     margin-bottom: 6px;
-    border: 1px solid var(--ai-faint-border, var(--border));
-    border-radius: 6px;
+    border: none;
+    border-radius: 8px;
+    background: var(--surface);
     font-size: 12px;
     color: var(--text-muted);
 }
@@ -133,9 +134,9 @@
 
 .ai-retrieval-term {
     padding: 0 6px;
-    border-radius: 8px;
-    background: var(--primary-light, var(--surface-hover));
-    color: var(--primary);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--text-muted);
     font-size: 11px;
     line-height: 1.5;
 }

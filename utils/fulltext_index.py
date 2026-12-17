@@ -12,6 +12,8 @@ import re
 import threading
 from pathlib import Path
 
+from config.settings import ABSTRACT_FOLDER
+
 _WORD_RE = re.compile(r"[\w\u4e00-\u9fff]+", re.UNICODE)
 
 
@@ -76,7 +78,7 @@ class FullTextIndex:
             for md_file in ws.rglob("*.md"):
                 if md_file.name.startswith("."):
                     continue
-                if "wiki" in {p.lower() for p in md_file.relative_to(ws).parts}:
+                if ABSTRACT_FOLDER in {p.lower() for p in md_file.relative_to(ws).parts}:
                     continue
                 rel = str(md_file.relative_to(ws))
                 try:

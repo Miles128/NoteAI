@@ -10,7 +10,7 @@ import yaml
 from sidecar.compile_state import file_needs_compile, mark_compiled
 
 from config import config
-from config.settings import NOTES_FOLDER
+from config.settings import ABSTRACT_FOLDER, NOTES_FOLDER
 from utils.atomic_write import atomic_write_text
 from utils.logger import logger
 from utils.text_utils import parse_frontmatter
@@ -108,7 +108,7 @@ def scan_compile_pending(workspace: str) -> list[str]:
     ws = Path(workspace)
     out: list[str] = []
     for md in ws.rglob("*.md"):
-        if md.name.startswith(".") or "wiki" in md.parts:
+        if md.name.startswith(".") or ABSTRACT_FOLDER in md.parts:
             continue
         if NOTES_FOLDER not in md.parts:
             continue

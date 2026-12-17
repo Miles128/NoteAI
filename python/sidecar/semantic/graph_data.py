@@ -2,7 +2,7 @@
 
 从 semantic.db 聚合实体/概念/文档节点与受控共现关系边：
 - 对象计数来自 semantic_mentions（按 scope 限定范围）；
-- 对象-对象边来自 relations 表（共现关系按共享 block 数加权降噪）；
+- 对象-对象边来自 relations 表的类型化关系（IS_A / USES 等）；
 - 可选对象-文档边（mention 所在文档）。
 
 本模块只读，不触发编译、LLM 或索引重建。
@@ -13,7 +13,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from sidecar.semantic.relation_types import RELATED_TO_RATIO_LIMIT
 from sidecar.semantic.store import SemanticStore
 
 _ENTITY_PREFIX = "e:"
@@ -150,8 +149,11 @@ def _attach_object_topics(conn, objects, scope: str, filter_path: str) -> None:
         obj["topic"] = dominant.get(obj["object_id"], "")
 
 
-def _load_relation_edges(conn, objects, min_share: int) -> list[dict[str, Any]]:
-    """对象-对象共现边：共享 block 数 >= min_share 的 relations 对。"""
+def _load_relation_edges(conn, objects) -> list[dict[str, Any]]:
+    """对象-对象边：只返回类型化关系（IS_A / USES / PART_OF 等）。
+
+    weight = 该关系在多少个块中出现过，用于边宽与力导向距离。
+    """
     ids = [o["object_id"] for o in objects]
     if len(ids) < 2:
         return []
@@ -159,15 +161,15 @@ def _load_relation_edges(conn, objects, min_share: int) -> list[dict[str, Any]]:
     rows = conn.execute(
         f"""
         SELECT r.source_id, r.target_id, r.relation_type,
-               COUNT(DISTINCT r.block_id) AS weight,
+               COUNT(DISTINCT COALESCE(r.block_id, r.id)) AS weight,
                MAX(CASE WHEN r.edge_status = 'pending' THEN 1 ELSE 0 END) AS pending,
                GROUP_CONCAT(CASE WHEN r.edge_status = 'pending' THEN r.id END) AS pending_ids
         FROM relations r
         WHERE r.source_id IN ({placeholders}) AND r.target_id IN ({placeholders})
+          AND r.relation_type != 'MENTIONED_IN'
         GROUP BY r.source_id, r.target_id, r.relation_type
-        HAVING weight >= ?
         """,
-        ids + ids + [min_share],
+        ids + ids,
     ).fetchall()
     kind_map = {o["object_id"]: (_ENTITY_PREFIX if o["kind"] == "entity" else _CONCEPT_PREFIX) for o in objects}
     edges = []
@@ -180,7 +182,7 @@ def _load_relation_edges(conn, objects, min_share: int) -> list[dict[str, Any]]:
                 "source": f"{kind_map.get(src, '')}{src}",
                 "target": f"{kind_map.get(tgt, '')}{tgt}",
                 "relation_type": row["relation_type"],
-                "weight": row["weight"],
+                "weight": int(row["weight"] or 1),
                 # pending 边在图上淡化展示（PRD §10.3 查询闸门）。
                 "pending": bool(row["pending"]),
                 # pending 关系 ID 列表：图上点击可确认/驳回。
@@ -188,24 +190,6 @@ def _load_relation_edges(conn, objects, min_share: int) -> list[dict[str, Any]]:
             }
         )
     return edges
-
-
-def _relation_stats(conn) -> dict[str, Any]:
-    """RELATED_TO 兜底边占比（不含 MENTIONED_IN 结构边）。"""
-    row = conn.execute(
-        """SELECT COUNT(*) AS total,
-                  SUM(CASE WHEN relation_type = 'RELATED_TO' THEN 1 ELSE 0 END) AS related
-           FROM relations WHERE relation_type != 'MENTIONED_IN'"""
-    ).fetchone()
-    total = int(row["total"] or 0)
-    related = int(row["related"] or 0)
-    ratio = (related / total) if total else 0.0
-    return {
-        "total": total,
-        "related_to": related,
-        "related_to_ratio": round(ratio, 3),
-        "related_to_warning": ratio > RELATED_TO_RATIO_LIMIT,
-    }
 
 
 def _expand_center(
@@ -218,7 +202,7 @@ def _expand_center(
 ) -> None:
     """把中心对象及其一跳邻居并入对象集合（即使不在 Top N 内）。
 
-    双击节点展开一跳时使用；只并入 active 对象，关系边仍按共现权重聚合。
+    双击节点展开一跳时使用；只并入 active 对象，关系边仍按 block 数聚合。
     """
     if not center_id:
         return
@@ -342,7 +326,6 @@ def get_semantic_graph_data(
     scope: str = "all",
     filter_path: str = "",
     limit: int = 80,
-    min_share: int = 2,
     include_docs: bool = False,
     max_docs: int = 60,
     center_id: str = "",
@@ -350,8 +333,8 @@ def get_semantic_graph_data(
     """语义关系星云图数据。
 
     scope: all | topic | doc；filter_path 为主题路径或文档路径。
-    limit: 节点数上限；min_share: 共现边最小共享 block 数；include_docs: 是否含文档节点。
-    center_id: 中心对象 ID（双击展开一跳）：并入中心对象与邻居，且边不做共现降噪。
+    limit: 节点数上限；include_docs: 是否含文档节点。
+    center_id: 中心对象 ID（双击展开一跳）：并入中心对象与邻居。
     """
     if not workspace:
         return {"success": False, "message": "工作区未设置"}
@@ -360,7 +343,6 @@ def get_semantic_graph_data(
         return {"success": False, "message": "语义库未初始化"}
 
     limit = _clamp(limit, 80, 20, 300)
-    min_share = _clamp(min_share, 2, 1, 20)
     max_docs = _clamp(max_docs, 60, 10, 200)
     scope = scope if scope in ("all", "topic", "doc") else "all"
     center_id = str(center_id or "")
@@ -372,15 +354,13 @@ def get_semantic_graph_data(
                 _expand_center(conn, objects, center_id, scope, filter_path)
             _attach_object_details(conn, objects)
             _attach_object_topics(conn, objects, scope, filter_path)
-            # 中心展开时单次共现也要可见，否则一跳邻居之间无边。
-            edges = _load_relation_edges(conn, objects, 1 if center_id else min_share)
+            edges = _load_relation_edges(conn, objects)
             if include_docs:
                 doc_nodes = _load_doc_nodes(conn, objects, scope, filter_path, max_docs)
                 objects.extend(doc_nodes)
                 edges += _load_document_edges(
                     conn, objects[: len(objects) - len(doc_nodes)], scope, filter_path, max_docs
                 )
-            relation_stats = _relation_stats(conn)
     except Exception:
         raise
 
@@ -394,6 +374,5 @@ def get_semantic_graph_data(
             "object_count": len(objects),
             "edge_count": len(edges),
             "center_id": center_id,
-            "relation_stats": relation_stats,
         },
     }

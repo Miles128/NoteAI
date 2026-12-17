@@ -6,6 +6,8 @@ import json
 import re
 from pathlib import Path
 
+from sidecar.rag import degrade_stats
+from utils.error_handler import log_exception
 from utils.logger import logger
 
 _SUGGESTIONS_SENTINEL_RE = re.compile(r"SUGGESTIONS_JSON:\s*(\[[^\]]*\])")
@@ -67,7 +69,8 @@ def _session_topic_anchors(history) -> list[str]:
 
         return list(jieba.analyse.extract_tags(text, topK=5, withWeight=False))
     except Exception as e:
-        logger.warning(f"[rag] topic anchoring failed: {e}")
+        degrade_stats.record("topic_anchoring", e)
+        log_exception("[rag] topic anchoring failed", e, level="warning", logger=logger)
         return []
 
 
@@ -181,6 +184,9 @@ def _build_retrieval_meta(
         "hyde_query": (str(hyde_query)[:200] if hyde_query else None),
         "retrieval_debug": retrieval_debug or {},
         "top_sources": top_sources,
+        # 本次问答中静默退回普通检索的可选通道（lightrag / graph_expand / hyde），
+        # 供前端提示"本次答案未使用图谱增强"，避免质量下降无迹可寻。
+        "degraded": [str(channel) for channel in ((retrieval_debug or {}).get("degraded") or [])],
         # 语义库新鲜度（schema/编译时间/文档数）；缺失时为空对象，不阻塞问答。
         "semantic": semantic or {},
     }

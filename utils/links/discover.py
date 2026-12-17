@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from config import config, is_ignored_dir
+from config.settings import ABSTRACT_FOLDER
 from prompts import CROSS_REF_LLM_PROMPT
 from utils.links.persist import (
     _directed_link_key,
@@ -386,7 +387,7 @@ def discover_cross_refs_for_file(
 
 def _iter_md_files(workspace: Path) -> list[Path]:
     """收集所有 MD 文件（排除隐藏文件和忽略目录）"""
-    excluded = {"AI Wiki", ".git", ".obsidian", ".trash", "wiki", config.BOOKS_FOLDER}
+    excluded = {"AI Wiki", ".git", ".obsidian", ".trash", ABSTRACT_FOLDER, config.BOOKS_FOLDER}
     files = []
     for folder in workspace.iterdir():
         if not folder.is_dir():

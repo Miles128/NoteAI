@@ -439,13 +439,23 @@ def _load_metadata(workspace: str) -> dict[str, Any]:
     }
 
 
-def _save_metadata(workspace: str, metadata: dict[str, Any]) -> None:
-    """只写 topics/tags/files 三个视图字段，其余 manifest 内容保持不变。"""
+def _save_metadata(workspace: str, metadata: dict[str, Any], *, replace_files: bool = False) -> None:
+    """只写 topics/tags/files 三个视图字段，其余 manifest 内容保持不变。
+
+    ``replace_files=True`` 用于全量重建：此时 files 视图整体替换，否则旧索引里
+    已消失文件（改名/删除但未走 delete_by_file）的 chunk id 会残留，导致元数据
+    计数与 collection 永久不等，状态面板反复提示需要重建。
+    """
     manifest = _read_manifest(workspace)
     manifest["topics"] = metadata.get("topics") or {}
     manifest["tags"] = metadata.get("tags") or {}
+    incoming = metadata.get("files") or {}
+    if replace_files:
+        manifest["files"] = {path: {"chunks": list(ids)} for path, ids in incoming.items()}
+        _write_manifest(workspace, manifest)
+        return
     files = manifest.setdefault("files", {})
-    for path, ids in (metadata.get("files") or {}).items():
+    for path, ids in incoming.items():
         entry = files.get(path)
         if isinstance(entry, dict):
             entry["chunks"] = list(ids)

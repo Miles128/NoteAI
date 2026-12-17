@@ -79,7 +79,7 @@ class TransferHandler(BaseHandler):
         if not files:
             return {"success": False, "message": "未选择文件"}
 
-        raw_dir = Path(workspace) / "Raw"
+        raw_dir = Path(workspace) / RAW_FOLDER
         raw_dir.mkdir(parents=True, exist_ok=True)
 
         supported_exts = set(self.file_converter.get_supported_formats())
@@ -178,7 +178,7 @@ class TransferHandler(BaseHandler):
 
     def _do_auto_convert(self, workspace, pending_files):
         try:
-            raw_path = str(Path(workspace) / "Raw")
+            raw_path = str(Path(workspace) / RAW_FOLDER)
             output_path = str(Path(workspace) / NOTES_FOLDER)
             results = self.file_converter.convert_batch(pending_files, output_path, raw_path=raw_path)
             from sidecar.convert_failures import record_convert_batch_results

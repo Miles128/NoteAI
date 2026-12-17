@@ -5,6 +5,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from config.settings import ABSTRACT_FOLDER, NOTES_FOLDER, RAW_FOLDER
 from sidecar.handlers.base import BaseHandler
 from utils.atomic_write import atomic_write_text
 from utils.logger import logger
@@ -235,7 +236,7 @@ class FilesHandler(BaseHandler):
             except ValueError:
                 return {"success": False, "message": "只能删除工作区内的文件"}
             # 保护关键目录本身不被删除（虽然 is_file 已拦截目录，但保留边界校验）
-            protected_roots = {"Notes", "wiki", "Raw", ".noteai", ".ai_memory"}
+            protected_roots = {NOTES_FOLDER, ABSTRACT_FOLDER, RAW_FOLDER, ".noteai", ".ai_memory"}
             if rel.parts and rel.parts[0] in protected_roots and len(rel.parts) <= 1:
                 return {"success": False, "message": "不能删除工作区的核心目录"}
             if resolved_path == ws_path:

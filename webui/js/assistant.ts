@@ -1,20 +1,29 @@
 (function() { 'use strict';
 
 window.AssistantModule = (function() {
-    var _chatHistory: any[] = [];
+    /** 面板打开前后侧栏宽度的还原快照 */
+    interface AiLayoutSnapshot {
+        prevSidebarWidthStyle?: string;
+        didShrinkSidebar?: boolean;
+    }
+
+    var _chatHistory: Array<{ role: string; content: string }> = [];
     var _isStreaming = false;
     var _indexBuilt = false;
     var _panelVisible = false;
     /** 打开 AI 侧栏收窄等 {@link _thawAILayout} */
-    var _aiLayoutSnap: any = null;
+    var _aiLayoutSnap: AiLayoutSnapshot | null = null;
     var _AI_PANEL_DEFAULT_W = 380;
+    /** 专注问答弹窗状态与侧栏宽度/高度快照 */
+    var _focusMode = false;
+    var _focusSnap: { width: string; height: string } | null = null;
 
     /**
      * 打开前：侧栏若为展开则缩至约 75%；AI 列宽约等于让出的宽幅。#content-panel 不再写死宽度，避免溢出被裁剪。
      */
-    function _freezeForAIPanel(panel: any) {
+    function _freezeForAIPanel(panel: HTMLElement | null) {
         var sidebar = document.getElementById('sidebar');
-        var snap: any = {};
+        var snap: AiLayoutSnapshot = {};
 
         if (sidebar) snap.prevSidebarWidthStyle = sidebar.style.width || '';
 
@@ -45,7 +54,7 @@ window.AssistantModule = (function() {
     }
 
     /** 关闭时还原侧栏与 AI 列内联宽度 */
-    function _thawAILayout(panel: any) {
+    function _thawAILayout(panel: HTMLElement | null) {
         var snap = _aiLayoutSnap;
         _aiLayoutSnap = null;
         var sidebar = document.getElementById('sidebar');
@@ -62,7 +71,7 @@ window.AssistantModule = (function() {
 
     }
 
-    function _setRightAreaAiOpen(open: any) {
+    function _setRightAreaAiOpen(open: boolean) {
         var ra = document.getElementById('right-area');
         if (!ra) return;
         if (open) ra.classList.add('ai-panel-open');
@@ -94,12 +103,90 @@ window.AssistantModule = (function() {
         });
 
         _ensureResizersInstalled();
+        _ensureFocusBindings();
         _aiBindingsDone = true;
         return true;
     }
 
+    function _ensureFocusBindings() {
+        if (document.documentElement.dataset.aiFocusBound) return;
+        document.documentElement.dataset.aiFocusBound = '1';
+
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape' && _focusMode) {
+                _setFocusMode(false);
+                return;
+            }
+            if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'j' || e.key === 'J')) {
+                if (window.AIGate && !window.AIGate.guard('chat')) return;
+                e.preventDefault();
+                toggleFocus();
+            }
+        });
+
+        var backdrop = document.getElementById('ai-focus-backdrop');
+        if (backdrop) {
+            backdrop.addEventListener('click', function() {
+                if (_focusMode) _setFocusMode(false);
+            });
+        }
+    }
+
     function init() {
         ensureAiBindings();
+    }
+
+    /** 进入 / 退出专注问答弹窗；复用同一个侧栏 DOM，会话与流式输出不中断 */
+    function _setFocusMode(on: boolean) {
+        var panel = document.getElementById('ai-panel');
+        var backdrop = document.getElementById('ai-focus-backdrop');
+        if (!panel || !_panelVisible) return;
+
+        _focusMode = on;
+        if (on) {
+            if (window.InspectorModule) {
+                if (typeof window.InspectorModule.switchTab === 'function') window.InspectorModule.switchTab('ai');
+                if (typeof window.InspectorModule.setChatMode === 'function') window.InspectorModule.setChatMode('ai');
+            }
+            _focusSnap = {
+                width: panel.style.width,
+                height: panel.style.height
+            };
+            panel.style.removeProperty('width');
+            panel.style.removeProperty('height');
+            panel.classList.add('ai-panel-focus');
+            if (backdrop) backdrop.classList.add('is-visible');
+            document.body.classList.add('ai-focus-open');
+        } else {
+            panel.classList.remove('ai-panel-focus');
+            if (backdrop) backdrop.classList.remove('is-visible');
+            document.body.classList.remove('ai-focus-open');
+            if (_focusSnap) {
+                if (_focusSnap.width) panel.style.width = _focusSnap.width;
+                if (_focusSnap.height) panel.style.height = _focusSnap.height;
+                _focusSnap = null;
+            }
+        }
+
+        _scrollToBottom();
+        window.requestAnimationFrame(function() {
+            var el = document.getElementById('ai-input');
+            if (!el) return;
+            try {
+                el.focus({ preventScroll: true });
+            } catch (_err) {
+                el.focus();
+            }
+        });
+    }
+
+    function toggleFocus() {
+        if (_focusMode) {
+            _setFocusMode(false);
+        } else {
+            if (!_panelVisible) toggle();
+            _setFocusMode(true);
+        }
     }
 
     function toggle() {
@@ -113,6 +200,7 @@ window.AssistantModule = (function() {
             _freezeForAIPanel(panel);
             panel.classList.add('ai-panel-visible');
             _setRightAreaAiOpen(true);
+            if (_focusMode) _setFocusMode(true);
             var toggleBtn = document.getElementById('titlebar-ai-toggle-btn');
             if (toggleBtn) {
                 toggleBtn.classList.add('active');
@@ -129,6 +217,7 @@ window.AssistantModule = (function() {
                 }
             });
         } else {
+            if (_focusMode) _setFocusMode(false);
             _thawAILayout(panel);
             panel.classList.remove('ai-panel-visible');
             _setRightAreaAiOpen(false);
@@ -173,10 +262,10 @@ window.AssistantModule = (function() {
         _resizersInstalled = true;
     }
 
-    function _initResizer(resizerEl: any, panel: any, side: any) {
-        var startX: any, startWidth: any;
+    function _initResizer(resizerEl: HTMLElement, panel: HTMLElement, side: 'left' | 'right') {
+        var startX = 0, startWidth = 0;
 
-        function onMouseDown(e: any) {
+        function onMouseDown(e: MouseEvent) {
             e.preventDefault();
             startX = e.clientX;
             startWidth = panel.offsetWidth;
@@ -188,7 +277,7 @@ window.AssistantModule = (function() {
             if (window.Graph3Tier) window.Graph3Tier!.pauseResize!();
         }
 
-        function onMouseMove(e: any) {
+        function onMouseMove(e: MouseEvent) {
             var dx = e.clientX - startX;
             var newWidth;
             if (side === 'left') {
@@ -212,10 +301,10 @@ window.AssistantModule = (function() {
         resizerEl.addEventListener('mousedown', onMouseDown);
     }
 
-    function _initTopResizer(resizerEl: any, panel: any) {
-        var startY: any, startHeight: any;
+    function _initTopResizer(resizerEl: HTMLElement, panel: HTMLElement) {
+        var startY = 0, startHeight = 0;
 
-        function onMouseDown(e: any) {
+        function onMouseDown(e: MouseEvent) {
             e.preventDefault();
             startY = e.clientY;
             startHeight = panel.offsetHeight;
@@ -227,7 +316,7 @@ window.AssistantModule = (function() {
             if (window.Graph3Tier) window.Graph3Tier!.pauseResize!();
         }
 
-        function onMouseMove(e: any) {
+        function onMouseMove(e: MouseEvent) {
             var dy = e.clientY - startY;
             var newHeight = startHeight - dy;
             var minH = 280;
@@ -249,14 +338,14 @@ window.AssistantModule = (function() {
         resizerEl.addEventListener('mousedown', onMouseDown);
     }
 
-    var _currentStreamEl: any = null;
+    var _currentStreamEl: HTMLElement | null = null;
     var _streamRawText = '';
     /** 本轮 rag_retrieval 元信息（先于回答流到达），用于检索过程面板 */
-    var _pendingRetrieval: any = null;
+    var _pendingRetrieval: RagRetrievalData | null = null;
     /** 检索面板是否已插入当前占位 bubble，避免重复挂载 */
     var _retrievalAttached = false;
 
-    function _renderMarkdownHtml(text: any) {
+    function _renderMarkdownHtml(text: string) {
         if (!text) return '';
         if (window.EditorModule && window.EditorModule.renderMarkdownPreview) {
             return window.EditorModule.renderMarkdownPreview(text);
@@ -264,20 +353,20 @@ window.AssistantModule = (function() {
         return '<pre>' + window.escapeHtml(text) + '</pre>';
     }
 
-    function _setAssistantMarkdown(contentEl: any, text: any) {
+    function _setAssistantMarkdown(contentEl: HTMLElement | null, text: string) {
         if (!contentEl) return;
         contentEl.classList.add('ai-msg-md', 'ai-chat-md');
         contentEl.classList.remove('preview-content');
         contentEl.innerHTML = _renderMarkdownHtml(text);
     }
 
-    function _setPlainText(contentEl: any, text: any) {
+    function _setPlainText(contentEl: HTMLElement | null, text: string) {
         if (!contentEl) return;
         contentEl.classList.remove('ai-msg-md', 'ai-chat-md', 'preview-content');
         contentEl.textContent = text || '';
     }
 
-    function sendMessage(questionOverride?: any, options?: any) {
+    function sendMessage(questionOverride?: string, options?: RagChatRequestOptions) {
         if (_isStreaming) return;
         options = options || {};
 
@@ -338,14 +427,14 @@ window.AssistantModule = (function() {
         });
     }
 
-    function ask(question: any) {
+    function ask(question: string) {
         ensureOpen();
         var input = document.getElementById('ai-input') as HTMLInputElement | null;
         if (input) input.value = '';
         sendMessage(question);
     }
 
-    function askSelection(selection: any, options: any) {
+    function askSelection(selection: string, options?: { route?: string; context?: string }) {
         ensureOpen();
         var selected = String(selection || '').trim();
         if (!selected) return;
@@ -356,7 +445,7 @@ window.AssistantModule = (function() {
         });
     }
 
-    function _extractTopics() {
+    function _extractTopics(): string[] | null {
         if (!window.AppState || !window.AppState.lastTopicData) return null;
         var data = window.AppState.lastTopicData;
         if (typeof data === 'string') {
@@ -371,7 +460,7 @@ window.AssistantModule = (function() {
         return window.AppState.selectedFilePath;
     }
 
-    function _speakerLabel(role: any) {
+    function _speakerLabel(role: string) {
         if (role === 'user') {
             return (window.t && window.t('assistant.userLabel')) || '你';
         }
@@ -381,7 +470,7 @@ window.AssistantModule = (function() {
         return (window.t && window.t('assistant.name')) || 'RAG助手';
     }
 
-    function addUserMessage(text: any) {
+    function addUserMessage(text: string) {
         var container = document.getElementById('ai-panel-messages');
         if (!container) return;
         var bubble = document.createElement('div');
@@ -395,7 +484,7 @@ window.AssistantModule = (function() {
         _scrollToBottom();
     }
 
-    function addAssistantMessage() {
+    function addAssistantMessage(): HTMLElement | null {
         var container = document.getElementById('ai-panel-messages');
         if (!container) return null;
         var bubble = document.createElement('div');
@@ -409,7 +498,7 @@ window.AssistantModule = (function() {
         return content;
     }
 
-    function addSystemMessage(text: any) {
+    function addSystemMessage(text: string) {
         var container = document.getElementById('ai-panel-messages');
         if (!container) return;
         var div = document.createElement('div');
@@ -440,7 +529,7 @@ window.AssistantModule = (function() {
 
     /* 流式渲染节流：逐 token 全量 parse+innerHTML 是 O(n²)，改为 200ms 节流
        重渲染 + 结束强制 flush（长回答渲染次数从 token 数降到秒级） */
-    var _streamRenderTimer: any = null;
+    var _streamRenderTimer: number | null = null;
     var _streamRenderPending = false;
 
     function _scheduleStreamRender() {
@@ -468,7 +557,7 @@ window.AssistantModule = (function() {
         }
     }
 
-    function handleEvent(eventData: any) {
+    function handleEvent(eventData: RagChatEvent) {
         if (!eventData) return;
 
         if (eventData.type === 'rag_retrieval') {
@@ -555,12 +644,12 @@ window.AssistantModule = (function() {
     }
 
     /** window.t 对缺失 key 会返回 key 本身，这里提供中文兜底文案 */
-    function _tr(key: any, fallback: any) {
+    function _tr(key: string, fallback: string) {
         var v = window.t ? window.t(key) : '';
         return (v && v !== key) ? v : fallback;
     }
 
-    function _scoreText(value: any) {
+    function _scoreText(value: number | null | undefined) {
         var n = Number(value);
         return isFinite(n) ? n.toFixed(3) : '-';
     }
@@ -575,7 +664,7 @@ window.AssistantModule = (function() {
     }
 
     /** P4：在当前回答 bubble 的引用区下方渲染一行追问 chips，点击即以该文本发起新一轮提问 */
-    function _renderSuggestionChips(contentEl: any, suggestions: any) {
+    function _renderSuggestionChips(contentEl: HTMLElement | null, suggestions?: string[]) {
         if (!contentEl || !suggestions || !suggestions.length) return;
         var bubble = contentEl.closest('.ai-msg');
         if (!bubble || bubble.querySelector('.ai-suggestion-chips')) return;
@@ -605,7 +694,7 @@ window.AssistantModule = (function() {
     }
 
     /** P9：在回答 bubble 顶部（引用区之上）插入默认折叠的检索过程面板 */
-    function _attachRetrievalPanel(contentEl: any, data: any) {
+    function _attachRetrievalPanel(contentEl: HTMLElement | null, data: RagRetrievalData) {
         if (!contentEl || !data) return;
         var bubble = contentEl.closest('.ai-msg');
         if (!bubble || bubble.querySelector('.ai-retrieval-details')) return;
@@ -619,13 +708,33 @@ window.AssistantModule = (function() {
             badges += '<span class="ai-retrieval-badge ai-retrieval-badge-cached">'
                 + esc(_tr('assistant.retrievalCached', '缓存命中')) + '</span>';
         }
-        if (debug.degraded) {
+        if (debug.legacy_cache) {
             badges += '<span class="ai-retrieval-badge ai-retrieval-badge-degraded">'
                 + esc(_tr('assistant.retrievalDegraded', '部分中间数据缺失')) + '</span>';
         }
+        /* 可选召回通道（LightRAG / 图谱扩展 / HyDE）失败时静默退回普通检索，
+           在这里点名，避免"答案变差但看不出原因"。 */
+        var degradedChannels = data.degraded || [];
+        if (degradedChannels.length) {
+            var channelNames: Record<string, string> = {
+                lightrag: 'LightRAG',
+                graph_expand: _tr('assistant.retrievalDegradedGraph', '图谱扩展'),
+                hyde: 'HyDE',
+                object_context: _tr('assistant.retrievalDegradedObjects', '语义对象'),
+                relation_context: _tr('assistant.retrievalDegradedRelations', '关系证据'),
+                relation_paths: _tr('assistant.retrievalDegradedPaths', '关系路径'),
+                topic_overview: _tr('assistant.retrievalDegradedOverview', '主题全景'),
+            };
+            var channelLabels = degradedChannels.map(function(name: string) {
+                return channelNames[name] || name;
+            }).join(' / ');
+            badges += '<span class="ai-retrieval-badge ai-retrieval-badge-degraded" title="'
+                + escAttr(_tr('assistant.retrievalDegradedHint', '本次回答已降级为普通检索')) + '">'
+                + esc(_tr('assistant.retrievalDegradedChannels', '已降级') + '：' + channelLabels) + '</span>';
+        }
 
         var rows = '';
-        function addRow(label: any, value: any) {
+        function addRow(label: string, value: string | number | null | undefined) {
             if (value === '' || value == null) return;
             rows += '<div class="ai-retrieval-row"><span class="ai-retrieval-label">' + esc(label) + '</span>'
                 + '<span class="ai-retrieval-value">' + esc(value) + '</span></div>';
@@ -649,7 +758,7 @@ window.AssistantModule = (function() {
 
         if (debug.anchor_terms && debug.anchor_terms.length) {
             var terms = '';
-            debug.anchor_terms.forEach(function(term: any) {
+            debug.anchor_terms.forEach(function(term: string) {
                 terms += '<span class="ai-retrieval-term">' + esc(String(term == null ? '' : term)) + '</span>';
             });
             rows += '<div class="ai-retrieval-row"><span class="ai-retrieval-label">'
@@ -660,7 +769,7 @@ window.AssistantModule = (function() {
         var sources = data.top_sources || [];
         if (sources.length) {
             var listHtml = '';
-            sources.forEach(function(src: any) {
+            sources.forEach(function(src: RagRetrievalSource) {
                 src = src || {};
                 var path = String(src.path || '');
                 var section = String(src.section_title || '');
@@ -686,7 +795,7 @@ window.AssistantModule = (function() {
         bubble.insertBefore(details, bubble.firstChild);
     }
 
-    function _openNoteFromPath(filePath: any, displayName: any, sectionTitle: any) {
+    function _openNoteFromPath(filePath: string | undefined, displayName: string, sectionTitle: string) {
         if (!filePath) return;
         var name = displayName || filePath.split('/').pop() || filePath;
         window._pendingSectionLocate = sectionTitle || '';
@@ -716,7 +825,7 @@ window.AssistantModule = (function() {
         }, 300);
     }
 
-    function _locateSectionInDocument(sectionTitle: any) {
+    function _locateSectionInDocument(sectionTitle: string) {
         var segments = String(sectionTitle).split('>').map(function(s) { return s.trim(); }).filter(Boolean);
         var wanted = segments[segments.length - 1];
         if (!wanted) return false;
@@ -747,7 +856,7 @@ window.AssistantModule = (function() {
     }
 
     /** 引用条目的行号提示（后端 chunk 带 start_line/end_line 时才显示）。 */
-    function _citationLineHint(cite: any): string {
+    function _citationLineHint(cite: RagCitation): string {
         if (!cite) return '';
         var start = Number(cite.start_line) || 0;
         var end = Number(cite.end_line) || 0;
@@ -758,11 +867,11 @@ window.AssistantModule = (function() {
         return window.t ? window.t('assistant.citationLine', { line: start }) : '';
     }
 
-    function _linkifyCitationRefs(contentEl: any, citations: any) {
+    function _linkifyCitationRefs(contentEl: HTMLElement | null, citations?: RagCitation[]) {
         if (!contentEl || !citations || !citations.length) return;
 
-        var byIndex: Record<string, any> = {};
-        citations.forEach(function(cite: any) {
+        var byIndex: Record<string, RagCitation> = {};
+        citations.forEach(function(cite: RagCitation) {
             if (cite && cite.index != null && (cite.file_path || cite.object_id)) {
                 byIndex[String(cite.index)] = cite;
             }
@@ -823,7 +932,7 @@ window.AssistantModule = (function() {
         });
     }
 
-    function _openCitationObject(cite: any): boolean {
+    function _openCitationObject(cite: RagCitation | undefined): boolean {
         if (!cite || cite.source_type !== 'object' || !cite.object_id) return false;
         if (!window.SemanticWorkbenchModule || !window.SemanticWorkbenchModule.openObject) return false;
         if (!window.SemanticWorkbenchModule.isEnabled()) return false;
@@ -832,7 +941,7 @@ window.AssistantModule = (function() {
         return true;
     }
 
-    function _citationQualityText(quality: any, citationCount: any) {
+    function _citationQualityText(quality: RagCitationQuality | undefined, citationCount: number) {
         var q = quality || {};
         var level = q.level || (citationCount ? 'balanced' : 'none');
         var count = q.source_count || citationCount || 0;
@@ -840,7 +949,7 @@ window.AssistantModule = (function() {
         return window.t ? window.t(key, { count: count }) : '';
     }
 
-    function _renderCitations(contentEl: any, citations: any, quality: any) {
+    function _renderCitations(contentEl: HTMLElement | null, citations?: RagCitation[], quality?: RagCitationQuality) {
         if (!contentEl || !citations || citations.length === 0) return;
         var bubble = contentEl.closest('.ai-msg');
         if (!bubble) return;
@@ -862,14 +971,14 @@ window.AssistantModule = (function() {
         var list = document.createElement('div');
         list.className = 'ai-citations-list';
 
-        citations.forEach(function(cite: any) {
+        citations.forEach(function(cite: RagCitation) {
             var item = document.createElement('div');
             item.className = 'ai-citation-item';
             item.setAttribute('data-file-path', cite.file_path || '');
 
             var index = document.createElement('span');
             index.className = 'ai-citation-index';
-            index.textContent = cite.index;
+            index.textContent = String(cite.index);
             item.appendChild(index);
 
             var info = document.createElement('div');
@@ -922,6 +1031,7 @@ window.AssistantModule = (function() {
         handleEvent: handleEvent,
         rebuildIndex: rebuildIndex,
         toggle: toggle,
+        toggleFocus: toggleFocus,
         close: function () { if (_panelVisible) toggle(); },
         ensureOpen: ensureOpen,
         ask: ask,
@@ -934,6 +1044,12 @@ function toggleAIPanel() {
     if (window.AssistantModule) window.AssistantModule.toggle();
 }
 
+function toggleAIFocus() {
+    if (window.AIGate && !window.AIGate.guard('chat')) return;
+    if (window.AssistantModule) window.AssistantModule.toggleFocus();
+}
+
 window.toggleAIPanel = toggleAIPanel;
+window.toggleAIFocus = toggleAIFocus;
 
 })();

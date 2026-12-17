@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from config.settings import SYSTEM_APP_DATA_DIR
+from config.settings import ABSTRACT_FOLDER, NOTES_FOLDER, RAW_FOLDER, SYSTEM_APP_DATA_DIR
 
 # Rebuildable or disposable content excluded from backups by default.
 _DERIVED_DIR_NAMES = {
@@ -33,7 +33,7 @@ _DERIVED_DIR_NAMES = {
 _SKIP_FILE_NAMES = {".DS_Store", "Thumbs.db"}
 
 # Top-level folders / files that form the user-owned workspace content.
-_CONTENT_FOLDERS = ("Notes", "wiki", "Raw", "RawArchive")
+_CONTENT_FOLDERS = (NOTES_FOLDER, ABSTRACT_FOLDER, RAW_FOLDER, "RawArchive")
 _CONTENT_FILES = (".links.json", "tags.md", "topics.md")
 _MANIFEST_NAME = "manifest.json"
 
@@ -67,7 +67,7 @@ def collect_workspace_files(
     root = Path(workspace)
     files: list[tuple[Path, str]] = []
     skipped = 0
-    folders = ("Notes",) if export_only else _CONTENT_FOLDERS
+    folders = (NOTES_FOLDER,) if export_only else _CONTENT_FOLDERS
     for folder in folders:
         base = root / folder
         if not base.is_dir():
@@ -296,8 +296,8 @@ def check_index_health(workspace: str) -> dict:
             with store.connect() as conn:
                 compiled = conn.execute("SELECT count(*) FROM documents").fetchone()[0]
         notes = (
-            sorted(p for p in (root / "Notes").rglob("*.md") if not p.name.startswith("."))
-            if (root / "Notes").is_dir()
+            sorted(p for p in (root / NOTES_FOLDER).rglob("*.md") if not p.name.startswith("."))
+            if (root / NOTES_FOLDER).is_dir()
             else []
         )
         if not store_ok:

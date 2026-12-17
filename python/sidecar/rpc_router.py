@@ -33,22 +33,29 @@ def _sanitize_error_message(message: str) -> str:
 
 
 class RpcHandler:
-    __slots__ = ("fn",)
+    __slots__ = ("fn", "slow")
 
-    def __init__(self, fn: Callable):
+    def __init__(self, fn: Callable, slow: bool = False):
         self.fn = fn
+        self.slow = slow
 
 
 class RpcRouter:
     _MAX_WORKERS = 8
+    # 慢池：长 LLM / embedding / 网络探测调用。与快池隔离，避免一个持续几分钟
+    # 的请求（如 resolve_cross_kind_merges）把 8 个快槽位占住，导致保存笔记、
+    # 读取目录等毫秒级 RPC 排队。
+    _SLOW_WORKERS = 2
 
     def __init__(self, send_response: Callable[[dict], None] | None = None):
         self._handlers: dict[str, RpcHandler] = {}
         self.send_response = send_response
-        self._executor = ThreadPoolExecutor(max_workers=self._MAX_WORKERS)
+        self._executor = ThreadPoolExecutor(max_workers=self._MAX_WORKERS, thread_name_prefix="rpc")
+        self._slow_executor = ThreadPoolExecutor(max_workers=self._SLOW_WORKERS, thread_name_prefix="rpc-slow")
 
-    def register(self, method: str, handler: Callable) -> None:
-        self._handlers[method] = RpcHandler(handler)
+    def register(self, method: str, handler: Callable, *, slow: bool = False) -> None:
+        """注册 RPC 方法。``slow=True`` 表示该方法可能长时间占用线程，投放到慢池。"""
+        self._handlers[method] = RpcHandler(handler, slow=slow)
 
     def handle(self, request: dict) -> None:
         method = request.get("method", "")
@@ -76,9 +83,10 @@ class RpcRouter:
                 )
                 self._send_error(req_id, err)
 
-        # Submit all handlers (sync and async) to the thread pool so the
+        # Submit all handlers (sync and async) to a worker pool so the
         # stdin read loop in main() is never blocked by a slow handler.
-        self._executor.submit(_run)
+        executor = self._slow_executor if handler.slow else self._executor
+        executor.submit(_run)
 
     def _send_ok(self, req_id: str, result: Any) -> None:
         if self.send_response is not None:
@@ -97,8 +105,9 @@ class RpcRouter:
         return list(self._handlers.keys())
 
     def shutdown(self, wait: bool = False):
-        """Shutdown the thread pool used for async handlers."""
-        try:
-            self._executor.shutdown(wait=wait, cancel_futures=not wait)
-        except Exception:
-            pass
+        """Shutdown the thread pools used for async handlers."""
+        for executor in (self._executor, self._slow_executor):
+            try:
+                executor.shutdown(wait=wait, cancel_futures=not wait)
+            except Exception:
+                pass

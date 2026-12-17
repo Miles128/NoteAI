@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import base64
 import json
-import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -145,8 +144,6 @@ class TestWorkspaceTree:
 
     def test_watcher_keeps_file_when_moved_to_new_topic_folder(self, workspace: Path) -> None:
         server = SidecarServer.__new__(SidecarServer)
-        server._watcher_debounce_lock = threading.Lock()
-        server._watcher_needs_wiki_sync = False
 
         new_dir = workspace / "Notes" / "AI" / "新主题"
         new_dir.mkdir(parents=True, exist_ok=True)

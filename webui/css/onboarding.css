@@ -22,7 +22,7 @@
     background: var(--modal-bg, #fff);
     border: 1px solid var(--border, rgba(128, 128, 128, 0.2));
     border-radius: 14px;
-    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.25);
+    box-shadow: var(--shadow-modal);
     padding: 28px 32px 24px;
     box-sizing: border-box;
     display: flex;

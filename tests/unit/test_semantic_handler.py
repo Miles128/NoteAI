@@ -54,7 +54,7 @@ def semantic_handler(tmp_path: Path):
         # Entity → Concept co-occurrence relation (target endpoint is a concept, not an entity)
         conn.execute(
             """INSERT INTO relations(id, source_id, relation_type, target_id, confidence, evidence_id, block_id)
-               VALUES('rel-1', 'entity-1', 'RELATED_TO', 'concept-1', 0.9, NULL, 'block-1') """
+               VALUES('rel-1', 'entity-1', 'USES', 'concept-1', 0.9, NULL, 'block-1') """
         )
     (workspace / ".links.json").write_text(
         json.dumps(
@@ -153,15 +153,15 @@ def test_entity_merge_preserves_unrelated_self_relations_and_deduplicates_edges(
     with store.connect() as conn:
         conn.execute(
             "INSERT INTO relations(id, source_id, relation_type, target_id, confidence, evidence_id, block_id)"
-            " VALUES('self-other', 'entity-2', 'RELATED_TO', 'entity-2', 0.4, NULL, NULL)"
+            " VALUES('self-other', 'entity-2', 'USES', 'entity-2', 0.4, NULL, NULL)"
         )
         conn.execute(
             "INSERT INTO relations(id, source_id, relation_type, target_id, confidence, evidence_id, block_id)"
-            " VALUES('source-edge', 'entity-1', 'RELATED_TO', 'concept-1', 0.8, NULL, 'block-1')"
+            " VALUES('source-edge', 'entity-1', 'USES', 'concept-1', 0.8, NULL, 'block-1')"
         )
         conn.execute(
             "INSERT INTO relations(id, source_id, relation_type, target_id, confidence, evidence_id, block_id)"
-            " VALUES('target-edge', 'entity-3', 'RELATED_TO', 'concept-1', 0.9, NULL, 'block-1')"
+            " VALUES('target-edge', 'entity-3', 'USES', 'concept-1', 0.9, NULL, 'block-1')"
         )
 
     merged = semantic_handler._merge_entities({"source_id": "entity-1", "target_id": "entity-3", "confirmed": True})
@@ -172,7 +172,7 @@ def test_entity_merge_preserves_unrelated_self_relations_and_deduplicates_edges(
         assert (
             conn.execute(
                 """SELECT count(*) FROM relations
-               WHERE source_id = 'entity-3' AND relation_type = 'RELATED_TO'
+               WHERE source_id = 'entity-3' AND relation_type = 'USES'
                  AND target_id = 'concept-1' AND block_id = 'block-1'"""
             ).fetchone()[0]
             == 1
@@ -263,7 +263,7 @@ def test_cross_kind_merge_moves_mentions_and_relations_into_target_kind(
             "SELECT * FROM relations WHERE source_id = 'concept-2' AND target_id = 'concept-1'"
         ).fetchone()
         assert relation is not None
-        assert relation["relation_type"] == "RELATED_TO"
+        assert relation["relation_type"] == "USES"
         # 无残留实体 mentions
         assert (
             conn.execute(
@@ -364,7 +364,7 @@ def test_topic_wiki_page_can_be_previewed_and_published(semantic_handler: Semant
     assert not (workspace / "wiki" / "semantic" / "AI" / "RAG_语义.md").exists()
 
 
-def test_block_extraction_materializes_traceable_entity_concept_relation(
+def test_block_extraction_materializes_traceable_typed_relation(
     semantic_handler: SemanticHandler,
 ) -> None:
     store = SemanticStore(semantic_handler.config.workspace_path)
@@ -381,6 +381,15 @@ def test_block_extraction_materializes_traceable_entity_concept_relation(
                 "entity_type": "algorithm",
                 "description": "关键词排序算法",
                 "confidence": 0.9,
+            }
+        ],
+        relations=[
+            {
+                "source_name": "BM25",
+                "target_name": "混合检索",
+                "relation_type": "APPLIES_TO",
+                "evidence_text": "BM25 适用于混合检索。",
+                "confidence": 0.88,
             }
         ],
     )
@@ -1025,7 +1034,7 @@ def test_retry_failed_blocks_completes_via_block_extractions(semantic_handler: S
 def test_relation_types_rpc_exposes_prd_catalog(semantic_handler: SemanticHandler) -> None:
     result = semantic_handler._get_relation_types({})
     assert result["success"] is True
-    assert len(result["types"]) == 14
+    assert len(result["types"]) == 13
     causes = next(item for item in result["types"] if item["code"] == "CAUSES")
     assert causes["pending"] is True
     assert causes["tier"] == "llm"

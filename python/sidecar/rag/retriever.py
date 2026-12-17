@@ -7,7 +7,8 @@ from typing import Any
 os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
 
 from config import config
-from config.settings import NOTES_FOLDER, RAG_INDEX_FOLDER, WORKSPACE_APP_FOLDER
+from config.settings import NOTES_FOLDER, RAG_INDEX_FOLDER, RAW_FOLDER, WORKSPACE_APP_FOLDER
+from sidecar.rag import degrade_stats
 from sidecar.rag.rag_config import (
     graph_expand_enabled,
     hyde_enabled,
@@ -117,6 +118,7 @@ def retrieve(
         "lightrag_added": 0,
         "graph_expand_added": 0,
         "graph_expand_enabled": graph_expand_enabled(),
+        "degraded": [],
     }
     if not workspace:
         return {"results": [], "retrieval_debug": debug}
@@ -128,7 +130,7 @@ def retrieve(
             debug = dict(cached_debug)
         else:
             # Cache entry predates debug capture: pipeline stats unavailable.
-            debug["degraded"] = True
+            debug["legacy_cache"] = True
         debug["cached"] = True
         return {"results": cached_results, "retrieval_debug": debug}
 
@@ -177,12 +179,16 @@ def retrieve(
     # LightRAG 只作为并行召回通道：命中结果并入候选池，再走既有的
     # MMR / 精排 / 动态 top_k，不改变主链路的排序规则。
     if lightrag_enabled():
+        debug["lightrag_mode"] = lightrag_mode()
         try:
-            debug["lightrag_mode"] = lightrag_mode()
             extra = _lightrag_recall_items(query, workspace, configured_top_k)
             results, lightrag_added = _merge_extra_recall(results, extra, candidate_k)
             debug["lightrag_added"] = lightrag_added
+            debug["lightrag_status"] = "ok"
         except Exception as e:
+            debug["lightrag_status"] = "error"
+            debug.setdefault("degraded", []).append("lightrag")
+            degrade_stats.record("lightrag", e)
             log_exception("[rag/retriever] LightRAG recall failed", e, level="debug", logger=logger)
 
     # 图谱扩展召回（Stage B）：命中对象的一跳语义邻居所在文档补进候选池。
@@ -192,7 +198,11 @@ def retrieve(
             extra = _graph_expand_items(query, workspace, query_emb["dense_vec"], results)
             results, graph_added = _merge_extra_recall(results, extra, candidate_k)
             debug["graph_expand_added"] = graph_added
+            debug["graph_expand_status"] = "ok"
         except Exception as e:
+            debug["graph_expand_status"] = "error"
+            debug.setdefault("degraded", []).append("graph_expand")
+            degrade_stats.record("graph_expand", e)
             log_exception("[rag/retriever] graph expand failed", e, level="debug", logger=logger)
 
     # HyDE only if enabled and the original search is weak, avoiding a mandatory LLM call.
@@ -209,7 +219,11 @@ def retrieve(
                         existing_ids.add(r.get("id"))
                 results.sort(key=lambda x: x.get("score", 0), reverse=True)
                 results = results[:candidate_k]
+            debug["hyde_status"] = "ok"
         except Exception as e:
+            debug["hyde_status"] = "error"
+            debug.setdefault("degraded", []).append("hyde")
+            degrade_stats.record("hyde", e)
             log_exception("[rag/retriever] HyDE search failed", e, level="debug", logger=logger)
 
     if len(results) > _MMR_CANDIDATE_CAP:
@@ -377,7 +391,7 @@ def _excluded_dirs() -> set[str]:
         ".trash",
         ".rag_index",
         ".ai_memory",
-        "Raw",
+        RAW_FOLDER,
         WORKSPACE_APP_FOLDER,
         RAG_INDEX_FOLDER,
     }
@@ -535,6 +549,10 @@ def _full_rebuild(workspace: str, workspace_path: Path, current_files: dict[str,
             rel, {"mtime": current_files[rel]["mtime"], "size": current_files[rel]["size"], "chunks": []}
         )
         entry["chunks"].append(c["id"])
+    # 同一文件内重复 chunk id（相同 section + 相同内容前缀）在 zvec 里只存一份，
+    # manifest 若保留重复项，下次重建时「expected != 实际」会误判为必须全量重建。
+    for entry in manifest["files"].values():
+        entry["chunks"] = list(dict.fromkeys(entry["chunks"]))
     save_manifest(workspace, manifest)
 
     return {"success": True, "chunk_count": chunk_count}

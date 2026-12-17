@@ -88,6 +88,11 @@ def test_all_scope_returns_top_objects_and_relation_edges(tmp_path: Path) -> Non
     assert result["meta"]["object_count"] == 3
     kinds = {n["kind"] for n in result["nodes"]}
     assert kinds == {"entity", "concept"}
+    # 节点携带抽取置信度（前端 tooltip 展示）
+    assert all("confidence" in n for n in result["nodes"])
+    assert next(n for n in result["nodes"] if n["name"] == "BM25")["confidence"] == 0.9
+    # 节点携带主主题（聚类布局使用）
+    assert next(n for n in result["nodes"] if n["name"] == "BM25")["topic"] == "AI > RAG"
     # entity-1 ↔ entity-2 共现边（共享 block-1，weight=1 >= min_share=1）
     edges = result["edges"]
     assert len(edges) == 1
@@ -100,6 +105,29 @@ def test_relation_edges_filtered_by_min_share(tmp_path: Path) -> None:
     result = get_semantic_graph_data(str(tmp_path), scope="all", limit=20, min_share=2)
     assert result["success"] is True
     assert result["edges"] == []
+
+
+def test_center_id_expands_one_hop_neighbors(tmp_path: Path) -> None:
+    _seed_store(tmp_path)
+    store = SemanticStore(tmp_path)
+    with store.connect() as conn:
+        conn.execute(
+            """INSERT INTO semantic_mentions(object_id, object_kind, block_id)
+               VALUES('entity-3', 'entity', 'block-2')"""
+        )
+        conn.execute(
+            """INSERT INTO relations(id, source_id, relation_type, target_id, confidence, block_id)
+               VALUES('rel-2', 'entity-3', 'USES', 'entity-1', 0.9, 'block-2')"""
+        )
+    # limit=1 时 Top N 只有 entity-1；中心 entity-3 与邻居需被并入
+    result = get_semantic_graph_data(
+        str(tmp_path), scope="all", limit=1, min_share=5, center_id="entity-3"
+    )
+    ids = {n["object_id"] for n in result["nodes"]}
+    assert {"entity-1", "entity-3"} <= ids
+    assert result["meta"]["center_id"] == "entity-3"
+    # 中心展开边不做共现降噪（min_share=5 也应出现）
+    assert any(e["relation_type"] == "USES" for e in result["edges"])
 
 
 def test_topic_scope_filters_by_topic_prefix(tmp_path: Path) -> None:

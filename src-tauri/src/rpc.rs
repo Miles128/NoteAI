@@ -52,6 +52,7 @@ static ALLOWED_PYTHON_METHODS: &[&str] = &[
     "enqueue_semantic_entity_quality",
     "ensure_ingest",
     "export_notes",
+    "export_semantic_graph",
     "generate_vault_agents_md",
     "generate_weekly_brief",
     "get_all_pending",
@@ -74,7 +75,10 @@ static ALLOWED_PYTHON_METHODS: &[&str] = &[
     "get_semantic_detail",
     "get_semantic_entity_merge_preview",
     "get_semantic_graph_data",
+    "get_semantic_neighbors",
     "get_semantic_object_wiki_page",
+    "get_semantic_path",
+    "get_semantic_relation_types",
     "get_semantic_topic_wiki_page",
     "get_semantic_workbench",
     "get_storage_usage",
@@ -88,6 +92,7 @@ static ALLOWED_PYTHON_METHODS: &[&str] = &[
     "install_component",
     "keep_note_in_topic",
     "list_cli_agents",
+    "list_semantic_pending_relations",
     "list_watched_folders",
     "llm_rewrite_apply",
     "llm_rewrite_stream",
@@ -139,6 +144,7 @@ static ALLOWED_PYTHON_METHODS: &[&str] = &[
     "test_api_config",
     "topic_meta",
     "uninstall_component",
+    "update_semantic_relation_status",
 ];
 
 /// RPC ack timeout. Long work (RAG chat, ingest) returns immediately and streams via python-event.

@@ -158,6 +158,10 @@ def test_extraction_prompt_embeds_noise_gate_and_variant_dedup_rules():
     assert "@file、@tool" in prompt
     assert "AGENT_TRIGGERS" in prompt
     assert "200K token" in prompt
+    # 关系抽取纪律随类型清单一起注入（v12）
+    assert "关系抽取规则" in prompt
+    assert "IS_A" in prompt and "CAUSES" in prompt
+    assert "逐字复制" in prompt
     # 实体/概念判别与普通英文词规则
     assert "一律放入 entities" in prompt
     assert "所有英文常用词不得输出" in prompt
@@ -535,8 +539,10 @@ def test_initialize_adds_relation_block_column_before_creating_its_index(tmp_pat
     with store.connect() as conn:
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(relations)")}
         indexes = {row["name"] for row in conn.execute("PRAGMA index_list(relations)")}
-    assert "block_id" in columns
-    assert "idx_relations_block" in indexes
+        version = conn.execute("SELECT value FROM schema_meta WHERE key = 'schema_version'").fetchone()
+    assert {"block_id", "origin", "edge_status", "evidence_text"} <= columns
+    assert {"idx_relations_block", "idx_relations_source", "idx_relations_target", "idx_relations_status"} <= indexes
+    assert version["value"] == "7"
 
 
 def test_extractor_records_invalid_json_as_partial(tmp_path: Path):
@@ -669,6 +675,135 @@ def test_extractor_discards_result_when_source_changes_during_call(tmp_path: Pat
 def test_parse_extraction_json_accepts_json_fence():
     parsed = parse_extraction_json('```json\n{"concepts": [], "entities": []}\n```')
     assert parsed["concepts"] == []
+
+
+def test_validation_accepts_relations_backed_by_verbatim_evidence():
+    parsed = validate_extraction(
+        {
+            "concepts": [{"name": "RAG", "description": "检索增强生成", "confidence": 0.9}],
+            "entities": [{"name": "BGE", "type": "model", "description": "嵌入模型", "confidence": 0.9}],
+            "relations": [
+                {
+                    "source": "RAG",
+                    "relation": "USES",
+                    "target": "BGE",
+                    "evidence": "RAG 使用 BGE 做向量检索。",
+                    "confidence": 0.85,
+                }
+            ],
+        },
+        block_id="blk_rel",
+        block_content="RAG 使用 BGE 做向量检索。",
+    )
+    assert parsed["relations"] == [
+        {
+            "source_name": "RAG",
+            "target_name": "BGE",
+            "relation_type": "USES",
+            "evidence_text": "RAG 使用 BGE 做向量检索。",
+            "confidence": 0.85,
+        }
+    ]
+
+
+def test_validation_drops_invalid_relations_and_counts_reasons():
+    rejections: dict[str, int] = {}
+    parsed = validate_extraction(
+        {
+            "concepts": [{"name": "RAG", "description": "", "confidence": 0.9}],
+            "entities": [{"name": "BGE", "type": "model", "description": "", "confidence": 0.9}],
+            "relations": [
+                {"source": "RAG", "relation": "LOVES", "target": "BGE", "evidence": "RAG 使用 BGE"},
+                {"source": "RAG", "relation": "USES", "target": "不存在", "evidence": "RAG 使用 BGE"},
+                {"source": "RAG", "relation": "USES", "target": "RAG", "evidence": "RAG 使用 BGE"},
+                {"source": "RAG", "relation": "USES", "target": "BGE", "evidence": "原文没有这句"},
+                {"source": "RAG", "relation": "USES", "target": "BGE", "evidence": "RAG 使用 BGE"},
+                {"source": "RAG", "relation": "USES", "target": "BGE", "evidence": "RAG 使用 BGE"},
+            ],
+        },
+        block_id="blk_rel_bad",
+        block_content="RAG 使用 BGE。",
+        rejections=rejections,
+    )
+    assert len(parsed["relations"]) == 1
+    assert rejections["relations_type_rejected"] == 1
+    assert rejections["relations_endpoint_rejected"] == 1
+    assert rejections["relations_self_rejected"] == 1
+    assert rejections["relations_evidence_rejected"] == 1
+    assert rejections["relations_duplicate_rejected"] == 1
+
+
+def test_validation_caps_relations_per_block_at_eight():
+    rejections: dict[str, int] = {}
+    codes = ["IS_A", "PART_OF", "USES", "APPLIES_TO", "DERIVES_FROM", "PRECEDES", "REQUIRES", "CAUSES"]
+    relations = [
+        {"source": "RAG", "relation": code, "target": "BGE", "evidence": "RAG 与 BGE 相关。"} for code in codes
+    ] + [
+        {"source": "BGE", "relation": code, "target": "RAG", "evidence": "RAG 与 BGE 相关。"}
+        for code in codes[:2]
+    ]
+    parsed = validate_extraction(
+        {
+            "concepts": [{"name": "RAG", "description": "", "confidence": 0.9}],
+            "entities": [{"name": "BGE", "type": "model", "description": "", "confidence": 0.9}],
+            "relations": relations,
+        },
+        block_id="blk_rel_cap",
+        block_content="RAG 与 BGE 相关。",
+        rejections=rejections,
+    )
+    assert len(parsed["relations"]) == 8
+    assert rejections["relations_overflow_rejected"] == 1
+
+
+def test_save_block_extraction_persists_llm_relation_metadata(tmp_path: Path):
+    note = _note(tmp_path, "## 关系\n\nRAG 使用 BGE 做向量检索。\n")
+    compile_note_semantics(tmp_path, note)
+    store = SemanticStore(tmp_path)
+    with store.connect() as conn:
+        block = conn.execute("SELECT id, content_hash FROM blocks LIMIT 1").fetchone()
+    store.save_block_extraction(
+        block_id=block["id"],
+        block_hash=block["content_hash"],
+        prompt_version=12,
+        extracted_at="2026-12-17T10:00:00Z",
+        concepts=[{"id": stable_id("con", "rag"), "canonical_name": "RAG", "description": "", "confidence": 0.9}],
+        entities=[
+            {
+                "id": stable_id("ent", "bge"),
+                "canonical_name": "BGE",
+                "entity_type": "model",
+                "description": "",
+                "confidence": 0.9,
+            }
+        ],
+        relations=[
+            {
+                "source_name": "RAG",
+                "target_name": "BGE",
+                "relation_type": "USES",
+                "evidence_text": "RAG 使用 BGE",
+                "confidence": 0.8,
+            },
+            {
+                "source_name": "RAG",
+                "target_name": "BGE",
+                "relation_type": "CAUSES",
+                "evidence_text": "RAG 使用 BGE",
+                "confidence": 0.7,
+            },
+        ],
+    )
+    with store.connect() as conn:
+        rows = conn.execute("SELECT * FROM relations WHERE origin = 'llm' ORDER BY relation_type").fetchall()
+    assert len(rows) == 2
+    by_type = {row["relation_type"]: row for row in rows}
+    assert by_type["USES"]["edge_status"] == "active"
+    assert by_type["CAUSES"]["edge_status"] == "pending"
+    assert by_type["USES"]["evidence_text"] == "RAG 使用 BGE"
+    assert by_type["USES"]["source_id"] == stable_id("con", "rag")
+    assert by_type["USES"]["target_id"] == stable_id("ent", "bge")
+    assert all(row["block_id"] == block["id"] for row in rows)
 
 
 def test_compile_tracks_old_and_new_topics_without_rebuilding_unrelated_notes(tmp_path: Path):

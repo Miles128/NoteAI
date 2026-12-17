@@ -64,3 +64,21 @@ def hybrid_weights() -> tuple[float, float]:
         dense = DEFAULT_DENSE_WEIGHT
     dense = _clamp(dense, 0.0, 1.0)
     return dense, 1.0 - dense
+
+
+LIGHTRAG_MODES = ("off", "chunks", "graph")
+
+
+def lightrag_mode() -> str:
+    """LightRAG 召回模式；非法值一律按 off 处理。"""
+    raw = str(getattr(config, "rag_lightrag_mode", "off") or "off").strip().lower()
+    return raw if raw in LIGHTRAG_MODES else "off"
+
+
+def lightrag_enabled() -> bool:
+    return lightrag_mode() != "off"
+
+
+def graph_expand_enabled() -> bool:
+    """语义图谱扩展召回开关（Stage B），默认关闭。"""
+    return bool(getattr(config, "rag_semantic_expand", False))

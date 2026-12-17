@@ -69,7 +69,7 @@ def _relations(store: SemanticStore) -> list[tuple[str, str, float, object]]:
     with store.connect() as conn:
         return [
             (row["source_id"], row["target_id"], row["confidence"], row["block_id"])
-            for row in conn.execute("SELECT * FROM relations")
+            for row in conn.execute("SELECT * FROM relations WHERE relation_type != 'MENTIONED_IN'")
         ]
 
 
@@ -126,6 +126,123 @@ def test_entity_concept_same_block_not_duplicated(relation_store: SemanticStore)
     # 但 pre-existing 块级边被跨块替换后，e2↔c1 无边。
     pairs = {(s, t) for s, t, _c, _b in _relations(relation_store)}
     assert not any(("e2" in pair and "c1" in pair) for pair in pairs)
+
+
+def test_mentioned_in_edges_are_rebuilt_per_document(relation_store: SemanticStore) -> None:
+    with relation_store.connect() as conn:
+        rows = conn.execute("SELECT * FROM relations WHERE relation_type = 'MENTIONED_IN'").fetchall()
+    assert {(row["source_id"], row["target_id"]) for row in rows} == {
+        ("c1", "doc-1"),
+        ("c2", "doc-1"),
+        ("c3", "doc-1"),
+        ("e1", "doc-1"),
+        ("e2", "doc-1"),
+    }
+    assert all(row["origin"] == "rule" and row["edge_status"] == "active" for row in rows)
+    assert all(row["block_id"] is None for row in rows)
+
+
+def test_mentioned_in_edges_removed_when_mentions_disappear(relation_store: SemanticStore) -> None:
+    with relation_store.connect() as conn:
+        conn.execute("DELETE FROM semantic_mentions WHERE object_id = 'e2'")
+    relation_store.rebuild_document_relations({"doc-1"})
+    with relation_store.connect() as conn:
+        remaining = {
+            row["source_id"]
+            for row in conn.execute("SELECT source_id FROM relations WHERE relation_type = 'MENTIONED_IN'")
+        }
+    assert "e2" not in remaining
+
+
+def test_relation_type_constants_match_prd_contract() -> None:
+    from sidecar.semantic import relation_types as rt
+
+    assert len(rt.RELATION_TYPES) == 14
+    assert len(rt.RELATION_TYPE_CODES) == 14
+    assert {
+        "IS_A",
+        "PART_OF",
+        "USES",
+        "APPLIES_TO",
+        "DERIVES_FROM",
+        "PRECEDES",
+        "REQUIRES",
+        "CAUSES",
+    } == rt.LLM_RELATION_TYPES
+    assert {"SAME_AS", "COMPARES_WITH", "CONTRADICTS", "RELATED_TO"} == rt.SYMMETRIC_RELATION_TYPES
+    assert {"CAUSES"} == rt.PENDING_RELATION_TYPES
+    assert {"IS_A", "PART_OF"} == rt.CLOSURE_RELATION_TYPES
+    assert {"RELATED_TO", "COMPARES_WITH", "SAME_AS", "CONTRADICTS", "SUPPORTS"}.isdisjoint(
+        rt.SHORTEST_PATH_RELATION_TYPES
+    )
+    assert {"MENTIONED_IN", "IS_A"} <= rt.RAG_EVIDENCE_RELATION_TYPES
+    assert rt.describe_relation_types()[0]["code"] == "IS_A"
+
+
+def test_neighbors_keep_pending_edges_by_default(relation_store: SemanticStore) -> None:
+    from sidecar.semantic.paths import get_neighbors
+
+    with relation_store.connect() as conn:
+        conn.execute(
+            """INSERT INTO relations(
+                   id, source_id, relation_type, target_id, confidence, block_id,
+                   origin, edge_status, evidence_text
+               ) VALUES('pending-edge', 'e1', 'CAUSES', 'c3', 0.7, NULL, 'llm', 'pending', '因为')"""
+        )
+    result = get_neighbors(relation_store, object_id="e1")
+    assert result["success"] is True
+    by_id = {n["id"]: n for n in result["neighbors"]}
+    assert {"e2", "c1", "doc-1", "c3"} <= set(by_id)
+    assert by_id["doc-1"]["kind"] == "doc"
+    assert by_id["doc-1"]["name"] == "RAG"
+    c3 = by_id["c3"]
+    assert c3["relations"][0]["relation_type"] == "CAUSES"
+    assert c3["relations"][0]["edge_status"] == "pending"
+
+    active_only = get_neighbors(relation_store, object_id="e1", include_pending=False)
+    assert all(n["id"] != "c3" for n in active_only["neighbors"])
+
+
+def _insert_path_graph(store: SemanticStore) -> None:
+    with store.connect() as conn:
+        for object_id, name in (("p1", "A"), ("p2", "B"), ("p3", "C"), ("p4", "D")):
+            conn.execute(
+                """INSERT INTO entities(id, canonical_name, entity_type, description, confidence, status)
+                   VALUES(?, ?, 'other', '', 0.9, 'active')""",
+                (object_id, name),
+            )
+        for edge_id, source, relation, target, status in (
+            ("path-edge-1", "p1", "IS_A", "p2", "active"),
+            ("path-edge-2", "p2", "USES", "p3", "active"),
+            ("path-edge-3", "p1", "RELATED_TO", "p4", "active"),
+            ("path-edge-4", "p1", "CAUSES", "p4", "pending"),
+        ):
+            conn.execute(
+                """INSERT INTO relations(
+                       id, source_id, relation_type, target_id, confidence, block_id,
+                       origin, edge_status, evidence_text
+                   ) VALUES(?, ?, ?, ?, 0.9, NULL, 'llm', ?, '')""",
+                (edge_id, source, relation, target, status),
+            )
+
+
+def test_shortest_path_skips_fallback_and_pending_edges(relation_store: SemanticStore) -> None:
+    from sidecar.semantic.paths import get_shortest_path
+
+    _insert_path_graph(relation_store)
+    reached = get_shortest_path(relation_store, source_id="p1", target_id="p3")
+    assert reached["success"] is True
+    assert [node["id"] for node in reached["path"]["nodes"]] == ["p1", "p2", "p3"]
+    assert [hop["relation_type"] for hop in reached["path"]["edges"]] == ["IS_A", "USES"]
+    assert reached["path"]["length"] == 2
+
+    # 仅有 RELATED_TO（排除）与 pending CAUSES（未生效）时不可达。
+    blocked = get_shortest_path(relation_store, source_id="p1", target_id="p4")
+    assert blocked["success"] is True
+    assert blocked["path"] is None
+
+    limited = get_shortest_path(relation_store, source_id="p1", target_id="p3", max_depth=1)
+    assert limited["path"] is None
 
 
 @pytest.fixture

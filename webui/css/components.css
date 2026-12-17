@@ -1334,6 +1334,293 @@
     cursor: pointer;
 }
 
+/* 两节点路径模式的顶部提示条（append 到 #graph-panel-body，绝对定位居中）。 */
+.semantic-path-hint {
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 5;
+    padding: 4px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text-muted);
+    font-size: 11px;
+    white-space: nowrap;
+    pointer-events: none;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+/* 语义图关系类型过滤面板（14 类多选显隐，兼作图例）。 */
+.semantic-filter-panel {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    z-index: 6;
+    width: 200px;
+    max-height: calc(100% - 20px);
+    overflow-y: auto;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+    font-size: 11px;
+}
+
+.semantic-filter-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+    color: var(--text);
+    font-weight: 600;
+}
+
+.semantic-filter-actions {
+    display: flex;
+    gap: 6px;
+}
+
+.semantic-filter-action {
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.semantic-filter-action:hover {
+    color: var(--primary);
+}
+
+.semantic-filter-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.semantic-filter-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 0;
+    color: var(--text);
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.semantic-filter-item.muted {
+    color: var(--text-muted);
+    opacity: 0.6;
+}
+
+.semantic-filter-item input[type="checkbox"] {
+    margin: 0;
+}
+
+.semantic-filter-swatch {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.semantic-filter-label {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.semantic-filter-badge {
+    padding: 0 3px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    font-size: 9px;
+    color: var(--text-muted);
+}
+
+.semantic-filter-empty {
+    color: var(--text-muted);
+}
+
+/* 语义图一跳邻居面板（单击节点打开）。 */
+.semantic-neighbor-panel {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 6;
+    width: 240px;
+    max-height: calc(100% - 20px);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+    font-size: 11px;
+}
+
+.semantic-neighbor-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px 6px;
+    border-bottom: 1px solid var(--border);
+}
+
+.semantic-neighbor-title {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.semantic-neighbor-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.semantic-neighbor-list {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+}
+
+.semantic-neighbor-empty {
+    padding: 10px;
+    color: var(--text-muted);
+}
+
+.semantic-neighbor-main {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 10px;
+    border: none;
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+}
+
+.semantic-neighbor-main:hover {
+    background: var(--surface-hover);
+}
+
+.semantic-neighbor-name {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--text);
+}
+
+.semantic-neighbor-arrow {
+    color: var(--primary);
+}
+
+.semantic-neighbor-meta {
+    color: var(--text-muted);
+}
+
+.semantic-neighbor-evidence {
+    color: var(--text-muted);
+    opacity: 0.8;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.semantic-neighbor-badge {
+    padding: 0 3px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    font-size: 9px;
+}
+
+/* 语义图待确认关系面板（确认 / 驳回）。 */
+.semantic-pending-list {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+}
+
+.semantic-pending-empty {
+    padding: 10px;
+    color: var(--text-muted);
+}
+
+.semantic-pending-item {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 10px;
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+
+.semantic-pending-item.focus {
+    background: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+
+.semantic-pending-pair {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    color: var(--text);
+}
+
+.semantic-pending-type {
+    color: var(--text-muted);
+}
+
+.semantic-pending-evidence {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--text-muted);
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+}
+
+.semantic-pending-actions {
+    display: flex;
+    gap: 6px;
+}
+
+.semantic-pending-btn {
+    padding: 2px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text);
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.semantic-pending-btn:hover {
+    border-color: var(--primary);
+    color: var(--primary);
+}
+
+.semantic-pending-btn.reject:hover {
+    border-color: #c45b83;
+    color: #c45b83;
+}
+
+.graph-stat-warning {
+    color: #d9913c;
+    text-decoration: underline dotted;
+}
+
 .graph-layout-mode-btn {
     height: 28px;
     min-width: 42px;
@@ -1522,6 +1809,7 @@
 
 .graph-legend {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     justify-content: center;
 }

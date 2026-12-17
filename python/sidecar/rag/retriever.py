@@ -9,8 +9,11 @@ os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
 from config import config
 from config.settings import NOTES_FOLDER, RAG_INDEX_FOLDER, WORKSPACE_APP_FOLDER
 from sidecar.rag.rag_config import (
+    graph_expand_enabled,
     hyde_enabled,
     hyde_threshold,
+    lightrag_enabled,
+    lightrag_mode,
     rerank_enabled,
     rerank_skip_score,
 )
@@ -25,6 +28,8 @@ from utils.ttl_cache import TTLCache
 _MMR_CANDIDATE_CAP = 10
 _RERANK_CANDIDATE_CAP = 10
 _RERANK_MAX_CHARS = 512
+_LIGHTRAG_TOP_K_MIN = 4
+_LIGHTRAG_TOP_K_MAX = 10
 
 _RETRIEVE_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="rag_retrieve")
 
@@ -56,7 +61,7 @@ def _get_reranker():
 def _cache_key(query: str, topics, tags, current_file: str = "", doc_kinds: list[str] | None = None) -> str:
     from ragkit.cache import make_cache_key
 
-    return make_cache_key(
+    key = make_cache_key(
         config.workspace_path or "",
         query,
         sorted(topics or []),
@@ -64,6 +69,11 @@ def _cache_key(query: str, topics, tags, current_file: str = "", doc_kinds: list
         current_file,
         sorted(doc_kinds or []),
     )
+    # 结果随 LightRAG 模式与图谱扩展开关变化，需进入缓存键，
+    # 否则切换后 5 分钟内仍命中旧结果。
+    mode = lightrag_mode()
+    key = key if mode == "off" else f"{key}::lr={mode}"
+    return key if not graph_expand_enabled() else f"{key}::gx=1"
 
 
 def _get_cached(query: str, topics, tags, current_file: str = "", doc_kinds: list[str] | None = None):
@@ -104,6 +114,9 @@ def retrieve(
         "mmr_kept": 0,
         "final": 0,
         "cached": False,
+        "lightrag_added": 0,
+        "graph_expand_added": 0,
+        "graph_expand_enabled": graph_expand_enabled(),
     }
     if not workspace:
         return {"results": [], "retrieval_debug": debug}
@@ -160,6 +173,27 @@ def retrieve(
             results.append(hit)
         results.sort(key=lambda x: x.get("score", 0), reverse=True)
         results = results[:candidate_k]
+
+    # LightRAG 只作为并行召回通道：命中结果并入候选池，再走既有的
+    # MMR / 精排 / 动态 top_k，不改变主链路的排序规则。
+    if lightrag_enabled():
+        try:
+            debug["lightrag_mode"] = lightrag_mode()
+            extra = _lightrag_recall_items(query, workspace, configured_top_k)
+            results, lightrag_added = _merge_extra_recall(results, extra, candidate_k)
+            debug["lightrag_added"] = lightrag_added
+        except Exception as e:
+            log_exception("[rag/retriever] LightRAG recall failed", e, level="debug", logger=logger)
+
+    # 图谱扩展召回（Stage B）：命中对象的一跳语义邻居所在文档补进候选池。
+    # 与 LightRAG 一样只补候选，排序仍交给 MMR / 精排 / 动态 top_k。
+    if graph_expand_enabled():
+        try:
+            extra = _graph_expand_items(query, workspace, query_emb["dense_vec"], results)
+            results, graph_added = _merge_extra_recall(results, extra, candidate_k)
+            debug["graph_expand_added"] = graph_added
+        except Exception as e:
+            log_exception("[rag/retriever] graph expand failed", e, level="debug", logger=logger)
 
     # HyDE only if enabled and the original search is weak, avoiding a mandatory LLM call.
     if hyde_enabled() and (not results or results[0].get("score", 0) < hyde_threshold()):
@@ -236,6 +270,51 @@ def _hyde_search(workspace, query, topics, tags, top_k, progress_callback=None) 
     except Exception as e:
         logger.warning(f"[rag/retriever] HyDE search error: {e}\n")
         return []
+
+
+def _lightrag_recall_items(query: str, workspace: str, configured_top_k: int) -> list[dict]:
+    from sidecar.rag.lightrag_engine import recall
+
+    top_k = min(max(configured_top_k, _LIGHTRAG_TOP_K_MIN), _LIGHTRAG_TOP_K_MAX)
+    return recall(query, top_k=top_k, workspace=workspace, mode=lightrag_mode())
+
+
+def _graph_expand_items(query: str, workspace: str, query_dense: list[float], results: list) -> list[dict]:
+    from sidecar.rag.graph_expand import expand_graph_candidates
+
+    existing_paths = {str(item.get("file_path") or "") for item in results if isinstance(item, dict)}
+    return expand_graph_candidates(
+        workspace,
+        query,
+        query_dense,
+        existing_paths=existing_paths,
+        query_text=query,
+    )
+
+
+def _dedupe_key(item: dict) -> str:
+    return f"{item.get('file_path') or ''}::{(item.get('content') or '').strip()[:80]}"
+
+
+def _merge_extra_recall(results: list, extra: list | None, candidate_k: int) -> tuple[list, int]:
+    """把外部召回结果并入候选池，按 id 与内容前缀去重后重新截断。"""
+    known_ids = {str(r.get("id")) for r in results if r.get("id")}
+    known_keys = {_dedupe_key(r) for r in results}
+    added = 0
+    for item in extra or []:
+        if not isinstance(item, dict) or not (item.get("content") or "").strip():
+            continue
+        item_id = str(item.get("id") or "")
+        key = _dedupe_key(item)
+        if (item_id and item_id in known_ids) or key in known_keys:
+            continue
+        results.append(item)
+        if item_id:
+            known_ids.add(item_id)
+        known_keys.add(key)
+        added += 1
+    results.sort(key=lambda x: x.get("score", 0), reverse=True)
+    return results[:candidate_k], added
 
 
 def _mmr_dedup(results: list, top_k: int = 5, lambda_param: float = 0.5) -> list:
@@ -361,9 +440,13 @@ def is_index_up_to_date(workspace: str | None = None) -> bool:
     workspace = workspace or config.workspace_path
     if not workspace:
         return False
-    from sidecar.rag.index import count_indexed_chunks, index_exists, load_manifest
+    from sidecar.rag.index import count_indexed_chunks, index_exists, load_manifest, schema_version_ok
 
     if not index_exists(workspace):
+        return False
+    # 旧 schema 的索引（例如缺 start_line/end_line）必须整体重建：
+    # 查询会按新 output_fields 取字段，字段不存在直接报错。
+    if not schema_version_ok(workspace):
         return False
     wp = Path(workspace)
     current_files = _scan_files(wp)

@@ -1,8 +1,10 @@
 # 语义抽取提示词（单一事实来源）
 # 迁移自 python/sidecar/semantic/extractor.py 的内联 f-string（PROMPT_VERSION=4）。
 # 修改本文件内容 = 改变 LLM 抽取行为；若改动抽取语义，请同步递增 PROMPT_VERSION。
-# 模板占位符：{block_id} {block_type} {heading_path} {content} {blocks} {object_name_rules}
+# 模板占位符：{block_id} {block_type} {heading_path} {content} {blocks} {object_name_rules} {relation_rules}
 # JSON 示例中的双花括号 {{ }} 经 .format() 后渲染为单花括号，与原文输出一致。
+# 关系类型清单由 python/sidecar/semantic/relation_types.py 注入（单一事实源），
+# 本文件只描述抽取纪律，不重复定义类型集合。
 
 OBJECT_NAME_RULES: |-
   实体与概念名称必须是简洁规范名：
@@ -11,6 +13,14 @@ OBJECT_NAME_RULES: |-
   - 实体与概念的区别：具名对象——人物、组织、公司、产品、模型、协议、标准、软件、文件类型（如 persona、person、organization、product、model、protocol、artifact）——一律放入 entities 并给出对应 type；抽象术语、方法论、模式、机制、能力、概念性框架（如「检索增强生成」「注意力机制」「思维链」「图神经网络」）放入 concepts。同一个对象只能出现在一个数组中：若它同时是产品名和通用术语，优先放 entities；拿不准时放 concepts 而非同时放两个数组。
   - 所有英文常用词不得输出：通用英语名词、动词、形容词、副词与功能词（如 amount、city、fetch、local、main、only、order、search、unit、user、write、data、model、system）一律不得抽取为实体或概念——无论它出现在什么上下文；只有规则预设的知名专名（知名库/工具/框架/算法/平台名，如 pandas、numpy、curl、jieba、matplotlib、pgvector、postgres、fastapi、pytorch、redis）可以作为对象输出，且必须是原文中作为专名使用的上下文。拿不准时宁可放弃抽取，不要输出普通英文词。
   - 不得输出：标题类短语（含「报告、指南、路线图、全景、速成、学习笔记、白皮书、专栏、合集、面试题、实践指南、入门教程、官方文档、源码解析、全梳理」等标题词）、@开头的引用（如 @file、@tool）、全大写下划线标记（如 AGENT_TRIGGERS）、带单位的数字短语（如 200K token、3步申请）、域名、点开头文件名（如 .env）、含标点的完整句子、纯符号或纯数字。
+
+RELATION_RULES: |-
+  关系抽取规则（只在同一 Block 内已抽取的对象之间建边）：
+  - 允许的类型只有 8 种：IS_A（属于/是一种）、PART_OF（组成/部分）、USES（使用/依赖）、APPLIES_TO（适用于）、DERIVES_FROM（源自/演进自）、PRECEDES（先于）、REQUIRES（前置/需要）、CAUSES（导致）。
+  - source 与 target 必须是本次输出中 entities 或 concepts 里的对象名称，并原样使用同一名称；不得引用未输出的对象或原文之外的知识。
+  - 方向必须符合语义：IS_A、PART_OF 从子到父（部分→整体），USES 从使用者到被使用对象，APPLIES_TO 从对象到场景，DERIVES_FROM 从新到旧，PRECEDES 从先到后，REQUIRES 从依赖方到前提，CAUSES 从原因到结果。
+  - 每条关系必须给出 evidence：从原文中逐字复制的一段连续文字（不得改写、不得拼接），否则整条关系会被丢弃。
+  - 每个 Block 最多输出 8 条关系；同义重复只保留一条，拿不准的关系不要输出。
 
 EXTRACTION_PROMPT: |-
   你是 NoteAI 的语义编译器。只抽取当前原文明确支持的知识，不补充外部知识。
@@ -26,13 +36,15 @@ EXTRACTION_PROMPT: |-
   只输出一个 JSON 对象，不要 Markdown 代码围栏：
   {{
     "concepts": [{{"name": "概念名", "description": "原文内定义", "confidence": 0.9}}],
-    "entities": [{{"name": "实体名", "type": "person|organization|product|model|protocol|artifact|other", "description": "原文内描述", "confidence": 0.9}}]
+    "entities": [{{"name": "实体名", "type": "person|organization|product|model|protocol|artifact|other", "description": "原文内描述", "confidence": 0.9}}],
+    "relations": [{{"source": "对象名", "relation": "IS_A", "target": "对象名", "evidence": "原文连续片段", "confidence": 0.8}}]
   }}
 
   规则：
   1. confidence 表示抽取把握，范围 0 到 1，且必须逐对象如实评估：原文明确支持、名称规范时给 0.8 以上；只能靠推测归入对象时给 0.5 以下。拿不准就不要输出该对象，禁止用 confidence=0 来"输出后再表示怀疑"（0 会被下游当成噪声丢弃）。无内容时返回对应空数组。
   2. 实体与概念必须是领域内稳定的具名对象或术语；文件名、章节标题、目录名、列表序号、纯数字/日期/版本号、命令参数（如 --port）、URL、邮箱、代码标识符、临时命名一律不得抽取为实体或概念。
   3. {object_name_rules}
+  4. {relation_rules}
 
 BATCH_EXTRACTION_PROMPT: |-
   你是 NoteAI 的语义编译器。只抽取各 Block 原文明确支持的知识，不补充外部知识。
@@ -45,16 +57,18 @@ BATCH_EXTRACTION_PROMPT: |-
       {{
         "block_id": "输入中的原始 ID",
         "concepts": [{{"name": "概念名", "description": "原文内定义", "confidence": 0.9}}],
-        "entities": [{{"name": "实体名", "type": "person|organization|product|model|protocol|artifact|other", "description": "原文内描述", "confidence": 0.9}}]
+        "entities": [{{"name": "实体名", "type": "person|organization|product|model|protocol|artifact|other", "description": "原文内描述", "confidence": 0.9}}],
+        "relations": [{{"source": "对象名", "relation": "IS_A", "target": "对象名", "evidence": "本 Block 原文连续片段", "confidence": 0.8}}]
       }}
     ]
   }}
 
   规则：
-  1. 没有可抽取内容的 Block 也必须返回，两个数组均为空。
+  1. 没有可抽取内容的 Block 也必须返回，三个数组均为空。
   2. confidence 表示抽取把握，范围 0 到 1，逐对象如实评估：原文明确支持且名称规范给 0.8 以上，靠推测给 0.5 以下；不要用 confidence=0 表示怀疑（0 会被下游当噪声丢弃），拿不准就放弃该对象。只输出 JSON。
   3. 实体与概念必须是领域内稳定的具名对象或术语；文件名、章节标题、目录名、列表序号、纯数字/日期/版本号、命令参数、URL、邮箱、代码标识符、临时命名一律不得抽取为实体或概念。
   4. {object_name_rules}
+  5. {relation_rules}
 
 REPAIR_SUFFIX: |-
   你上次的输出未通过编译器校验：{error}

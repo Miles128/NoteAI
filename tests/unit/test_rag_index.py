@@ -232,6 +232,45 @@ class TestBuildAndSearch:
         assert any(hit.get("fts_used") for hit in hits)
         assert any(hit.get("sparse_score", 0) > 0 for hit in hits)
 
+    def test_start_and_end_lines_roundtrip(self, workspace: Path):
+        chunks = [
+            {
+                "id": "c1",
+                "content": "带行号的片段内容",
+                "file_path": "a.md",
+                "topic": "T1",
+                "tags": [],
+                "section_title": "节",
+                "start_line": 12,
+                "end_line": 18,
+            },
+            {
+                "id": "c2",
+                "content": "没有行号的片段内容",
+                "file_path": "b.md",
+                "topic": "T1",
+                "tags": [],
+                "section_title": "",
+            },
+        ]
+        embeddings = [
+            {"dense_vec": ([1.0] + [0.0] * 511)},
+            {"dense_vec": ([0.0] + [1.0] + [0.0] * 510)},
+        ]
+        build_index(str(workspace), chunks, embeddings)
+
+        hits = hybrid_search(
+            str(workspace),
+            query_dense=embeddings[0]["dense_vec"],
+            query_text="行号",
+            top_k=2,
+        )
+        by_id = {hit["id"]: hit for hit in hits}
+        assert (by_id["c1"]["start_line"], by_id["c1"]["end_line"]) == (12, 18)
+        # 旧 chunk 没写行号时统一读回 None，前端据此不显示行号。
+        assert by_id["c2"]["start_line"] is None
+        assert by_id["c2"]["end_line"] is None
+
     def test_fts_survives_collection_cache_reset(self, workspace: Path):
         chunks = [
             {
@@ -258,6 +297,40 @@ class TestBuildAndSearch:
         assert hits
         assert hits[0].get("fts_used") is True
         assert hits[0].get("sparse_score", 0) > 0
+
+    def test_schema_declares_line_fields(self):
+        from sidecar.rag.index_core import _build_schema
+
+        schema = _build_schema()
+        line_fields = {f.name: f.data_type for f in schema.fields if f.name in {"start_line", "end_line"}}
+
+        assert line_fields == {"start_line": zvec.DataType.INT64, "end_line": zvec.DataType.INT64}
+
+    def test_old_schema_version_is_treated_as_rebuild(self, workspace: Path):
+        """旧 schema（无 start_line/end_line）由 manifest 版本号触发既有重建路径。"""
+        from sidecar.rag.index import _manifest_version_ok, _read_manifest, _write_manifest, build_index
+
+        chunks = [
+            {
+                "id": "c1",
+                "content": "旧 schema 的片段",
+                "file_path": "a.md",
+                "topic": "T1",
+                "tags": [],
+                "section_title": "",
+                "start_line": 3,
+                "end_line": 4,
+            },
+        ]
+        embeddings = [{"dense_vec": ([1.0] + [0.0] * 511)}]
+        build_index(str(workspace), chunks, embeddings)
+        assert _manifest_version_ok(str(workspace)) is True
+
+        manifest = _read_manifest(str(workspace))
+        manifest["version"] = 3
+        _write_manifest(str(workspace), manifest)
+
+        assert _manifest_version_ok(str(workspace)) is False
 
 
 class TestCollectionCache:

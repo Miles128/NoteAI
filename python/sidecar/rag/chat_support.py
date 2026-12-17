@@ -10,6 +10,11 @@ from utils.logger import logger
 
 _SUGGESTIONS_SENTINEL_RE = re.compile(r"SUGGESTIONS_JSON:\s*(\[[^\]]*\])")
 
+# 模型常把引用写成【1】或 [1,2]，前端只识别 [n]/[On] 才能挂跳转。
+# 这里只归一化这两种明确的引用写法，不碰 [2024] 这类普通方括号文本。
+_FULLWIDTH_CITATION_RE = re.compile(r"【\s*([OR]?\d{1,2}(?:\s*[,，、]\s*[OR]?\d{1,2})*)\s*】")
+_MERGED_CITATION_RE = re.compile(r"\[\s*([OR]?\d{1,2}(?:\s*[,，、]\s*[OR]?\d{1,2})+)\s*\]")
+
 
 def _jieba_analyse_available():
     """Check if jieba.analyse is importable (lazy, cached)."""
@@ -124,13 +129,17 @@ def _personal_context(profile: str, history: str) -> str:
 
 def _citation_quality(citations: list | None) -> dict:
     cites = citations or []
+    # 结构化对象与关系证据只用于定位/推理，不算可点开的原文证据。
+    auxiliary_types = {"object", "relation"}
     scored = []
     for cite in cites:
+        if cite.get("source_type") in auxiliary_types:
+            continue
         try:
             scored.append(float(cite.get("score")))
         except (TypeError, ValueError):
             continue
-    source_count = len([c for c in cites if c.get("file_path")])
+    source_count = len([c for c in cites if c.get("file_path") and c.get("source_type") not in auxiliary_types])
     top_score = max(scored) if scored else None
     if source_count == 0:
         level = "none"
@@ -146,7 +155,13 @@ def _citation_quality(citations: list | None) -> dict:
 
 
 def _build_retrieval_meta(
-    intent: str, hyde_enabled_flag: bool, hyde_query: str | None, retrieval_debug: dict | None, search_results: list
+    intent: str,
+    hyde_enabled_flag: bool,
+    hyde_query: str | None,
+    retrieval_debug: dict | None,
+    search_results: list,
+    *,
+    semantic: dict | None = None,
 ) -> dict:
     top_sources = []
     for r in search_results[:5]:
@@ -166,7 +181,27 @@ def _build_retrieval_meta(
         "hyde_query": (str(hyde_query)[:200] if hyde_query else None),
         "retrieval_debug": retrieval_debug or {},
         "top_sources": top_sources,
+        # 语义库新鲜度（schema/编译时间/文档数）；缺失时为空对象，不阻塞问答。
+        "semantic": semantic or {},
     }
+
+
+def _normalize_citations(answer: str, citations: list[dict] | None) -> str:
+    """统一引用标记为 [n] / [On]，拆分合并写法并剔除越界编号。
+
+    有证据表时只保留表内编号（越界编号是模型幻觉，保留下来只会变成死文本）；
+    没有证据表时仅做格式转换，不判断编号是否合法。
+    """
+    if not answer:
+        return answer or ""
+    allowed = {str(c.get("index")) for c in citations or [] if c.get("index") is not None}
+
+    def _render(raw: str) -> str:
+        parts = [part.strip() for part in re.split(r"[,，、]", raw) if part.strip()]
+        return "".join(f"[{idx}]" for idx in parts if not allowed or idx in allowed)
+
+    normalized = _FULLWIDTH_CITATION_RE.sub(lambda m: _render(m.group(1)), answer)
+    return _MERGED_CITATION_RE.sub(lambda m: _render(m.group(1)), normalized)
 
 
 def _cited_sources(answer: str, citations: list[dict]) -> list[dict]:
@@ -174,8 +209,9 @@ def _cited_sources(answer: str, citations: list[dict]) -> list[dict]:
     by_index = {str(c.get("index")): c for c in citations if c.get("index") is not None}
     used = []
     seen: set[str] = set()
-    for match in re.finditer(r"\[(\d+)\]", answer or ""):
-        index = match.group(1)
+    for match in re.finditer(r"\[([OR]?)(\d+)\]", answer or ""):
+        # 原文用 [1]，结构化对象用 [O1]，关系证据预留 [R1]。
+        index = f"{match.group(1)}{match.group(2)}"
         if index in by_index and index not in seen:
             used.append(by_index[index])
             seen.add(index)

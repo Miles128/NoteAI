@@ -61,6 +61,14 @@ def workspace(tmp_path: Path) -> Path:
                       ('entity-1', 'entity', 'block-3'),
                       ('concept-2', 'concept', 'block-2')"""
         )
+        conn.execute(
+            """INSERT INTO concept_aliases(alias, concept_id, created_at)
+               VALUES('Hybrid Retrieval', 'concept-1', '2026-08-01T00:00:00Z')"""
+        )
+        conn.execute(
+            """INSERT INTO entity_aliases(alias, entity_id, created_at)
+               VALUES('BERT 模型', 'entity-1', '2026-08-01T00:00:00Z')"""
+        )
     return ws
 
 
@@ -118,6 +126,25 @@ def test_topic_filter(workspace: Path) -> None:
 def test_limit_respected(workspace: Path) -> None:
     items = retrieve_object_context(workspace, "检索 混合 向量 上下文", limit=1)
     assert len(items) == 1
+
+
+def test_english_alias_hit(workspace: Path) -> None:
+    items = retrieve_object_context(workspace, "Hybrid Retrieval 有什么优势？")
+    assert items
+    assert items[0]["object_id"] == "concept-1"
+    assert items[0]["score"] == 0.95
+    assert "Hybrid Retrieval" in items[0]["aliases"]
+
+
+def test_entry_carries_clickable_mention(workspace: Path) -> None:
+    items = retrieve_object_context(workspace, "混合检索是什么？")
+    assert items
+    entry = items[0]
+    # 按文档路径排序取第一条提及：Notes/LLM.md（该块无标题）。
+    assert entry["mention_path"] == "Notes/LLM.md"
+    assert entry["file_path"] == "Notes/LLM.md"
+    assert entry["section_title"] == ""
+    assert entry["start_line"] == 1
 
 
 def test_irrelevant_question_returns_empty(workspace: Path) -> None:

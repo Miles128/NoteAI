@@ -1633,6 +1633,12 @@ body {
     text-overflow: ellipsis;
 }
 
+.ai-citation-line {
+    font-size: 11px;
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+
 .pending-view {
     flex: 1;
     display: flex;

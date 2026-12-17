@@ -11,6 +11,35 @@ from utils.logger import logger
 
 _SKELETON_SOURCE_TYPES = frozenset({"survey"})
 _SKIP_SOURCE_TYPES = frozenset({"backlink", "topic_tree"})
+# 图谱召回是整段上下文，没有可点开的原文；只作为背景，不进入 [n] 编号。
+_BACKGROUND_SOURCE_TYPES = frozenset({"lightrag_graph"})
+
+# 指向「面」而非「点」的措辞：这类问题更适合先给主题全景。
+_BROAD_QUESTION_MARKERS = (
+    "哪些",
+    "有什么",
+    "主要",
+    "核心",
+    "整体",
+    "全局",
+    "概览",
+    "全景",
+    "梳理",
+    "总结",
+    "归纳",
+    "分类",
+    "清单",
+    "主题",
+)
+
+
+def _is_broad_question(question: str, shape: str) -> bool:
+    """全局性提问：讲解/缺口题型，或明显指向主题面的措辞。"""
+    if shape in {"teach", "gap"}:
+        return True
+    text = question or ""
+    return any(marker in text for marker in _BROAD_QUESTION_MARKERS)
+
 
 
 def _shape_instructions(shape: str) -> str:
@@ -146,27 +175,167 @@ def answer_with_rag(handler, params, question: str, compressed_history: str, *, 
         object_items = retrieve_object_context(config.workspace_path, question, topics=topics, tags=tags)
     except Exception as e:
         logger.warning(f"[rag/object_context] injection failed: {e}")
-    for r in object_items:
-        body = (r.get("content") or "").strip()
-        if not body:
+
+    # 关系证据：从命中对象出发取 1 跳类型化关系（排除 RELATED_TO 等兜底边）。
+    # 与对象层同属结构化语义证据，随 rag_semantic_objects_v2 一起启停。
+    relation_items: list[dict] = []
+    if bool(getattr(config, "rag_semantic_objects_v2", True)) and object_items:
+        try:
+            from sidecar.rag.relation_context import retrieve_relation_context
+
+            relation_items = retrieve_relation_context(config.workspace_path, object_items)
+        except Exception as e:
+            logger.warning(f"[rag/relation_context] injection failed: {e}")
+
+    # 关系路径：从同一批焦点对象出发的 2 跳串联（A→B→C），默认关闭。
+    path_items: list[dict] = []
+    if bool(getattr(config, "rag_relation_paths", False)) and object_items:
+        try:
+            from sidecar.rag.relation_paths import retrieve_relation_paths
+
+            path_items = retrieve_relation_paths(config.workspace_path, object_items)
+        except Exception as e:
+            logger.warning(f"[rag/relation_paths] injection failed: {e}")
+
+    question_shape = classify_question_shape(question)
+
+    # 主题全景：仅全局性提问注入，避免单点问题被主题清单淹没。
+    topic_overview: list[dict] = []
+    if bool(getattr(config, "rag_topic_overview", True)) and _is_broad_question(question, question_shape):
+        try:
+            from sidecar.semantic.communities import build_topic_overview
+
+            topic_overview = build_topic_overview(config.workspace_path)
+        except Exception as e:
+            logger.warning(f"[rag/topic_overview] injection failed: {e}")
+
+    # v2：对象独立编号 O1..On，只用于定位与命名，不占用原文 [n] 编号；
+    # 关闭开关则回退为旧行为（对象混入【可引用原文】）。
+    object_parts: list[str] = []
+    if bool(getattr(config, "rag_semantic_objects_v2", True)):
+        for r in object_items:
+            body = (r.get("content") or "").strip()
+            if not body:
+                continue
+            label = r.get("source_label") or "知识库对象"
+            aliases = [str(alias) for alias in (r.get("aliases") or []) if alias]
+            alias_hint = f"（别名：{'、'.join(aliases)}）" if aliases else ""
+            origin = r.get("mention_path") or ""
+            section = r.get("section_title") or ""
+            origin_hint = f"｜来源：{origin}{' · ' + section if section else ''}" if origin else ""
+            index = f"O{len(object_parts) + 1}"
+            object_parts.append(f"{index} {label}｜{body}{alias_hint}{origin_hint}")
+            citations.append(
+                {
+                    "index": index,
+                    "file_path": origin,
+                    "file_name": Path(origin).stem if origin else "",
+                    "source_label": label,
+                    "section_title": section,
+                    "topic": r.get("topic") or "",
+                    "source_type": "object",
+                    "score": r.get("score", 0),
+                    "object_id": r.get("object_id") or "",
+                    "object_kind": r.get("object_kind") or "",
+                    "start_line": r.get("start_line"),
+                    "end_line": r.get("end_line"),
+                }
+            )
+    else:
+        for r in object_items:
+            body = (r.get("content") or "").strip()
+            if not body:
+                continue
+            idx = len(context_parts) + 1
+            label = r.get("source_label") or "知识库对象"
+            context_parts.append(f"[{idx}] {label}\n{body}")
+            citations.append(
+                {
+                    "index": idx,
+                    "file_path": "",
+                    "file_name": "",
+                    "source_label": label,
+                    "section_title": "",
+                    "topic": r.get("topic") or "",
+                    "source_type": "object",
+                    "score": r.get("score", 0),
+                }
+            )
+
+    # 关系证据独立编号 R1..Rn：用于串联对象、组织推理，不占用原文 [n] 编号。
+    relation_parts: list[str] = []
+    if bool(getattr(config, "rag_semantic_objects_v2", True)):
+        for r in relation_items:
+            evidence = (r.get("evidence_text") or "").strip()
+            origin = r.get("file_path") or ""
+            section = r.get("section_title") or ""
+            origin_hint = f"｜来源：{origin}{' · ' + section if section else ''}" if origin else ""
+            evidence_hint = f"｜证据：{evidence}" if evidence else ""
+            index = f"R{len(relation_parts) + 1}"
+            relation_parts.append(
+                f"{index} {r.get('relation_label') or r.get('relation_type')}："
+                f"{r.get('source_name')} → {r.get('target_name')}{evidence_hint}{origin_hint}"
+            )
+            citations.append(
+                {
+                    "index": index,
+                    "file_path": origin,
+                    "file_name": Path(origin).stem if origin else "",
+                    "source_label": f"关系证据·{r.get('relation_label') or r.get('relation_type')}",
+                    "section_title": section,
+                    "topic": "",
+                    "source_type": "relation",
+                    "score": r.get("confidence", 0),
+                    "relation_id": r.get("relation_id") or "",
+                    "relation_type": r.get("relation_type") or "",
+                    "start_line": r.get("start_line"),
+                    "end_line": r.get("end_line"),
+                }
+            )
+
+    # 关系路径独立编号 P1..Pn：2 跳串联，只用于推理，不占用 [n] 引用编号。
+    path_parts: list[str] = []
+    for r in path_items:
+        nodes = r.get("nodes") or []
+        hops = r.get("hops") or []
+        if len(nodes) < 3 or len(hops) < 2:
             continue
-        idx = len(context_parts) + 1
-        label = r.get("source_label") or "知识库对象"
-        context_parts.append(f"[{idx}] {label}\n{body}")
-        citations.append(
-            {
-                "index": idx,
-                "file_path": "",
-                "file_name": "",
-                "source_label": label,
-                "section_title": "",
-                "topic": r.get("topic") or "",
-                "source_type": "object",
-                "score": r.get("score", 0),
-            }
+        chain = str(nodes[0].get("name") or "")
+        for hop, node in zip(hops, nodes[1:], strict=False):
+            label = hop.get("relation_label") or hop.get("relation_type") or "相关"
+            chain += f" —{label}→ {node.get('name') or ''}"
+        evidence = "；".join(
+            dict.fromkeys(str(hop["evidence_text"]) for hop in hops if hop.get("evidence_text"))
         )
+        origins = list(
+            dict.fromkeys(
+                str(hop["file_path"])
+                + (f" · {hop['section_title']}" if hop.get("section_title") else "")
+                for hop in hops
+                if hop.get("file_path")
+            )
+        )
+        hint = f"｜证据：{evidence[:200]}" if evidence else ""
+        if origins:
+            hint += f"｜来源：{'；'.join(origins[:2])}"
+        path_parts.append(f"P{len(path_parts) + 1} {chain}{hint}")
+
+    overview_parts: list[str] = []
+    for item in topic_overview:
+        topic = str(item.get("topic") or "").strip()
+        if not topic:
+            continue
+        names = "、".join(
+            str(obj.get("name")) for obj in item.get("objects") or [] if obj.get("name")
+        )
+        line = f"- {topic}（{int(item.get('doc_count') or 0)} 篇）｜代表对象：{names or '暂无'}"
+        survey = str(item.get("survey") or "").strip()
+        if survey:
+            line += f"｜综述：{survey}"
+        overview_parts.append(line)
 
     skeleton_parts: list[str] = []
+    graph_parts: list[str] = []
     for r in search_results:
         source_type = r.get("source_type")
         # Graph neighbors stay retrieval-only; surveys become a teaching
@@ -176,16 +345,27 @@ def answer_with_rag(handler, params, question: str, compressed_history: str, *, 
         body = (r.get("content") or "").strip()
         if not body:
             continue
+        if source_type in _BACKGROUND_SOURCE_TYPES:
+            # 图谱上下文没有可点开的原文，只能作为背景段落。
+            graph_parts.append(body)
+            continue
         if source_type in _SKELETON_SOURCE_TYPES:
             label = r.get("source_label") or r.get("file_name") or r.get("file_path") or "主题综述"
             skeleton_parts.append(f"{label}\n{body}")
             continue
         fp = r.get("file_path", "")
-        if fp and fp in seen_paths:
+        # 没有文件路径的条目无法挂跳转，不进 [n] 编号（引用可达率）。
+        if not fp:
             continue
-        if fp:
-            seen_paths.add(fp)
+        if fp in seen_paths:
+            continue
+        seen_paths.add(fp)
         label = r.get("source_label") or r.get("file_name") or fp or ""
+        # 证据头带上小节路径（Khoj 的做法）：短 chunk 脱离上下文后，
+        # 「文件 › 小节」能同时帮助模型定位证据与用户跳转核对。
+        section = (r.get("section_title") or "").strip()
+        if section and section not in label:
+            label = f"{label} › {section}" if label else section
         idx = len(context_parts) + 1
         context_parts.append(f"[{idx}] {label}\n{body}")
         citations.append(
@@ -198,9 +378,24 @@ def answer_with_rag(handler, params, question: str, compressed_history: str, *, 
                 "topic": r.get("topic") or "",
                 "source_type": r.get("source_type") or "vector",
                 "score": r.get("rerank_score", r.get("score")),
+                "start_line": r.get("start_line"),
+                "end_line": r.get("end_line"),
             }
         )
     sections: list[str] = []
+    if object_parts:
+        sections.append("【结构化知识】\n" + "\n".join(object_parts))
+    if relation_parts:
+        sections.append("【关系证据】\n" + "\n".join(relation_parts))
+    if path_parts:
+        sections.append(
+            "【关系路径】（A→B→C 的 2 跳串联，只用于推理，不得写成 [n] 或 [P1] 引用）\n"
+            + "\n".join(path_parts)
+        )
+    if overview_parts:
+        sections.append("【主题全景】（主题级鸟瞰，只用于定位与组织，不得写成 [n] 引用）\n" + "\n".join(overview_parts))
+    if graph_parts:
+        sections.append("【图谱背景】（无可点开的原文，不得写成 [n] 引用）\n" + "\n\n".join(graph_parts))
     if skeleton_parts:
         sections.append("【讲解骨架】\n" + "\n\n".join(skeleton_parts))
     if context_parts:
@@ -209,7 +404,16 @@ def answer_with_rag(handler, params, question: str, compressed_history: str, *, 
 
     # P9: emit retrieval transparency meta after retrieval, before the
     # answer stream starts.
-    meta_data = handler._build_retrieval_meta(intent, hyde_enabled_flag, hyde_query, retrieval_debug, search_results)
+    from sidecar.rag.semantic_freshness import semantic_freshness
+
+    meta_data = handler._build_retrieval_meta(
+        intent,
+        hyde_enabled_flag,
+        hyde_query,
+        retrieval_debug,
+        search_results,
+        semantic=semantic_freshness(config.workspace_path),
+    )
     handler._send_response(
         {
             "id": "event",
@@ -239,7 +443,7 @@ def answer_with_rag(handler, params, question: str, compressed_history: str, *, 
             context=context,
             history=compressed_history if compressed_history else "无历史对话",
             question=question,
-            shape_instructions=_shape_instructions(classify_question_shape(question)),
+            shape_instructions=_shape_instructions(question_shape),
         )
 
     try:
@@ -255,4 +459,7 @@ def answer_with_rag(handler, params, question: str, compressed_history: str, *, 
         cls._record_error(f"LLM错误: {e}")
         return handler._fail_rag(str(e))
 
+    # 先归一化引用写法【1】/ [1,2] → [1][2]，再筛出真正被引用的来源；
+    # 否则 _cited_sources 识别不到全角引用，会把引用列表整段丢掉。
+    answer = handler._normalize_citations(answer, citations)
     return handler._finish_chat(question, answer, citations=handler._cited_sources(answer, citations))

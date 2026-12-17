@@ -87,6 +87,12 @@ declare global {
         getLinkStats(): Promise<any>;
         getGraphData(filter?: string): Promise<any>;
         getSemanticGraphData(options?: any): Promise<any>;
+        getSemanticNeighbors(options?: any): Promise<any>;
+        getSemanticPath(options?: any): Promise<any>;
+        getSemanticRelationTypes(): Promise<any>;
+        listSemanticPendingRelations(options?: any): Promise<any>;
+        updateSemanticRelationStatus(relationId: string, status: string): Promise<any>;
+        exportSemanticGraph(options: any): Promise<any>;
         confirmLink(fromPath: string, toPath: string): Promise<any>;
         rejectLink(fromPath: string, toPath: string): Promise<any>;
         getSemanticWorkbench(options?: any): Promise<any>;
@@ -407,6 +413,14 @@ declare global {
             zoomIn?(): void;
             zoomOut?(): void;
             zoomReset?(): void;
+            togglePathMode?(): void;
+            toggleRelationFilter?(force?: boolean): void;
+            togglePendingPanel?(force?: boolean): void;
+            locateObject?(kind: string, objectId: string): void;
+            clearCenter?(): void;
+            cycleLayout?(): void;
+            exportSvg?(): void;
+            exportPng?(): void;
             isActive?(): boolean;
         } | undefined;
         StatusbarModule: {
@@ -695,6 +709,13 @@ declare global {
         loadRelationGraphData(): void;
         refreshPendingBtnState(): void;
         semanticGraphRefresh(): void;
+        semanticGraphTogglePathMode(): void;
+        semanticGraphToggleRelationFilter(force?: boolean): void;
+        semanticGraphFilterAll(visible: boolean): void;
+        semanticGraphTogglePending(force?: boolean): void;
+        semanticGraphCycleLayout(): void;
+        semanticGraphExportSvg(): void;
+        semanticGraphExportPng(): void;
         showTreeContextMenu(e: MouseEvent, itemEl: HTMLElement): void;
         togglePendingLinksPanel(force?: boolean): void;
         switchGraphMode(mode: string): void;

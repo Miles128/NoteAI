@@ -152,13 +152,16 @@ def test_entity_merge_preserves_unrelated_self_relations_and_deduplicates_edges(
     store = SemanticStore(semantic_handler.config.workspace_path)
     with store.connect() as conn:
         conn.execute(
-            "INSERT INTO relations VALUES('self-other', 'entity-2', 'RELATED_TO', 'entity-2', 0.4, NULL, NULL)"
+            "INSERT INTO relations(id, source_id, relation_type, target_id, confidence, evidence_id, block_id)"
+            " VALUES('self-other', 'entity-2', 'RELATED_TO', 'entity-2', 0.4, NULL, NULL)"
         )
         conn.execute(
-            "INSERT INTO relations VALUES('source-edge', 'entity-1', 'RELATED_TO', 'concept-1', 0.8, NULL, 'block-1')"
+            "INSERT INTO relations(id, source_id, relation_type, target_id, confidence, evidence_id, block_id)"
+            " VALUES('source-edge', 'entity-1', 'RELATED_TO', 'concept-1', 0.8, NULL, 'block-1')"
         )
         conn.execute(
-            "INSERT INTO relations VALUES('target-edge', 'entity-3', 'RELATED_TO', 'concept-1', 0.9, NULL, 'block-1')"
+            "INSERT INTO relations(id, source_id, relation_type, target_id, confidence, evidence_id, block_id)"
+            " VALUES('target-edge', 'entity-3', 'RELATED_TO', 'concept-1', 0.9, NULL, 'block-1')"
         )
 
     merged = semantic_handler._merge_entities({"source_id": "entity-1", "target_id": "entity-3", "confirmed": True})
@@ -1017,3 +1020,34 @@ def test_retry_failed_blocks_completes_via_block_extractions(semantic_handler: S
     assert result["extracted_blocks"] == 1
     assert result["remaining_failed"] == 0
     assert calls == ["doc-1"]
+
+
+def test_relation_types_rpc_exposes_prd_catalog(semantic_handler: SemanticHandler) -> None:
+    result = semantic_handler._get_relation_types({})
+    assert result["success"] is True
+    assert len(result["types"]) == 14
+    causes = next(item for item in result["types"] if item["code"] == "CAUSES")
+    assert causes["pending"] is True
+    assert causes["tier"] == "llm"
+
+
+def test_neighbors_and_path_rpc_share_relation_store(semantic_handler: SemanticHandler) -> None:
+    store = SemanticStore(semantic_handler.config.workspace_path)
+    with store.connect() as conn:
+        conn.execute(
+            """INSERT INTO entities(id, canonical_name, entity_type, description, confidence, status)
+               VALUES('entity-4', '向量检索', 'algorithm', '', 0.8, 'active')"""
+        )
+        conn.execute(
+            """INSERT INTO relations(
+                   id, source_id, relation_type, target_id, confidence, block_id,
+                   origin, edge_status, evidence_text
+               ) VALUES('rel-path-1', 'entity-1', 'USES', 'entity-4', 0.8, 'block-1', 'llm', 'active', 'BM25 使用向量检索')"""
+        )
+    neighbors = semantic_handler._get_semantic_neighbors({"object_id": "entity-1"})
+    assert neighbors["success"] is True
+    assert any(item["id"] == "entity-4" for item in neighbors["neighbors"])
+    path = semantic_handler._get_semantic_path({"source_id": "entity-1", "target_id": "entity-4"})
+    assert path["success"] is True
+    assert path["path"]["length"] == 1
+    assert path["path"]["edges"][0]["relation_type"] == "USES"

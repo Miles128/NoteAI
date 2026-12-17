@@ -13,21 +13,25 @@ from prompts import (
     SEMANTIC_BATCH_EXTRACT_PROMPT,
     SEMANTIC_EXTRACT_PROMPT,
     SEMANTIC_OBJECT_NAME_RULES,
+    SEMANTIC_RELATION_RULES,
     SEMANTIC_REPAIR_SUFFIX,
 )
 from sidecar.semantic.english_common_words import _COMMON_ENGLISH_WORDS
 from sidecar.semantic.ids import content_hash, normalize_text, stable_id
+from sidecar.semantic.relation_types import LLM_RELATION_TYPES
 from sidecar.semantic.store import SemanticStore
 
-PROMPT_VERSION = 11
+PROMPT_VERSION = 12
 # Prompt-level gate, applied BEFORE the LLM generates: noise patterns and
 # variant-spelling dedup rules are spelled out so the model never emits them
 # in the first place. validate_extraction below remains the hard fallback.
 _OBJECT_NAME_RULES = SEMANTIC_OBJECT_NAME_RULES
+_RELATION_RULES = SEMANTIC_RELATION_RULES
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 _ENTITY_TYPES = {"person", "organization", "product", "model", "protocol", "artifact", "other"}
 _BATCH_MAX_BLOCKS = 8
 _BATCH_MAX_CHARS = 12_000
+_MAX_RELATIONS_PER_BLOCK = 8
 _SQLITE_LOCK_RETRIES = 4
 _SQLITE_LOCK_RETRY_DELAY = 0.05
 
@@ -303,6 +307,11 @@ def _retry_sqlite_lock(operation: Callable[[], object]) -> object:
     raise AssertionError("unreachable")
 
 
+def _count_rejection(rejections: dict[str, int] | None, key: str) -> None:
+    if rejections is not None:
+        rejections[key] = rejections.get(key, 0) + 1
+
+
 def validate_extraction(
     data: dict,
     *,
@@ -315,7 +324,7 @@ def validate_extraction(
 
     ``rejections`` collects per-rule drop counts for diagnostics.
     """
-    result: dict[str, list[dict]] = {"concepts": [], "entities": []}
+    result: dict[str, list[dict]] = {"concepts": [], "entities": [], "relations": []}
 
     for item in data.get("concepts", []):
         if not isinstance(item, dict):
@@ -360,6 +369,57 @@ def validate_extraction(
             }
         )
 
+    # 关系校验（PRD §10.3 写入分级）：只接受 8 类 LLM 关系、端点必须是
+    # 同一 Block 内已通过噪声门禁的对象、evidence 必须是原文子串，
+    # 单 Block 上限 8 条。任一条件不满足只丢弃该条边，不炸整块。
+    known_names = {
+        obj["canonical_name"].casefold() for obj in [*result["concepts"], *result["entities"]]
+    }
+    compact_source = "".join(block_content.split())
+    raw_relations = data.get("relations") or []
+    if not isinstance(raw_relations, list):
+        raise ExtractionValidationError("relations 必须是数组")
+    seen: set[tuple[str, str, str]] = set()
+    for item in raw_relations:
+        if not isinstance(item, dict):
+            raise ExtractionValidationError("relations 元素必须是对象")
+        source_name = normalize_text(str(item.get("source") or ""))
+        target_name = normalize_text(str(item.get("target") or ""))
+        relation_type = normalize_text(str(item.get("relation") or "")).upper()
+        evidence = normalize_text(str(item.get("evidence") or ""))
+        if not source_name or not target_name:
+            raise ExtractionValidationError("relation 缺少 source/target")
+        if relation_type not in LLM_RELATION_TYPES:
+            _count_rejection(rejections, "relations_type_rejected")
+            continue
+        source_key, target_key = source_name.casefold(), target_name.casefold()
+        if source_key not in known_names or target_key not in known_names:
+            _count_rejection(rejections, "relations_endpoint_rejected")
+            continue
+        if source_key == target_key:
+            _count_rejection(rejections, "relations_self_rejected")
+            continue
+        if not evidence or "".join(evidence.split()) not in compact_source:
+            _count_rejection(rejections, "relations_evidence_rejected")
+            continue
+        key = (source_key, relation_type, target_key)
+        if key in seen:
+            _count_rejection(rejections, "relations_duplicate_rejected")
+            continue
+        seen.add(key)
+        result["relations"].append(
+            {
+                "source_name": source_name,
+                "target_name": target_name,
+                "relation_type": relation_type,
+                "evidence_text": evidence,
+                "confidence": _bounded_confidence(item.get("confidence", 0.6)),
+            }
+        )
+    if len(result["relations"]) > _MAX_RELATIONS_PER_BLOCK:
+        _count_rejection(rejections, "relations_overflow_rejected")
+        result["relations"] = result["relations"][:_MAX_RELATIONS_PER_BLOCK]
+
     return result
 
 
@@ -370,6 +430,7 @@ def build_extraction_prompt(*, block_id: str, heading_path: str, content: str, b
         heading_path=heading_path or "（无）",
         content=content,
         object_name_rules=_OBJECT_NAME_RULES,
+        relation_rules=_RELATION_RULES,
     )
 
 
@@ -390,7 +451,11 @@ def build_batch_extraction_prompt(blocks: list[dict]) -> str:
 </block>"""
         )
     joined = "\n\n".join(sources)
-    return SEMANTIC_BATCH_EXTRACT_PROMPT.format(blocks=joined, object_name_rules=_OBJECT_NAME_RULES)
+    return SEMANTIC_BATCH_EXTRACT_PROMPT.format(
+        blocks=joined,
+        object_name_rules=_OBJECT_NAME_RULES,
+        relation_rules=_RELATION_RULES,
+    )
 
 
 def validate_batch_extraction(

@@ -80,7 +80,7 @@ def rebuild_search_indices(
         batch = all_chunk_ids[offset : offset + batch_size]
         fetched = collection.fetch(
             batch,
-            output_fields=["content", "file_path", "topic", "tags_json", "section_title"],
+            output_fields=["content", "file_path", "topic", "tags_json", "section_title", "start_line", "end_line"],
             include_vector=False,
         )
         for chunk_id, doc in fetched.items():
@@ -93,6 +93,8 @@ def rebuild_search_indices(
                     "topic": fields.get("topic", ""),
                     "tags": _tags_from_fields(fields),
                     "section_title": fields.get("section_title", ""),
+                    "start_line": fields.get("start_line") or 0,
+                    "end_line": fields.get("end_line") or 0,
                 }
             )
         if progress_callback:

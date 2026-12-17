@@ -746,18 +746,30 @@ window.AssistantModule = (function() {
         return false;
     }
 
+    /** 引用条目的行号提示（后端 chunk 带 start_line/end_line 时才显示）。 */
+    function _citationLineHint(cite: any): string {
+        if (!cite) return '';
+        var start = Number(cite.start_line) || 0;
+        var end = Number(cite.end_line) || 0;
+        if (start <= 0) return '';
+        if (end > start) {
+            return window.t ? window.t('assistant.citationLineRange', { start: start, end: end }) : '';
+        }
+        return window.t ? window.t('assistant.citationLine', { line: start }) : '';
+    }
+
     function _linkifyCitationRefs(contentEl: any, citations: any) {
         if (!contentEl || !citations || !citations.length) return;
 
-        var byIndex: Record<number, any> = {};
+        var byIndex: Record<string, any> = {};
         citations.forEach(function(cite: any) {
-            if (cite && cite.index != null && cite.file_path) {
-                byIndex[cite.index] = cite;
+            if (cite && cite.index != null && (cite.file_path || cite.object_id)) {
+                byIndex[String(cite.index)] = cite;
             }
         });
         if (!Object.keys(byIndex).length) return;
 
-        var re = /\[(\d+)\]/g;
+        var re = /\[([OR]?)(\d+)\]/g;
         var walker = document.createTreeWalker(contentEl, NodeFilter.SHOW_TEXT, null);
         var textNodes = [];
         while (walker.nextNode()) {
@@ -766,7 +778,7 @@ window.AssistantModule = (function() {
 
         textNodes.forEach(function(node) {
             var text = node.textContent || '';
-            if (!/\[\d+\]/.test(text)) return;
+            if (!/\[[OR]?\d+\]/.test(text)) return;
 
             var frag = document.createDocumentFragment();
             var last = 0;
@@ -776,17 +788,21 @@ window.AssistantModule = (function() {
                 if (match.index > last) {
                     frag.appendChild(document.createTextNode(text.slice(last, match.index)));
                 }
-                var idx = parseInt(match[1], 10);
-                var cite = byIndex[idx];
+                var key = (match[1] || '') + match[2];
+                var cite = byIndex[key];
                 if (cite) {
                     var ref = document.createElement('button');
                     ref.type = 'button';
                     ref.className = 'ai-citation-ref';
                     ref.textContent = match[0];
-                    ref.title = cite.source_label || cite.file_name || cite.file_path;
+                    var refHint = _citationLineHint(cite);
+                    ref.title = [cite.source_label || cite.file_name || cite.file_path, refHint]
+                        .filter(Boolean)
+                        .join(' · ');
                     (function(c) {
                         ref.addEventListener('click', function(e) {
                             e.preventDefault();
+                            if (_openCitationObject(c)) return;
                             _openNoteFromPath(
                                 c.file_path,
                                 c.source_label || c.file_name || '',
@@ -805,6 +821,15 @@ window.AssistantModule = (function() {
             }
             node.parentNode!.replaceChild(frag, node);
         });
+    }
+
+    function _openCitationObject(cite: any): boolean {
+        if (!cite || cite.source_type !== 'object' || !cite.object_id) return false;
+        if (!window.SemanticWorkbenchModule || !window.SemanticWorkbenchModule.openObject) return false;
+        if (!window.SemanticWorkbenchModule.isEnabled()) return false;
+        if (cite.object_kind !== 'entity' && cite.object_kind !== 'concept') return false;
+        window.SemanticWorkbenchModule.openObject(cite.object_kind, cite.object_id);
+        return true;
     }
 
     function _citationQualityText(quality: any, citationCount: any) {
@@ -862,12 +887,21 @@ window.AssistantModule = (function() {
                 info.appendChild(topic);
             }
 
+            var lineHint = _citationLineHint(cite);
+            if (lineHint) {
+                var lineEl = document.createElement('span');
+                lineEl.className = 'ai-citation-line';
+                lineEl.textContent = lineHint;
+                info.appendChild(lineEl);
+                item.title = lineHint;
+            }
+
             item.appendChild(info);
 
             item.addEventListener('click', function() {
                 if (cite.url) {
                     window.open(cite.url, '_blank', 'noopener,noreferrer');
-                } else {
+                } else if (!_openCitationObject(cite)) {
                     _openNoteFromPath(
                         cite.file_path,
                         cite.source_label || cite.file_name || '',

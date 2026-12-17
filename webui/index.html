@@ -357,12 +357,30 @@
                                     <span data-i18n="graph.semantic.limit"></span>
                                     <input type="number" id="semantic-graph-limit" value="80" min="20" max="300" step="10">
                                 </label>
+                                <label class="graph-semantic-control">
+                                    <span data-i18n="graph.semantic.minShare"></span>
+                                    <input type="number" id="semantic-graph-min-share" value="2" min="1" max="20" step="1">
+                                </label>
                                 <label class="graph-semantic-control graph-semantic-check">
                                     <input type="checkbox" id="semantic-graph-docs">
                                     <span data-i18n="graph.semantic.docs"></span>
                                 </label>
                                 <button class="graph-toolbar-btn" onclick="semanticGraphRefresh()" data-i18n-title="graph.semantic.refresh" title="">
                                     <span data-i18n="graph.semantic.refresh"></span>
+                                </button>
+                                <button class="graph-toolbar-btn graph-toolbar-secondary" id="semantic-graph-relation-btn" onclick="semanticGraphToggleRelationFilter()" data-i18n-title="graph.semantic.relationFilter" title="">
+                                    <span data-i18n="graph.semantic.relations"></span>
+                                </button>
+                                <button class="graph-toolbar-btn graph-toolbar-secondary" id="semantic-graph-pending-btn" onclick="semanticGraphTogglePending()" data-i18n-title="graph.semantic.pendingTitle" title="">
+                                    <span data-i18n="graph.semantic.pendingShort"></span>
+                                </button>
+                                <button class="graph-toolbar-btn graph-toolbar-secondary" id="semantic-graph-layout-btn" onclick="semanticGraphCycleLayout()" data-i18n-title="graph.semantic.layoutTitle" title="">
+                                    <span data-i18n="graph.semantic.layout.force"></span>
+                                </button>
+                                <button class="graph-toolbar-btn graph-toolbar-secondary" onclick="semanticGraphExportSvg()" data-i18n-title="graph.semantic.exportSvg" title="">SVG</button>
+                                <button class="graph-toolbar-btn graph-toolbar-secondary" onclick="semanticGraphExportPng()" data-i18n-title="graph.semantic.exportPng" title="">PNG</button>
+                                <button class="graph-toolbar-btn graph-toolbar-secondary" id="semantic-graph-path-btn" onclick="semanticGraphTogglePathMode()" data-i18n-title="graph.semantic.path" title="">
+                                    <span data-i18n="graph.semantic.path"></span>
                                 </button>
                             </div>
                             <div class="graph-zoom-control" aria-label="Zoom">
@@ -390,6 +408,36 @@
                         <div class="graph-panel-body" id="graph-panel-body">
                             <div class="graph-loading" id="graph-loading" style="display:none;" data-i18n="graph.loading"></div>
                             <div class="graph-empty" id="graph-empty" style="display:none;" data-i18n="graph.empty"></div>
+                            <div class="semantic-filter-panel" id="semantic-relation-filter" style="display:none;">
+                                <div class="semantic-filter-header">
+                                    <span data-i18n="graph.semantic.relationFilter"></span>
+                                    <span class="semantic-filter-actions">
+                                        <button type="button" class="semantic-filter-action" onclick="semanticGraphFilterAll(true)" data-i18n="graph.semantic.filterAll"></button>
+                                        <button type="button" class="semantic-filter-action" onclick="semanticGraphFilterAll(false)" data-i18n="graph.semantic.filterNone"></button>
+                                    </span>
+                                </div>
+                                <div class="semantic-filter-list" id="semantic-filter-list"></div>
+                            </div>
+                            <div class="semantic-neighbor-panel" id="semantic-neighbor-panel" style="display:none;">
+                                <div class="semantic-neighbor-header">
+                                    <span class="semantic-neighbor-title" id="semantic-neighbor-title"></span>
+                                    <span class="semantic-neighbor-actions">
+                                        <button type="button" class="semantic-filter-action" id="semantic-neighbor-reset" style="display:none;" data-i18n="graph.semantic.clearCenter"></button>
+                                        <button type="button" class="semantic-filter-action" id="semantic-neighbor-open" data-i18n="graph.semantic.openInWorkbench" data-i18n-title="graph.semantic.openInWorkbenchTitle" title=""></button>
+                                        <button type="button" class="semantic-filter-action" id="semantic-neighbor-close" data-i18n-title="common.close" title="">×</button>
+                                    </span>
+                                </div>
+                                <div class="semantic-neighbor-list" id="semantic-neighbor-list"></div>
+                            </div>
+                            <div class="semantic-neighbor-panel" id="semantic-pending-panel" style="display:none;">
+                                <div class="semantic-neighbor-header">
+                                    <span class="semantic-neighbor-title" id="semantic-pending-title" data-i18n="graph.semantic.pendingTitle"></span>
+                                    <span class="semantic-neighbor-actions">
+                                        <button type="button" class="semantic-filter-action" id="semantic-pending-close" data-i18n-title="common.close" title="">×</button>
+                                    </span>
+                                </div>
+                                <div class="semantic-pending-list" id="semantic-pending-list"></div>
+                            </div>
                             <div id="semantic-graph-container" style="display:none; width:100%; height:100%;"></div>
                         </div>
                         <div class="graph-legend-float" id="graph-legend" aria-label="Legend"></div>

@@ -166,6 +166,7 @@ class SemanticStore(SemanticStoreBase):
         extracted_at: str,
         concepts: list[dict],
         entities: list[dict],
+        relations: list[dict] | None = None,
     ) -> None:
         self.objects.save_block_extraction(
             block_id=block_id,
@@ -174,6 +175,7 @@ class SemanticStore(SemanticStoreBase):
             extracted_at=extracted_at,
             concepts=concepts,
             entities=entities,
+            relations=relations,
         )
 
     # ------------------------------------------------------------------

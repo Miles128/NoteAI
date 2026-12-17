@@ -43,8 +43,12 @@ rag = [
     "zvec>=0.8.0",
     "fastembed>=0.4.0",
 ]
+# 可选图谱召回（LightRAG 进程内调用）。默认关闭，未安装时现有 RAG 不受影响。
+lightrag = [
+    "lightrag-hku>=1.5.8,<2",
+]
 all = [
-    "NoteAI[rag,ingest]",
+    "NoteAI[rag,ingest,lightrag]",
 ]
 
 [tool.uv.sources]

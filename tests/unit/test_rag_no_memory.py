@@ -68,6 +68,17 @@ def test_cited_sources_preserves_answer_reference_order() -> None:
     assert [row["index"] for row in result] == [2, 1]
 
 
+def test_cited_sources_supports_structured_object_refs() -> None:
+    citations = [
+        {"index": 1, "file_path": "Notes/a.md"},
+        {"index": "O1", "file_path": "Notes/b.md", "source_type": "object", "object_id": "concept-1"},
+    ]
+
+    result = RagHandler._cited_sources("先看 [O1]，再看 [1]，无效 [O9]。", citations)
+
+    assert [row["index"] for row in result] == ["O1", 1]
+
+
 def test_rag_context_numbers_only_direct_evidence_and_returns_used_source(monkeypatch, tmp_path) -> None:
     config.workspace_path = str(tmp_path)
     events = []
@@ -119,6 +130,218 @@ def test_rag_context_numbers_only_direct_evidence_and_returns_used_source(monkey
     assert "本题型指引" in captured["prompt"]
     payload = events[-1]["result"]
     assert [row["file_path"] for row in payload["citations"]] == ["Notes/current.md"]
+
+
+def test_rag_citations_carry_chunk_line_numbers(monkeypatch, tmp_path) -> None:
+    config.workspace_path = str(tmp_path)
+    events = []
+    handler = RagHandler(
+        SimpleNamespace(
+            _ctx=SimpleNamespace(config=config, logger=None),
+            _send_response=lambda resp: events.append(resp),
+        )
+    )
+    monkeypatch.setattr(
+        "sidecar.rag.retriever.retrieve",
+        lambda *_args, **_kwargs: {
+            "results": [
+                {
+                    "content": "带行号的证据",
+                    "file_path": "Notes/lines.md",
+                    "file_name": "lines.md",
+                    "section_title": "小节",
+                    "source_type": "vector",
+                    "score": 0.9,
+                    "start_line": 12,
+                    "end_line": 18,
+                },
+                {
+                    "content": "缺少行号的证据",
+                    "file_path": "Notes/no-lines.md",
+                    "file_name": "no-lines.md",
+                    "source_type": "vector",
+                    "score": 0.8,
+                },
+            ],
+            "retrieval_debug": {},
+        },
+    )
+    monkeypatch.setattr("utils.llm_utils.call_llm_raw_stream", lambda *a, **k: "结论 [1][2]")
+
+    result = handler._answer_with_rag({}, "行号问题", "")
+
+    assert result["success"] is True
+    citations = {row["file_path"]: row for row in events[-1]["result"]["citations"]}
+    assert citations["Notes/lines.md"]["start_line"] == 12
+    assert citations["Notes/lines.md"]["end_line"] == 18
+    assert citations["Notes/no-lines.md"]["start_line"] is None
+    assert citations["Notes/no-lines.md"]["end_line"] is None
+
+
+def test_object_evidence_uses_separate_numbering(monkeypatch, tmp_path) -> None:
+    config.workspace_path = str(tmp_path)
+    monkeypatch.setattr(config, "rag_semantic_objects_v2", True)
+    events = []
+    handler = RagHandler(
+        SimpleNamespace(
+            _ctx=SimpleNamespace(config=config, logger=None),
+            _send_response=lambda resp: events.append(resp),
+        )
+    )
+    captured = {}
+    monkeypatch.setattr(
+        "sidecar.rag.retriever.retrieve",
+        lambda *_args, **_kwargs: {
+            "results": [
+                {
+                    "content": "原文证据",
+                    "file_path": "Notes/a.md",
+                    "file_name": "a.md",
+                    "source_type": "vector",
+                    "score": 0.8,
+                }
+            ],
+            "retrieval_debug": {},
+        },
+    )
+    monkeypatch.setattr(
+        "sidecar.rag.object_context.retrieve_object_context",
+        lambda *_args, **_kwargs: [
+            {
+                "content": "混合检索：稠密与稀疏结合的检索方法",
+                "source_label": "知识库对象·概念",
+                "source_type": "object",
+                "score": 1.0,
+                "object_id": "concept-1",
+                "object_kind": "concept",
+                "aliases": ["Hybrid Retrieval"],
+                "mention_path": "Notes/RAG.md",
+                "section_title": "检索",
+                "start_line": 3,
+                "end_line": 5,
+                "topic": "RAG",
+            }
+        ],
+    )
+
+    def fake_stream(prompt, **kwargs):
+        captured["prompt"] = prompt
+        return "结论。[O1][1]"
+
+    monkeypatch.setattr("utils.llm_utils.call_llm_raw_stream", fake_stream)
+
+    result = handler._answer_with_rag({}, "混合检索是什么？", "")
+
+    assert result["success"] is True
+    prompt = captured["prompt"]
+    assert "【结构化知识】" in prompt
+    assert "O1 知识库对象·概念" in prompt
+    assert "Hybrid Retrieval" in prompt
+    assert "Notes/RAG.md" in prompt
+    # 对象不占用原文编号：原文仍是 [1]
+    assert "[1] a.md" in prompt
+    citations = events[-1]["result"]["citations"]
+    assert [row["index"] for row in citations] == ["O1", 1]
+    assert citations[0]["object_id"] == "concept-1"
+    assert citations[0]["object_kind"] == "concept"
+    assert citations[0]["file_path"] == "Notes/RAG.md"
+    # 结构化对象不算可点开的原文证据，引用质量只统计笔记来源。
+    quality = events[-1]["result"]["citation_quality"]
+    assert quality["source_count"] == 1
+    assert quality["level"] == "focused"
+
+
+class TestNormalizeCitations:
+    def test_fullwidth_citation_becomes_linkable(self) -> None:
+        citations = [{"index": 1, "file_path": "Notes/a.md"}]
+
+        assert RagHandler._normalize_citations("结论。【1】", citations) == "结论。[1]"
+
+    def test_merged_citations_are_split(self) -> None:
+        citations = [{"index": 1, "file_path": "Notes/a.md"}, {"index": 2, "file_path": "Notes/b.md"}]
+
+        assert RagHandler._normalize_citations("结论。[1,2]", citations) == "结论。[1][2]"
+        assert RagHandler._normalize_citations("结论。【1、2】", citations) == "结论。[1][2]"
+
+    def test_out_of_range_citation_is_dropped_when_evidence_known(self) -> None:
+        citations = [{"index": 1, "file_path": "Notes/a.md"}]
+
+        assert RagHandler._normalize_citations("结论。【1】【9】", citations) == "结论。[1]"
+        assert RagHandler._normalize_citations("结论。[1,9]", citations) == "结论。[1]"
+
+    def test_plain_brackets_are_left_alone_without_evidence(self) -> None:
+        assert RagHandler._normalize_citations("发布于 [2024]，另见 [9]。", []) == "发布于 [2024]，另见 [9]。"
+        assert RagHandler._normalize_citations("【2024】年度总结", [{"index": 1}]) == "【2024】年度总结"
+
+    def test_fullwidth_citation_is_kept_in_final_payload(self, monkeypatch, tmp_path) -> None:
+        config.workspace_path = str(tmp_path)
+        events = []
+        handler = RagHandler(
+            SimpleNamespace(
+                _ctx=SimpleNamespace(config=config, logger=None),
+                _send_response=lambda resp: events.append(resp),
+            )
+        )
+        monkeypatch.setattr(
+            "sidecar.rag.retriever.retrieve",
+            lambda *_args, **_kwargs: {
+                "results": [
+                    {
+                        "content": "直接证据",
+                        "file_path": "Notes/a.md",
+                        "file_name": "a.md",
+                        "source_type": "vector",
+                        "score": 0.8,
+                    }
+                ],
+                "retrieval_debug": {},
+            },
+        )
+        monkeypatch.setattr("utils.llm_utils.call_llm_raw_stream", lambda *_a, **_k: "结论。【1】")
+
+        result = handler._answer_with_rag({}, "问题", "")
+
+        assert result["success"] is True
+        payload = events[-1]["result"]
+        assert payload["answer"] == "结论。[1]"
+        assert [row["file_path"] for row in payload["citations"]] == ["Notes/a.md"]
+
+
+def test_evidence_header_includes_section_path(monkeypatch, tmp_path) -> None:
+    config.workspace_path = str(tmp_path)
+    captured: dict = {}
+    handler = RagHandler(
+        SimpleNamespace(
+            _ctx=SimpleNamespace(config=config, logger=None),
+            _send_response=lambda resp: None,
+        )
+    )
+    monkeypatch.setattr(
+        "sidecar.rag.retriever.retrieve",
+        lambda *_args, **_kwargs: {
+            "results": [
+                {
+                    "content": "直接证据",
+                    "file_path": "Notes/a.md",
+                    "file_name": "a.md",
+                    "section_title": "RAG 原理",
+                    "source_type": "vector",
+                    "score": 0.8,
+                }
+            ],
+            "retrieval_debug": {},
+        },
+    )
+
+    def fake_stream(prompt, **_kwargs):
+        captured["prompt"] = prompt
+        return "结论。[1]"
+
+    monkeypatch.setattr("utils.llm_utils.call_llm_raw_stream", fake_stream)
+
+    handler._answer_with_rag({}, "问题", "")
+
+    assert "a.md › RAG 原理" in captured["prompt"]
 
 
 def test_limited_history_keeps_only_recent_messages() -> None:

@@ -238,6 +238,12 @@ class DocumentsStore(SemanticStoreBase):
             ]
             if not missing:
                 return []
+            # 文档被删除后，指向它的 MENTIONED_IN 规则边也要一并清理，
+            # 否则端点在 relations 中成为无法解释的悬空记录。
+            conn.executemany(
+                "DELETE FROM relations WHERE relation_type = 'MENTIONED_IN' AND target_id = ?",
+                ((row["id"],) for row in missing),
+            )
             conn.executemany("DELETE FROM documents WHERE id = ?", ((row["id"],) for row in missing))
             removed_paths = [row["path"] for row in missing]
             for row in missing:

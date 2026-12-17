@@ -48,6 +48,7 @@ cargo tauri dev          # 等效命令：依赖已就绪时直接启动 Tauri �
 
 ```bash
 uv sync --extra dev --extra rag --extra ingest   # 安装依赖（RAG 与采集转换链默认包含）
+uv sync --extra lightrag                          # 可选：启用 LightRAG 图谱召回
 uv run pytest                     # 运行测试
 ```
 
@@ -65,7 +66,7 @@ uv run pytest                     # 运行测试
 
 ```bash
 uv sync --extra dev --extra rag --extra ingest   # 安装依赖
-uv run pytest                     # 运行全部测试（~85 单元 + 3 集成测试模块）
+uv run pytest                     # 运行全部测试（约 103 单元 + 4 集成测试模块）
 uv run python run.py              # 启动 Tauri dev 模式（检查依赖 + cargo tauri dev）
 ```
 
@@ -83,13 +84,15 @@ Tauri v2 shell (src-tauri/)
 
 **通信流程**：前端 JS → `window.api`（Tauri invoke）→ Rust → 拉起 Python sidecar → stdin/stdout JSON-RPC → `server.py:main()` 逐行读取，通过 `RpcRouter` 分发。
 
-**Python sidecar**（`python/sidecar/server.py`）：`SidecarServer` 实例化 15 个 handler（cli_agent、component、config、files、ingest、intel、job、kb、links、rag、reliability、semantic、topics、transfer、workspace），每个都是 `BaseHandler` 的子类。`BaseHandler` 通过显式 `@property` 访问器代理 server 属性（如 `config`、`_send_response`、`_resolve_path`、`_link_discovery_lock`）——handler 需要访问新的 server 属性时，在 `base.py` 中添加 property。每个 handler 通过 `RpcRouter` 注册路由。
+**Python sidecar**（`python/sidecar/server.py`）：`SidecarServer` 实例化 16 个 handler（book、cli_agent、component、config、files、ingest、intel、job、kb、links、rag、reliability、semantic、topics、transfer、workspace），每个都是 `BaseHandler` 的子类。`BaseHandler` 通过显式 `@property` 访问器代理 server 属性（如 `config`、`_send_response`、`_resolve_path`、`_start_task`、`_cached_or_compute`）——handler 需要访问新的 server 属性时，在 `base.py` 中添加 property。每个 handler 通过 `RpcRouter` 注册路由。
 
 **请求分流**：RAG 对话默认全部走工作区证据链路，仅前端显式覆盖（`selection_route` = web）时走联网回答；CLI Agent 桥接（`cli_agent_runner.py` + `cli_agent/`）将文件操作指令转交外部 CLI Agent 执行。
 
-**RAG 流程**（`python/sidecar/rag/`）：query → HyDE rewrite → zvec 混合检索（dense 0.7 + BM25 0.3，bm25s；`ensure_bm25_index` 自动重建缺失的 BM25 索引）→ MMR 去重 → fastembed `TextCrossEncoder`（`Xenova/bge-reranker-base` INT8 ONNX，约 280MB，无 torch）→ 题型分流（`question_shape.py`）→ 综述进讲解骨架、Notes 进可引用原文 → LLM 流式输出。Embedding 使用 `BAAI/bge-small-zh-v1.5`（512 维，fastembed）。sparse 检索直接用 bm25s 对原始 query 文本。
+**RAG 流程**（`python/sidecar/rag/`）：query → HyDE rewrite → zvec 混合检索（dense 0.7 + sparse 0.3；稀疏侧用 zvec 内置 FTS + jieba 分词，实现见 `index_fts.py`，`index_core.py:_ensure_fts_index` 自动重建缺失的 FTS 索引；词法与向量共存于同一个 collection，不再有独立的 bm25s 索引）→ MMR 去重 → fastembed `TextCrossEncoder`（`Xenova/bge-reranker-base` INT8 ONNX，约 280MB，无 torch）→ 题型分流（`question_shape.py`）→ 综述进讲解骨架、Notes 进可引用原文 → LLM 流式输出。Embedding 使用 `BAAI/bge-small-zh-v1.5`（512 维，fastembed）。可选 `rag_lightrag_mode`（`off` / `chunks` / `graph`，默认 `off`）会在混合检索后并行补一路 LightRAG 召回（`lightrag_engine.py`，索引按工作区存放在 `.noteai/lightrag`，用 `scripts/lightrag_ingest.py` 显式建库；未安装、未建库或调用失败时静默降级为普通 RAG）。
 
 **三层知识架构**：`Notes/`（原始 Markdown，不可变来源）→ `wiki/`（AI 编译的结构化知识）→ `Raw/`（原始 DOCX/PPTX 归档）。配置项 `ABSTRACT_FOLDER = "wiki"`。
+
+**书籍层**（`python/sidecar/books/`）：`books/{book_id}/book.json` + `chapters/*.md` 是成品书稿，与 `Notes/`、`wiki/`、`Raw/` 同级（`config.BOOKS_FOLDER = "books"`）。流水线为大纲 → 逐章生成 → 自动审校 → 人工确认发布，支持书内问答与 Markdown 导出。`books/` 必须全局排除在文件监听、自动分类、链接发现、综述生成与 RAG 素材索引之外（`server.py` 的 watcher 过滤 + `books/materials.py` 只读 note/survey 素材），避免书稿被二次入库形成自引用循环。
 
 ## 4. 关键约定
 
@@ -98,9 +101,10 @@ Tauri v2 shell (src-tauri/)
 - **LLM 调用**：统一走 `utils/llm_utils`。`_LLM_SEMAPHORE = Semaphore(4)` 限制并发；`call_llm_raw()` 使用 `_retry_with_backoff()` 对限流指数退避。同步与流式变体都遵守信号量。输入 prompt 通过 `_clamp_prompt_text()` 截断到 `config.max_context_tokens`。
 - **LLM 槽位归属**：`Semaphore` 不可重入，**一次逻辑调用只能取一个槽位**。`_retry_with_backoff()` 是流式路径的槽位持有者，`_run_stream_with_timeout()` 因此必须传 `slot_held=True`（历史上漏传，导致一次流式调用占两个槽位、有效并发减半）。自行调用 `_run_stream_with_timeout()` 的路径（如 `rewrite_with_llm_stream`）用默认的 `slot_held=False` 自行取还。超时分支由调用线程兜底 `slot.return_slot()`，`_LLMSlot` 保证旧线程的 `finally` 不会重复归还——**不要**改回「只由后台线程归还」。
 - **文件写入**：用户可见内容（笔记正文、WIKI.md、`schema.md`、`project_rules.md`、配置 JSON）一律走 `utils/atomic_write.atomic_write_text()`，不要用裸 `write_text()` / `open(...,'w')`。`mode=None` 时会继承已有文件的权限位，新文件为 0600。纯运行时状态 JSON 可继续用 `temp + replace`。
-- **Chunk ID**：`hashlib.sha256(f"{file_path}::{section_title or ''}::{content[:100]}".encode()).hexdigest()[:16]`，位于 `chunker.py:155`。注意 `section_title` 可能为 `None`。
+- **Chunk ID**：`hashlib.sha256(f"{file_path}::{section_title or ''}::{content[:100]}".encode()).hexdigest()[:16]`，位于 `chunker.py:268`。注意 `section_title` 可能为 `None`；chunk 同时记录 `start_line` / `end_line` 供引用回溯。
 - **线程安全**：`SidecarServer` 用锁保护 stdout（`_stdout_lock`）、运行中任务（`_running_tasks_lock`）、watcher 防抖（`_watcher_debounce_lock`）、自动转换（`_auto_convert_lock`）。`_cache` 是 TTLCache，无独立锁。RAG 对话按会话串行（`rag_handler.py` 的 `SessionGate`），不同会话可并行。历史上的 `_cache_lock` / `_link_discovery_lock` / `_rag_chat_lock` 均不存在（前两者从未被 `with` 使用，已删），不要照旧文档添加。
 - **文件监听**：watchdog 监听工作区；3 秒防抖；忽略点文件、`wiki/` 目录及非媒体后缀。
+- **语义关系类型**：14 类关系在 `python/sidecar/semantic/relation_types.py` 是单一事实源（`RELATION_TYPES` 及派生集合），抽取提示词、落库校验、查询闸门与 RAG 证据通道都从这里取集合，禁止另处写死字符串。新增类型必须同时合并或删除一条既有类型，保持总量不变（PRD §10.3）。
 - **工作区路径**：始终使用 `config.workspace_path`，禁止硬编码。`scripts/` 中的脚本如需导入项目模块，先执行 `sys.path.insert(0, str(Path(__file__).parent.parent))`，再从 `config.settings` 导入。
 
 ## 5. 关键陷阱
@@ -123,8 +127,10 @@ Tauri v2 shell (src-tauri/)
 - **`webui/js/`**：TypeScript 源码，esbuild 打包（`scripts/build-webui.mjs` → `webui/dist/`）；模块以 IIFE 挂载 `window.*`，无虚拟 DOM。状态在 `window.AppState` 与 `window.state`。`main.mjs` 是打包入口，经动态 import 控制模块加载顺序；`tsc --noEmit`（`webui/js/tsconfig.json`）做类型检查。
 - **右侧检查器**（`webui/js/inspector.ts`）：AI/CLI/属性/反向链接/语义 多 Tab 面板；笔记的语义参数（实体/概念/相关）在「语义」Tab 中展示（命题层已随 C2b 移除），点击实体/概念经 `SemanticWorkbenchModule.openObject` 打开工作台详情。
 - **Tauri sidecar**：配置在 `src-tauri/tauri.conf.json`。Python 二进制通过 `python/main.py` → `sidecar.server.main()` 解析。
-- **测试覆盖**：~85 个单元测试模块 + 3 个集成测试模块（含 `tests/integration/test_sidecar_contracts.py`）；发布前运行 `uv run pytest`。
+- **测试覆盖**：约 103 个单元测试模块 + 4 个集成测试模块（含 `tests/integration/test_sidecar_contracts.py`）；发布前运行 `uv run pytest`。
 - **Prompts**：`prompts/yaml/*.yaml` 是单一事实来源；`prompts/__init__.py` 经 `prompts/loader.py` 在导入时解析常量。
+- **RAG 离线评测**：`scripts/rag_eval.py --fixture <yaml> --workspace <path>` 跑真实检索并输出 recall@k / MRR / 命中率；fixture 样例见 `tests/fixtures/rag_eval_queries.example.yaml`，`--check` 只校验结构。
+- **语义图谱导出**：`export_semantic_graph` RPC 把前端快照写入工作区 `graph-exports/`（SVG / PNG），只写导出目录，不触碰 `Notes/` 与语义库。
 - **Sidecar Python**：开发使用项目 `.venv`；发布包不内嵌 `.venv`。`scripts/bundle_sidecar_python.sh` 把无 `__pycache__` 的 Python 包暂存到 `src-tauri/resources/release/`，运行时用 `NOTEAI_PYTHON`、附近项目 `.venv` 或系统 `python3`。
 - **`rag_enabled`**：默认 `True`（`config/app_config.py`）；关闭时拒绝对话与索引构建（无 classic 检索伪装 RAG）。全文搜索仍走 `utils/fulltext_index.py`（情报搜索等）。
 
@@ -134,5 +140,5 @@ Tauri v2 shell (src-tauri/)
 
 - **链接索引**（`utils/link_indexer.py` 门面，实现在 `utils/links/{persist,discover,actions}.py`，存储于 `workspace/.links.json`）：保存触发的 `discover_cross_refs_for_file(use_llm=False)` 只产生「正文提及标题 / 对方摘要提及标题 / 共享实体概念」三类真实引用，一律 `pending` 待人工确认；**综述页不参与链接图**（`utils/links/persist.py:_is_survey_note`：文件名以「综述」结尾 **或** frontmatter `type: survey`，两条判据任一命中即剔除），它既不作来源也不进候选池，与 README 同级处理；**禁止**再引入「共享标签 / 语义相关 / 邻居传播 / 同主题」等对称弱启发式（曾导致 92% 链接双向爆炸；对应的 `_vector_search_candidates` / `_one_hop_neighbors` 生成器已作为死代码删除，别再挂回链路上）。语义共享建议的门槛是 `_SEMANTIC_SHARE_MIN = 6`（`utils/links/discover.py`）——3~5 这一档曾占用户待确认积压的 65%（1636 条已批量丢弃），**不要**再调低。两个全库治理接口 `backfill_semantic_bidirectional` / `purge_weak_links` 已于 2026-09-26 下线（Python 路由、Rust 白名单与 `DESTRUCTIVE_METHODS`、`api.ts` 封装全部移除）：前者只补「两侧都零边」的文档对、且一产出就是双份 pending，后者只对已绝迹的弱启发式 reason 生效，对真实工作区空转——**不要**再接回，历史弱链接爆炸的一次清洗已由其备份 `.links.json.bak`（16236→2533）证明完成。
 - **综述写作规则**（硬化于 `prompts/yaml/cascade.yaml` 的 `CASCADE_SURVEY_NEW_PROMPT`/`CASCADE_SURVEY_UPDATE_PROMPT`）：综述定位为**简略概括而非复述**——每个知识点用 1-3 句讲清核心结论；完整代码、长表格、逐步操作等深度内容一律不写入综述，用「详见：文件名.md」替代；篇幅约为原始笔记总量的 10%-30%。修改综述提示词或撰写综述时须遵守此原则。
-- **问答**：`question_shape.py` 启发式分型（定义 / 讲解 / 对比 / 缺口）；检索到的主题综述进入 `【讲解骨架】`，不得作为 `[n]` 引用。Notes 才进 `【可引用原文】`。产品赌注见 `documents/PRD.md` v4.2。
+- **问答**：`question_shape.py` 启发式分型（定义 / 讲解 / 对比 / 缺口）；检索到的主题综述进入 `【讲解骨架】`，不得作为 `[n]` 引用。Notes 才进 `【可引用原文】`。产品赌注见 `documents/PRD.md` v4.4。
 - NoteAI 内置 AI 功能（自动分类、标签提取、知识问答、综述生成、主题存储格式、两层记忆体系等）的产品行为规范见 [documents/PRD.md](documents/PRD.md) 第 12 章「通用 AI 行为规范」。编码代理修改仓库时无需加载该章节；仅当改动涉及这些产品行为时才查阅。

@@ -41,7 +41,6 @@ def _is_broad_question(question: str, shape: str) -> bool:
     return any(marker in text for marker in _BROAD_QUESTION_MARKERS)
 
 
-
 def _shape_instructions(shape: str) -> str:
     from prompts import (
         RAG_CHAT_SHAPE_COMPARE,
@@ -304,13 +303,10 @@ def answer_with_rag(handler, params, question: str, compressed_history: str, *, 
         for hop, node in zip(hops, nodes[1:], strict=False):
             label = hop.get("relation_label") or hop.get("relation_type") or "相关"
             chain += f" —{label}→ {node.get('name') or ''}"
-        evidence = "；".join(
-            dict.fromkeys(str(hop["evidence_text"]) for hop in hops if hop.get("evidence_text"))
-        )
+        evidence = "；".join(dict.fromkeys(str(hop["evidence_text"]) for hop in hops if hop.get("evidence_text")))
         origins = list(
             dict.fromkeys(
-                str(hop["file_path"])
-                + (f" · {hop['section_title']}" if hop.get("section_title") else "")
+                str(hop["file_path"]) + (f" · {hop['section_title']}" if hop.get("section_title") else "")
                 for hop in hops
                 if hop.get("file_path")
             )
@@ -325,9 +321,7 @@ def answer_with_rag(handler, params, question: str, compressed_history: str, *, 
         topic = str(item.get("topic") or "").strip()
         if not topic:
             continue
-        names = "、".join(
-            str(obj.get("name")) for obj in item.get("objects") or [] if obj.get("name")
-        )
+        names = "、".join(str(obj.get("name")) for obj in item.get("objects") or [] if obj.get("name"))
         line = f"- {topic}（{int(item.get('doc_count') or 0)} 篇）｜代表对象：{names or '暂无'}"
         survey = str(item.get("survey") or "").strip()
         if survey:
@@ -389,8 +383,7 @@ def answer_with_rag(handler, params, question: str, compressed_history: str, *, 
         sections.append("【关系证据】\n" + "\n".join(relation_parts))
     if path_parts:
         sections.append(
-            "【关系路径】（A→B→C 的 2 跳串联，只用于推理，不得写成 [n] 或 [P1] 引用）\n"
-            + "\n".join(path_parts)
+            "【关系路径】（A→B→C 的 2 跳串联，只用于推理，不得写成 [n] 或 [P1] 引用）\n" + "\n".join(path_parts)
         )
     if overview_parts:
         sections.append("【主题全景】（主题级鸟瞰，只用于定位与组织，不得写成 [n] 引用）\n" + "\n".join(overview_parts))

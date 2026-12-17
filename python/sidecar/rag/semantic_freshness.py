@@ -21,12 +21,8 @@ def semantic_freshness(workspace: str | Path | None) -> dict:
         if not store.path.exists():
             return {"available": False, "stale": True, "reason": "no_store"}
         with store.connect() as conn:
-            version_row = conn.execute(
-                "SELECT value FROM schema_meta WHERE key = 'schema_version'"
-            ).fetchone()
-            document_row = conn.execute(
-                "SELECT count(*) AS total, max(compiled_at) AS last FROM documents"
-            ).fetchone()
+            version_row = conn.execute("SELECT value FROM schema_meta WHERE key = 'schema_version'").fetchone()
+            document_row = conn.execute("SELECT count(*) AS total, max(compiled_at) AS last FROM documents").fetchone()
     except Exception:
         # Legacy or partially written databases may lack tables/columns.
         return {"available": True, "stale": True, "reason": "unreadable"}

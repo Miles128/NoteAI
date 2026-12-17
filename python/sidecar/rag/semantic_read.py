@@ -35,13 +35,9 @@ def object_names(conn: sqlite3.Connection, ids: list[str]) -> dict[str, dict]:
         return {}
     placeholders = ",".join("?" * len(ids))
     names: dict[str, dict] = {}
-    for row in conn.execute(
-        f"SELECT id, canonical_name FROM concepts WHERE id IN ({placeholders})", ids
-    ).fetchall():
+    for row in conn.execute(f"SELECT id, canonical_name FROM concepts WHERE id IN ({placeholders})", ids).fetchall():
         names[row["id"]] = {"id": row["id"], "kind": "concept", "name": row["canonical_name"]}
-    for row in conn.execute(
-        f"SELECT id, canonical_name FROM entities WHERE id IN ({placeholders})", ids
-    ).fetchall():
+    for row in conn.execute(f"SELECT id, canonical_name FROM entities WHERE id IN ({placeholders})", ids).fetchall():
         names[row["id"]] = {"id": row["id"], "kind": "entity", "name": row["canonical_name"]}
     return names
 

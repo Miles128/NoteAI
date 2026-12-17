@@ -120,9 +120,7 @@ def test_center_id_expands_one_hop_neighbors(tmp_path: Path) -> None:
                VALUES('rel-2', 'entity-3', 'USES', 'entity-1', 0.9, 'block-2')"""
         )
     # limit=1 时 Top N 只有 entity-1；中心 entity-3 与邻居需被并入
-    result = get_semantic_graph_data(
-        str(tmp_path), scope="all", limit=1, min_share=5, center_id="entity-3"
-    )
+    result = get_semantic_graph_data(str(tmp_path), scope="all", limit=1, min_share=5, center_id="entity-3")
     ids = {n["object_id"] for n in result["nodes"]}
     assert {"entity-1", "entity-3"} <= ids
     assert result["meta"]["center_id"] == "entity-3"

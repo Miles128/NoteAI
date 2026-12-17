@@ -738,10 +738,7 @@ def test_validation_caps_relations_per_block_at_eight():
     codes = ["IS_A", "PART_OF", "USES", "APPLIES_TO", "DERIVES_FROM", "PRECEDES", "REQUIRES", "CAUSES"]
     relations = [
         {"source": "RAG", "relation": code, "target": "BGE", "evidence": "RAG 与 BGE 相关。"} for code in codes
-    ] + [
-        {"source": "BGE", "relation": code, "target": "RAG", "evidence": "RAG 与 BGE 相关。"}
-        for code in codes[:2]
-    ]
+    ] + [{"source": "BGE", "relation": code, "target": "RAG", "evidence": "RAG 与 BGE 相关。"} for code in codes[:2]]
     parsed = validate_extraction(
         {
             "concepts": [{"name": "RAG", "description": "", "confidence": 0.9}],

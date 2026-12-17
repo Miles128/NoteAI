@@ -372,9 +372,7 @@ def validate_extraction(
     # 关系校验（PRD §10.3 写入分级）：只接受 8 类 LLM 关系、端点必须是
     # 同一 Block 内已通过噪声门禁的对象、evidence 必须是原文子串，
     # 单 Block 上限 8 条。任一条件不满足只丢弃该条边，不炸整块。
-    known_names = {
-        obj["canonical_name"].casefold() for obj in [*result["concepts"], *result["entities"]]
-    }
+    known_names = {obj["canonical_name"].casefold() for obj in [*result["concepts"], *result["entities"]]}
     compact_source = "".join(block_content.split())
     raw_relations = data.get("relations") or []
     if not isinstance(raw_relations, list):

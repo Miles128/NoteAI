@@ -40,17 +40,11 @@ def _labels(conn, ids: list[str]) -> dict[str, dict[str, Any]]:
         return {}
     placeholders = ",".join("?" * len(ids))
     labels: dict[str, dict[str, Any]] = {}
-    for row in conn.execute(
-        f"SELECT id, canonical_name FROM entities WHERE id IN ({placeholders})", ids
-    ).fetchall():
+    for row in conn.execute(f"SELECT id, canonical_name FROM entities WHERE id IN ({placeholders})", ids).fetchall():
         labels[row["id"]] = {"kind": "entity", "name": row["canonical_name"], "path": ""}
-    for row in conn.execute(
-        f"SELECT id, canonical_name FROM concepts WHERE id IN ({placeholders})", ids
-    ).fetchall():
+    for row in conn.execute(f"SELECT id, canonical_name FROM concepts WHERE id IN ({placeholders})", ids).fetchall():
         labels[row["id"]] = {"kind": "concept", "name": row["canonical_name"], "path": ""}
-    for row in conn.execute(
-        f"SELECT id, path, title FROM documents WHERE id IN ({placeholders})", ids
-    ).fetchall():
+    for row in conn.execute(f"SELECT id, path, title FROM documents WHERE id IN ({placeholders})", ids).fetchall():
         labels[row["id"]] = {
             "kind": "doc",
             "name": row["title"] or Path(row["path"]).stem,
@@ -228,8 +222,7 @@ def get_shortest_path(
         hops = _hops(conn, node_ids, types)
 
     nodes = [
-        {"id": node_id, **labels.get(node_id, {"kind": "unknown", "name": node_id, "path": ""})}
-        for node_id in node_ids
+        {"id": node_id, **labels.get(node_id, {"kind": "unknown", "name": node_id, "path": ""})} for node_id in node_ids
     ]
     return {
         "success": True,

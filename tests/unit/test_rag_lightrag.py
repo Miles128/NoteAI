@@ -3,13 +3,22 @@
 from __future__ import annotations
 
 import asyncio
+import sys
 import time
+import types
 
 import pytest
 import sidecar.rag.lightrag_engine as engine
 import sidecar.rag.retriever as retriever
 
 from config import config
+
+
+class _FakeQueryParam:
+    """替身 QueryParam：CI 未安装可选依赖 lightrag 时也能验证参数透传。"""
+
+    def __init__(self, **kwargs):
+        self.__dict__.update(kwargs)
 
 
 @pytest.fixture(autouse=True)
@@ -143,6 +152,9 @@ class _FakeRag:
 
 def _run_recall_async(monkeypatch, tmp_path, mode):
     fake = _FakeRag()
+    lightrag_module = types.ModuleType("lightrag")
+    vars(lightrag_module)["QueryParam"] = _FakeQueryParam
+    monkeypatch.setitem(sys.modules, "lightrag", lightrag_module)
 
     async def _aget(_workspace):
         return fake

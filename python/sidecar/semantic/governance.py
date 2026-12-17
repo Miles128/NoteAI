@@ -57,9 +57,7 @@ def list_pending_relations(
             """,
             [*types, limit],
         ).fetchall()
-        total = conn.execute(
-            "SELECT COUNT(*) AS cnt FROM relations WHERE edge_status = 'pending'"
-        ).fetchone()["cnt"]
+        total = conn.execute("SELECT COUNT(*) AS cnt FROM relations WHERE edge_status = 'pending'").fetchone()["cnt"]
         ids = sorted({row["source_id"] for row in rows} | {row["target_id"] for row in rows})
         labels = _labels(conn, ids)
 

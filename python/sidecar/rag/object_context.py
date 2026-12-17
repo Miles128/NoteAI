@@ -350,11 +350,7 @@ def retrieve_object_context(
         if topics:
             topic_set = {str(topic).strip().casefold() for topic in topics if topic}
             if topic_set:
-                objs = [
-                    obj
-                    for obj in objs
-                    if any(str(t).casefold() in topic_set for t in obj.get("topics") or [])
-                ]
+                objs = [obj for obj in objs if any(str(t).casefold() in topic_set for t in obj.get("topics") or [])]
         if not objs:
             return []
         query_lower = question.casefold()
@@ -379,10 +375,7 @@ def retrieve_object_context(
                 item[1]["id"],
             )
         )
-        entries = [
-            _object_entry(obj, score)
-            for score, obj in scored[: max(1, min(int(limit), _MAX_OBJECTS))]
-        ]
+        entries = [_object_entry(obj, score) for score, obj in scored[: max(1, min(int(limit), _MAX_OBJECTS))]]
         _attach_mentions(store, entries)
         return entries
     except Exception:

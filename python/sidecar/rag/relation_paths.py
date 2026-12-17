@@ -79,10 +79,7 @@ def _named_edges(conn: sqlite3.Connection, edges: list[dict]) -> tuple[list[dict
 
 
 def _build_path(names: dict[str, dict], blocks: dict[str, dict], node_ids: list[str], edges: list[dict]) -> dict:
-    nodes = [
-        {"id": node_id, "kind": names[node_id]["kind"], "name": names[node_id]["name"]}
-        for node_id in node_ids
-    ]
+    nodes = [{"id": node_id, "kind": names[node_id]["kind"], "name": names[node_id]["name"]} for node_id in node_ids]
     hops: list[dict] = []
     for index, edge in enumerate(edges):
         node_from, node_to = node_ids[index], node_ids[index + 1]
@@ -120,9 +117,7 @@ def _query_paths(store: SemanticStore, focus_ids: list[str], limit: int) -> list
         )
         first, names = _named_edges(conn, first)
         focus_set = set(focus_ids)
-        neighbours = sorted(
-            ({edge["source_id"] for edge in first} | {edge["target_id"] for edge in first}) - focus_set
-        )
+        neighbours = sorted(({edge["source_id"] for edge in first} | {edge["target_id"] for edge in first}) - focus_set)
         second = _cap_degree(
             _incident_edges(conn, neighbours, max(1, _MAX_EDGES - len(first))),
             neighbours,
@@ -130,9 +125,7 @@ def _query_paths(store: SemanticStore, focus_ids: list[str], limit: int) -> list
         )
         second, second_names = _named_edges(conn, second)
         names.update(second_names)
-        blocks = block_locations(
-            conn, [edge["block_id"] for edge in [*first, *second] if edge.get("block_id")]
-        )
+        blocks = block_locations(conn, [edge["block_id"] for edge in [*first, *second] if edge.get("block_id")])
 
     first_by_focus: dict[str, list[dict]] = {focus_id: [] for focus_id in focus_ids}
     for edge in first:

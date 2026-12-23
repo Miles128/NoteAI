@@ -767,6 +767,7 @@ window.AssistantModule = (function() {
             if (addedHistory.length) _chatHistory = addedHistory.concat(_chatHistory);
         } else {
             container.appendChild(fragment);
+            _chatHistory = addedHistory;
             _ensureMarkdownReady();
             _scrollToBottom();
         }

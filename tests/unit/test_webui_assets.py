@@ -120,3 +120,14 @@ def test_removed_rpcs_stay_unwired() -> None:
     assert declared.isdisjoint(removed)
     assert _tauri_allowed_methods().isdisjoint(removed)
     assert _registered_methods().isdisjoint(removed)
+
+
+def test_history_restore_populates_prompt_context_buffer() -> None:
+    ts = (WEBUI / "js" / "assistant.ts").read_text(encoding="utf-8")
+    start = ts.index("function renderHistoryMessages(")
+    tail = ts[start + 1 :]
+    end = tail.find("\n    function ")
+    fn_body = ts[start : start + 1 + end]
+    assert "_chatHistory = [];" in fn_body
+    assert "_chatHistory = addedHistory;" in fn_body
+    assert "addedHistory.concat(_chatHistory)" in fn_body

@@ -1,4 +1,8 @@
-"""Unified pending inbox: topics, links, lint issues, cascade failures."""
+"""Unified pending inbox snapshot: topic pending, lint, merge/topic-merge candidates, entity quality, failures, ingest.
+
+Link suggestions are auto-confirmed by background maintenance when pending_auto_enabled;
+link/link_batch card renderers in webui pending.ts remain for legacy payload compatibility.
+"""
 
 from __future__ import annotations
 

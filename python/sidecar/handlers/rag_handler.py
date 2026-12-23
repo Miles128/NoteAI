@@ -292,9 +292,8 @@ class RagHandler(BaseHandler):
         if params.get("selection_lookup"):
             return self._answer_selection_lookup(params, question)
 
-        # Default every normal conversation to the workspace so a greeting or
-        # broadly phrased question cannot silently bypass the evidence path.
-        # Web remains available only through the selection route override.
+        # 常规对话默认走工作区证据链路（不因寒暄或宽泛措辞静默跳过检索）；
+        # 联网补充是否附加由 rag_web_search_enabled 控制，划词显式 web 覆盖走联网回答。
         return self._answer_with_rag(params, question, context)
 
     def _answer_selection_lookup(self, params, selection: str) -> dict:
@@ -322,6 +321,7 @@ class RagHandler(BaseHandler):
             return self._fail_rag(str(e))
 
         prefix = (quick_answer or "").strip()
+        # 划词路由：auto 与「问知识库」默认本地补充，仅显式 selection_route == "web" 走联网补充
         requested_route = params.get("selection_route", "auto")
         if requested_route == "web":
             divider = "\n\n---\n\n### 联网补充\n\n"

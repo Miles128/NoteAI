@@ -161,7 +161,7 @@ class BaseCliAgent(ABC):
 
         timeout：None=仅警告不杀进程（CLI 对话长任务默认）；传秒数则硬超时强杀，
         用于 RPC 有超时窗口的短任务（须在 Rust 侧超时前返回）。
-        model：固定 CLI agent 模型（仅支持 -m 的 agent 生效），
+        model：固定 CLI agent 模型（四家 agent 均透传 -m/--model，留空用默认），
         用于规避默认路由随机选到不可用/极慢模型的场景。
         variant：推理强度（如 high/max/minimal），仅支持 --variant 的 agent 生效。
         """

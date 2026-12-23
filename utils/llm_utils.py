@@ -486,6 +486,9 @@ def _run_stream_with_timeout(
 
     超时后置 stop 事件：旧线程停止继续迭代与推送 token；
     已输出部分内容时抛 StreamTimeoutError(partial=True)，上层不重试，避免重复计费。
+    若流在已向非空 chunk_callback 推送部分 token 后抛出异常，包装为
+    StreamInterruptedError(no_retry=True)，避免整条流重试向 UI 重复推 token；
+    无 chunk_callback 时中途异常仍交由上层重试恢复。
     若旧线程挂死不退出，调用线程在此兜底归还槽位，避免并发许可被永久占死——
     代价是挂死的旧请求仍占着 provider 侧连接，极端情况下实际并发会短暂超过上限，
     这是「可恢复」优先于「严格限流」的有意取舍。

@@ -371,7 +371,7 @@ class AppConfig:
                 from utils.keyring_store import store_api_key
 
                 if not store_api_key(api_config["api_key"]):
-                    raise OSError("无法写入加密凭据文件")
+                    raise OSError("无法写入凭据文件")
                 api_config.pop("api_key", None)
 
             if api_config:

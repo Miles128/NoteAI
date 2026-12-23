@@ -8,7 +8,7 @@ from config import config
 from sidecar.books import chat, export, pipeline, review, store
 from sidecar.handlers.base import BaseHandler
 from sidecar.rag.chat_stream import RagChatChunkBatcher
-from sidecar.rag.chat_support import _cited_sources, _limited_history
+from sidecar.rag.chat_support import _cited_sources, _limited_history, _normalize_citations
 from utils.llm_utils import call_llm_raw_stream
 
 
@@ -333,7 +333,9 @@ class BookHandler(BaseHandler):
                     answer = call_llm_raw_stream(prompt, temperature=0.3, chunk_callback=batcher.append)
                 finally:
                     batcher.flush()
-                citations = _cited_sources(answer, payload.get("citations") or [])
+                raw_citations = payload.get("citations") or []
+                answer = _normalize_citations(answer, raw_citations)
+                citations = _cited_sources(answer, raw_citations)
                 self._send_response(
                     {
                         "id": "event",

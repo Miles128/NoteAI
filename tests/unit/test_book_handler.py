@@ -706,3 +706,51 @@ def test_book_chat_reports_stream_error_and_releases_gate(ctx, monkeypatch) -> N
     assert done_event
     assert done_event[0] == {"type": "book_chat_error", "message": "stream failed"}
     assert _wait_gate_free(f"{ctx.ws}|{ctx.book_id}|session-err")
+
+
+def test_book_chat_normalizes_and_filters_citations(ctx, monkeypatch) -> None:
+    from sidecar.handlers import book_handler as bh
+
+    monkeypatch.setattr(config, "ai_enabled", True)
+    monkeypatch.setattr(config, "ai_chat_enabled", True)
+    monkeypatch.setattr(
+        bh.chat,
+        "build_payload",
+        lambda *_a, **_kw: {
+            "book_title": "测试书",
+            "context": "上下文",
+            "chapters": [],
+            "citations": [
+                {"index": 1, "source_type": "book", "chapter_id": "c1"},
+                {"index": 2, "source_type": "book", "chapter_id": "c2"},
+                {"index": 3, "source_type": "book", "chapter_id": "c3"},
+            ],
+        },
+    )
+    monkeypatch.setattr(bh.chat, "build_prompt", lambda *_a, **_kw: "prompt")
+
+    def fake_stream(_prompt, **kwargs):
+        text = "要点一【1】，要点二[1,3]。"
+        kwargs["chunk_callback"](text)
+        return text
+
+    monkeypatch.setattr(bh, "call_llm_raw_stream", fake_stream)
+
+    real_thread = bh.threading.Thread
+
+    class SyncThread(real_thread):
+        def start(self):
+            self.run()
+
+    monkeypatch.setattr(bh.threading, "Thread", SyncThread)
+
+    result = ctx.handler._book_chat(
+        {"question": "总结一下", "book_id": ctx.book_id, "chapter_id": "c1", "session_id": "norm-test"}
+    )
+
+    assert result["started"] is True
+    done_list = [e["result"] for e in ctx.events if e.get("result", {}).get("type") == "book_chat_done"]
+    assert len(done_list) == 1, ctx.events
+    done = done_list[0]
+    assert done["answer"] == "要点一[1]，要点二[1][3]。"
+    assert [c["index"] for c in done["citations"]] == [1, 3]

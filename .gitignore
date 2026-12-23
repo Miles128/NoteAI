@@ -59,6 +59,7 @@ logs/
 .ruff_cache/
 .mypy_cache/
 .coverage
+coverage.xml
 htmlcov/
 
 # Local diagnostic scratch scripts

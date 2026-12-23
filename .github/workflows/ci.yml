@@ -85,8 +85,8 @@ jobs:
           uv python install 3.12
           uv sync --python 3.12 --extra dev --extra rag --extra ingest
 
-      - name: Tests
-        run: uv run pytest --tb=short -ra
+      - name: Tests (with coverage gate)
+        run: uv run pytest --tb=short -ra --cov --cov-report=term
 
   frontend-lint:
     runs-on: ubuntu-latest

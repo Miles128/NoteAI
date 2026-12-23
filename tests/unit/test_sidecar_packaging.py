@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -78,3 +79,18 @@ def test_dmg_script_is_headless_and_tauri_targets_app_bundle() -> None:
     release_yml = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     assert "scripts/build_macos_dmg.sh" in release_yml
     assert "smoke_sidecar_bundle.py" in release_yml
+
+
+def test_coverage_gate_enforced_in_ci_but_not_partial_runs() -> None:
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    report = pyproject["tool"]["coverage"]["report"]
+    assert report["fail_under"] >= 50
+
+    pytest_cfg = pyproject["tool"]["pytest"]["ini_options"]
+    assert "--cov" not in pytest_cfg.get("addopts", "")
+
+    dev_deps = pyproject["project"]["optional-dependencies"]["dev"]
+    assert any(dep.startswith("pytest-cov") for dep in dev_deps)
+
+    ci_yml = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "--cov --cov-report=term" in ci_yml

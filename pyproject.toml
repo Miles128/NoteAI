@@ -23,6 +23,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
+    "pytest-cov>=5.0",
     "ruff>=0.4.0",
     "mypy>=1.0",
 ]
@@ -128,3 +129,20 @@ warn_unused_configs = true
 ignore_missing_imports = true
 check_untyped_defs = true
 exclude = ["src-tauri/target", "docs/archive"]
+
+[tool.coverage.run]
+source = ["python/sidecar", "utils", "modules", "config"]
+branch = false
+
+[tool.coverage.report]
+skip_covered = true
+show_missing = false
+# 2026-12-24 实测基线 70.15%（22450 statements）；仅在带 --cov 时生效（CI 强制），
+# 留出约 2 点正常重构余量，拦截靠大规模删测试把 pytest 刷绿的回退。不要放进 pytest addopts，
+# 否则本地单跑部分测试文件会误触全库覆盖率下限且让每次调试慢 8 倍。
+fail_under = 68
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "pragma: no cover",
+]

@@ -42,23 +42,15 @@ class OpenCodeAgent(BaseCliAgent):
     @staticmethod
     def enrich_prompt(prompt: str, workspace: Path) -> str:
         """为 OpenCode 注入工作区上下文，避免在错误目录搜索笔记。"""
-        notes = workspace / NOTES_FOLDER
-        wiki = workspace / ABSTRACT_FOLDER
-        raw = workspace / RAW_FOLDER
-        return (
-            "[NoteAI 工作区上下文]\n"
-            f"- 工作区根目录: {workspace}\n"
-            f"- 笔记目录: {notes}（所有 Markdown 笔记在此；不在 NoteAI 源码项目目录）\n"
-            f"- 结构化知识: {wiki}\n"
-            f"- 原始归档: {raw}\n"
-            "- 访问笔记直接读文件：Notes/ 下的 Markdown 笔记（可用 glob/grep 检索）\n"
-            "- 路径相对工作区根目录，例如 Notes/AI产品经理之路/01_认知重塑/术语手册.md\n"
-            "- 当前 cwd 已是工作区根目录；中文主题文件夹通常无空格（如 AI产品经理之路）\n"
-            "- 批量分析请分批读取，避免一次启动过多子 Agent\n"
-            f"{boundary_block(workspace)}\n"
-            "\n"
-            "[用户任务]\n"
-            f"{prompt.strip()}\n"
+        from prompts import OPENCODE_WORKSPACE_PROMPT
+
+        return OPENCODE_WORKSPACE_PROMPT.format(
+            workspace=workspace,
+            notes=workspace / NOTES_FOLDER,
+            wiki=workspace / ABSTRACT_FOLDER,
+            raw=workspace / RAW_FOLDER,
+            boundary=boundary_block(workspace),
+            task=prompt.strip(),
         )
 
     def build_args(

@@ -10,7 +10,7 @@ import re
 import threading
 from pathlib import Path
 
-from prompts import BOOK_CHAPTER_PROMPT, BOOK_OUTLINE_PROMPT, BOOK_STYLE_PROMPT
+from prompts import BOOK_CHAPTER_PROMPT, BOOK_DEFAULT_STYLE_BIBLE, BOOK_OUTLINE_PROMPT, BOOK_STYLE_PROMPT
 from utils.atomic_write import atomic_write_text
 from utils.llm_utils import call_llm_raw
 from utils.logger import logger
@@ -245,13 +245,7 @@ def _default_style_bible(manifest: dict) -> str:
     title = manifest.get("title") or "本书"
     audience = manifest.get("audience") or "入门到进阶读者"
     style = manifest.get("style") or "教材体"
-    return (
-        f"《{title}》面向{audience}，采用{style}。\n"
-        "叙述使用第三人称、克制而清晰；术语首次出现时给出定义。\n"
-        "章节结构：问题引入 → 概念解释 → 方法/示例 → 小结。\n"
-        "引用格式：`[^1]: 素材相对路径 · 小节标题`，路径必须来自给定素材。\n"
-        "禁止编造来源，禁止大段复制素材原文。"
-    )
+    return BOOK_DEFAULT_STYLE_BIBLE.format(title=title, audience=audience, style=style)
 
 
 def _build_style_bible(manifest: dict, progress_cb=None) -> str:

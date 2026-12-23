@@ -82,11 +82,9 @@ def suggest_merged_topic_names(workspace: str | Path, topics: list[str]) -> dict
         samples.append(f"主题：{topic}\n" + "\n".join(excerpts))
     samples.extend(_survey_excerpts(root, topics))
     samples.extend(_representative_chunks(root, topics))
-    prompt = """请为两个准备合并的知识主题提出 3 个简洁、准确、互不重复的新中文主题名。
-参考以下笔记片段、主题综述与代表性片段；新主题名应同时覆盖两边的核心内容。
-返回严格 JSON：{"names":[{"name":"名称","reason":"理由"}]}。不要输出其他内容。
+    from prompts import TOPIC_MERGE_NAMES_PROMPT
 
-""" + "\n\n".join(samples)
+    prompt = TOPIC_MERGE_NAMES_PROMPT.format(samples="\n\n".join(samples))
     from utils.llm_utils import call_llm_raw
 
     raw = call_llm_raw(prompt, temperature=0.25).strip()

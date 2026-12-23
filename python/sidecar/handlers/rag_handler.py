@@ -299,6 +299,7 @@ class RagHandler(BaseHandler):
 
     def _answer_selection_lookup(self, params, selection: str) -> dict:
         """Stream a quick explanation first, then append evidence from the selected route."""
+        from prompts import SELECTION_QUICK_EXPLAIN_PROMPT
         from utils.llm_utils import call_llm_raw_stream
 
         if not config.ai_writing_enabled:
@@ -306,10 +307,10 @@ class RagHandler(BaseHandler):
 
         current_file = params.get("current_file") or ""
         context = (params.get("selection_context") or "").strip()[:2000]
-        prompt = (
-            "你在帮助用户阅读笔记。先给出简洁、明确的快速解释；这不是检索结论，"
-            "不要编造来源。\n\n"
-            f"选中文本：{selection}\n当前文件：{current_file or '未知'}\n上下文：{context or '未提供'}"
+        prompt = SELECTION_QUICK_EXPLAIN_PROMPT.format(
+            selection=selection,
+            current_file=current_file or "未知",
+            context=context or "未提供",
         )
         try:
             batcher = RagChatChunkBatcher(self._send_response)

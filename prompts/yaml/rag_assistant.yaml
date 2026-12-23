@@ -122,3 +122,10 @@ RAG_CHAT_PROMPT: |-
   {web_section}用户问题：{question}
 
   回答：
+
+SELECTION_QUICK_EXPLAIN_PROMPT: |-
+  你在帮助用户阅读笔记。先给出简洁、明确的快速解释；这不是检索结论，不要编造来源。
+
+  选中文本：{selection}
+  当前文件：{current_file}
+  上下文：{context}

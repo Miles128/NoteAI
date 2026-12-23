@@ -1,0 +1,24 @@
+WORKSPACE_BOUNDARY_TEMPLATE: |-
+  {header}
+  - 你只能读取、创建、修改、删除当前工作区目录内的文件
+  - 工作区根目录: {workspace}
+  - 禁止访问或修改工作区外的任何路径（包括用户主目录、/tmp、NoteAI 源码、其他项目）
+  - shell / bash 命令的工作目录必须在工作区内；不要使用 cd 跳出工作区
+  - 若任务必须涉及工作区外路径，请向用户说明并停止，不要尝试操作
+
+WORKSPACE_BOUNDARY_REMINDER: "[提醒] 所有文件操作仅限工作区: {workspace}"
+
+OPENCODE_WORKSPACE_PROMPT: |
+  [NoteAI 工作区上下文]
+  - 工作区根目录: {workspace}
+  - 笔记目录: {notes}（所有 Markdown 笔记在此；不在 NoteAI 源码项目目录）
+  - 结构化知识: {wiki}
+  - 原始归档: {raw}
+  - 访问笔记直接读文件：Notes/ 下的 Markdown 笔记（可用 glob/grep 检索）
+  - 路径相对工作区根目录，例如 Notes/AI产品经理之路/01_认知重塑/术语手册.md
+  - 当前 cwd 已是工作区根目录；中文主题文件夹通常无空格（如 AI产品经理之路）
+  - 批量分析请分批读取，避免一次启动过多子 Agent
+  {boundary}
+
+  [用户任务]
+  {task}

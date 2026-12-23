@@ -1,12 +1,8 @@
 {
   "name": "noteai",
-  "version": "0.1.0",
-  "description": "**AI 驱动的个人知识库 + AI 助手桌面应用** — 采集、整理、链接、检索、对话，让零散信息生长为结构化知识，让 AI 助手基于你的知识库回答问题。",
-  "main": "index.js",
-  "directories": {
-    "doc": "docs",
-    "test": "tests"
-  },
+  "version": "1.1.0",
+  "private": true,
+  "description": "AI 驱动的个人知识库桌面应用（Tauri + Python sidecar）",
   "scripts": {
     "build:tiptap": "node scripts/build-tiptap-bundle.mjs",
     "build:webui": "node scripts/build-webui.mjs",
@@ -19,7 +15,7 @@
   },
   "keywords": [],
   "author": "Miles",
-  "license": "ISC",
+  "license": "MIT",
   "type": "commonjs",
   "dependencies": {
     "@tiptap/core": "^2.27.2",

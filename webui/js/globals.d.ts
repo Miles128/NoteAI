@@ -128,6 +128,11 @@ declare global {
 
         // RAG
         ragChat(question: string, topics?: any, tags?: any, currentFile?: string, options?: any): Promise<any>;
+        chatConversationList(options?: any): Promise<any>;
+        chatConversationGet(id: string, options?: any): Promise<any>;
+        chatConversationRename(id: string, title: string): Promise<any>;
+        chatConversationDelete(id: string): Promise<any>;
+        chatMessageAppend(message: any): Promise<any>;
         ragRebuildIndex(options?: any): Promise<any>;
         ragIndexStatus(): Promise<any>;
         runKbLint(options?: any): Promise<any>;
@@ -300,7 +305,7 @@ declare global {
 
     /** 引用质量评级（sidecar/rag/chat_support.py:_citation_quality） */
     interface RagCitationQuality {
-        level?: 'none' | 'weak' | 'focused' | 'balanced' | 'broad' | string;
+        level?: 'none' | 'weak' | 'focused' | 'balanced' | 'broad' | 'web' | string;
         source_count?: number;
         top_score?: number | null;
     }
@@ -365,9 +370,33 @@ declare global {
     /** ragChat 的调用选项（selection_* 由划词解释传入） */
     interface RagChatRequestOptions {
         history?: Array<{ role: string; content: string }>;
+        sessionId?: string;
         selectionLookup?: boolean;
         selectionRoute?: string;
         selectionContext?: string;
+    }
+
+    interface ChatConversationMessage {
+        id?: string;
+        seq?: number;
+        role: string;
+        content: string;
+        created_at?: number;
+        citations?: RagCitation[];
+        citation_quality?: RagCitationQuality;
+        suggestions?: string[];
+        compressed?: boolean;
+    }
+
+    interface ChatConversationSummary {
+        id: string;
+        title: string;
+        created_at: number;
+        updated_at: number;
+        message_count: number;
+        preview?: string;
+        title_source?: string;
+        archived?: boolean;
     }
 
     /** books/{book_id}/book.json 的目录条目 */
@@ -973,8 +1002,26 @@ declare global {
             toggleFocus(): void;
             close(): void;
             ensureOpen(): void;
+            ensurePageOpen(): void;
+            closePage(): void;
             ask(question: string): void;
             askSelection(selection: string, options?: { route?: string; context?: string }): void;
+            isStreaming(): boolean;
+            resetConversation(): void;
+            renderHistoryMessages(messages: ChatConversationMessage[], options?: { prepend?: boolean }): void;
+            showSystemNotice(text: string): void;
+            focusInput(): void;
+        } | undefined;
+        ChatHistoryModule: {
+            init(): void;
+            refreshList(): Promise<void>;
+            onUserMessage(content: string): string;
+            onAssistantMessage(content: string, extras?: { citations?: RagCitation[]; citation_quality?: RagCitationQuality; suggestions?: string[] }): void;
+            ensureConversationId(): string;
+            getCurrentConversationId(): string | null;
+            startNewConversation(): void;
+            loadOlderMessages(): Promise<void>;
+            isListOpen(): boolean;
         } | undefined;
         closeSettingsPanel(): void;
         saveApiConfig(config?: Partial<ApiConfig>): void;

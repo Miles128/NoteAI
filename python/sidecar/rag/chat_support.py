@@ -99,17 +99,9 @@ def _template_suggestions(citations: list | None) -> list[str]:
 
 
 def _limited_history(raw_history) -> str:
-    if not isinstance(raw_history, list):
-        return ""
-    lines = []
-    for message in raw_history[-6:]:
-        if not isinstance(message, dict):
-            continue
-        role = "用户" if message.get("role") == "user" else "助手"
-        content = str(message.get("content") or "").strip()[:1200]
-        if content:
-            lines.append(f"{role}: {content}")
-    return "\n".join(lines)[:5000]
+    from sidecar.rag.chat_context import build_limited_history
+
+    return build_limited_history(raw_history)
 
 
 def _load_user_profile(workspace: str) -> str:
@@ -134,6 +126,13 @@ def _citation_quality(citations: list | None) -> dict:
     cites = citations or []
     # 结构化对象与关系证据只用于定位/推理，不算可点开的原文证据。
     auxiliary_types = {"object", "relation"}
+    web_count = len(
+        {
+            str(c.get("url") or "").strip()
+            for c in cites
+            if c.get("source_type") == "web" and str(c.get("url") or "").strip()
+        }
+    )
     scored = []
     for cite in cites:
         if cite.get("source_type") in auxiliary_types:
@@ -142,10 +141,13 @@ def _citation_quality(citations: list | None) -> dict:
             scored.append(float(cite.get("score")))
         except (TypeError, ValueError):
             continue
-    source_count = len([c for c in cites if c.get("file_path") and c.get("source_type") not in auxiliary_types])
+    local_source_count = len([c for c in cites if c.get("file_path") and c.get("source_type") not in auxiliary_types])
+    source_count = local_source_count + web_count
     top_score = max(scored) if scored else None
     if source_count == 0:
         level = "none"
+    elif local_source_count == 0:
+        level = "web"
     elif top_score is None or top_score < 0.22:
         level = "weak"
     elif source_count >= 6:

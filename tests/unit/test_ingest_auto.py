@@ -79,3 +79,14 @@ def test_prepare_auto_ingest_with_file_paths(workspace: Path) -> None:
     assert plan["action"] == "start"
     assert plan["mode"] == "incremental"
     assert plan["file_paths"] == ["Notes/new.md"]
+
+
+@pytest.mark.parametrize("case", ["no_workspace", "missing_rules"])
+def test_prepare_auto_ingest_requires_workspace_and_rules(workspace: Path, monkeypatch, case: str) -> None:
+    if case == "no_workspace":
+        monkeypatch.setattr(config, "workspace_path", "")
+        plan = prepare_auto_ingest()
+        assert plan["action"] == "none"
+    else:
+        plan = prepare_auto_ingest(workspace=str(workspace))
+        assert plan.get("needs_workspace_rules") is True

@@ -10,6 +10,10 @@ export function applyRagSettingsToForm(uiConfig: any) {
     if (ragEl) {
         ragEl.checked = uiConfig.rag_enabled === true;
     }
+    var webSearchEl = document.getElementById('settings-rag-web-search-enabled') as HTMLInputElement | null;
+    if (webSearchEl) {
+        webSearchEl.checked = uiConfig.rag_web_search_enabled !== false;
+    }
     updateRagIndexCardVisibility(uiConfig.rag_enabled === true);
 
     var hydeEl = document.getElementById('settings-rag-hyde-enabled') as HTMLInputElement | null;
@@ -53,9 +57,7 @@ export function applyRagSettingsToForm(uiConfig: any) {
     }
     _updateDenseWeightHint();
 
-    if (uiConfig.rag_enabled === true) {
-        refreshRagIndexStatus();
-    }
+    refreshRagIndexStatus();
     refreshComponentsStatus();
     refreshStorageUsage();
 }
@@ -195,14 +197,14 @@ async function refreshRagIndexStatus() {
 }
 
 function updateRagIndexCardVisibility(ragEnabled: any) {
-    var card = document.getElementById('settings-assistant-rag-index-card');
-    if (card) {
-        card.style.display = ragEnabled ? '' : 'none';
-    }
     var advancedCard = document.getElementById('settings-rag-advanced-card');
     if (advancedCard) {
         advancedCard.style.display = ragEnabled ? '' : 'none';
     }
+    // 索引卡始终可见：它现在位于「RAG 组件、索引存储」维护页，
+    // RAG 未开启时用状态文字 + 禁用的重建按钮提示，而不是整张藏掉。
+    var rebuildBtn = document.getElementById('settings-assistant-rebuild-index-btn') as HTMLButtonElement | null;
+    if (rebuildBtn) rebuildBtn.disabled = !ragEnabled;
 }
 
 function _estimateIndexTime() {
@@ -469,6 +471,14 @@ export function initRagSettings() {
                 var statusEl = document.getElementById('settings-assistant-index-status');
                 if (statusEl) statusEl.textContent = window.t('assistant.indexStatusDisabled');
             }
+        });
+    }
+
+    const webSearchEl = document.getElementById('settings-rag-web-search-enabled') as HTMLInputElement | null;
+    if (webSearchEl && !webSearchEl.dataset.bound) {
+        webSearchEl.dataset.bound = '1';
+        webSearchEl.addEventListener('change', function() {
+            saveAssistantUiConfig({ rag_web_search_enabled: webSearchEl.checked });
         });
     }
 

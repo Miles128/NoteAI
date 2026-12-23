@@ -77,6 +77,9 @@
         });
         if (mode === 'cli') {
             const cliAgentModule = window.CliAgentModule;
+            if (window.ensureMarkedConfigured) {
+                window.ensureMarkedConfigured().catch(function() { /* ignore */ });
+            }
             if (cliAgentModule && cliAgentModule.loadAgents) {
                 cliAgentModule.loadAgents().then(function() {
                     if (cliAgentModule && cliAgentModule.renderAgentSelector) {

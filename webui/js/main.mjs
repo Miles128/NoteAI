@@ -21,6 +21,9 @@ async function loadModules() {
 
     await import('./assistant.ts');
 
+    await import('./chat-history.ts');
+    if (window.ChatHistoryModule && window.ChatHistoryModule.init) window.ChatHistoryModule.init();
+
     await import('./icons.ts');
 
     // 顺序契约：graph-layout-params.js 顶层读取 window.Storage.KEYS，依赖 index.html 末尾经典脚本

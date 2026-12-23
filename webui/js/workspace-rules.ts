@@ -201,7 +201,7 @@ async function maybePromptSetup(flag: any) {
     if (typeof window.showSettings === 'function') {
         window.showSettings();
         if (window.SettingsModule && window.SettingsModule.switchSettingsTab) {
-            window.SettingsModule.switchSettingsTab('knowledge');
+            window.SettingsModule.switchSettingsTab('organize');
         }
     }
     return await openSetupModal();

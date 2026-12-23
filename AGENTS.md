@@ -66,7 +66,7 @@ uv run pytest                     # 运行测试
 
 ```bash
 uv sync --extra dev --extra rag --extra ingest   # 安装依赖
-uv run pytest                     # 运行全部测试（约 103 单元 + 4 集成测试模块）
+uv run pytest                     # 运行全部测试（111 单元 + 2 集成测试模块）
 uv run python run.py              # 启动 Tauri dev 模式（检查依赖 + cargo tauri dev）
 ```
 
@@ -86,7 +86,7 @@ Tauri v2 shell (src-tauri/)
 
 **Python sidecar**（`python/sidecar/server.py`）：`SidecarServer` 实例化 16 个 handler（book、cli_agent、component、config、files、ingest、intel、job、kb、links、rag、reliability、semantic、topics、transfer、workspace），每个都是 `BaseHandler` 的子类。`BaseHandler` 通过显式 `@property` 访问器代理 server 属性（如 `config`、`_send_response`、`_resolve_path`、`_start_task`、`_cached_or_compute`）——handler 需要访问新的 server 属性时，在 `base.py` 中添加 property。每个 handler 通过 `RpcRouter` 注册路由。
 
-**请求分流**：RAG 对话默认全部走工作区证据链路，仅前端显式覆盖（`selection_route` = web）时走联网回答；CLI Agent 桥接（`cli_agent_runner.py` + `cli_agent/`）将文件操作指令转交外部 CLI Agent 执行。
+**请求分流**：RAG 对话默认全部走工作区证据链路；`rag_web_search_enabled`（默认开启）为常规问答补充联网搜索——DeepSeek 官方 API（`api.deepseek.com` + `deepseek-flash`）优先使用服务端 `deepseek_web_search` 工具并把 `annotations` 转为正文 `[n]` 网页引用，其他 provider 回退客户端抓取；划词显式覆盖（`selection_route` = web）时走联网回答；CLI Agent 桥接（`cli_agent_runner.py` + `cli_agent/`）将文件操作指令转交外部 CLI Agent 执行。
 
 **RAG 流程**（`python/sidecar/rag/`）：query → HyDE rewrite → zvec 混合检索（dense 0.7 + sparse 0.3；稀疏侧用 zvec 内置 FTS + jieba 分词，实现见 `index_fts.py`，`index_core.py:_ensure_fts_index` 自动重建缺失的 FTS 索引；词法与向量共存于同一个 collection，不再有独立的 bm25s 索引）→ MMR 去重 → fastembed `TextCrossEncoder`（`Xenova/bge-reranker-base` INT8 ONNX，约 280MB，无 torch）→ 题型分流（`question_shape.py`）→ 综述进讲解骨架、Notes 进可引用原文 → LLM 流式输出。Embedding 使用 `BAAI/bge-small-zh-v1.5`（512 维，fastembed）。可选 `rag_lightrag_mode`（`off` / `chunks` / `graph`，默认 `off`）会在混合检索后并行补一路 LightRAG 召回（`lightrag_engine.py`，索引按工作区存放在 `.noteai/lightrag`，用 `scripts/lightrag_ingest.py` 显式建库；未安装、未建库或调用失败时静默降级为普通 RAG）。
 
@@ -128,7 +128,7 @@ Tauri v2 shell (src-tauri/)
 - **`webui/js/`**：TypeScript 源码，esbuild 打包（`scripts/build-webui.mjs` → `webui/dist/`）；模块以 IIFE 挂载 `window.*`，无虚拟 DOM。状态在 `window.AppState` 与 `window.state`。`main.mjs` 是打包入口，经动态 import 控制模块加载顺序；`tsc --noEmit`（`webui/js/tsconfig.json`）做类型检查。
 - **右侧检查器**（`webui/js/inspector.ts`）：AI/CLI/属性/反向链接/语义 多 Tab 面板；笔记的语义参数（实体/概念/相关）在「语义」Tab 中展示（命题层已随 C2b 移除），点击实体/概念经 `SemanticWorkbenchModule.openObject` 打开工作台详情。
 - **Tauri sidecar**：配置在 `src-tauri/tauri.conf.json`。Python 二进制通过 `python/main.py` → `sidecar.server.main()` 解析。
-- **测试覆盖**：约 103 个单元测试模块 + 4 个集成测试模块（含 `tests/integration/test_sidecar_contracts.py`）；发布前运行 `uv run pytest`。
+- **测试覆盖**：111 个单元测试模块 + 2 个集成测试模块（含 `tests/integration/test_sidecar_contracts.py`）；发布前运行 `uv run pytest`。
 - **Prompts**：`prompts/yaml/*.yaml` 是单一事实来源；`prompts/__init__.py` 经 `prompts/loader.py` 在导入时解析常量。
 - **RAG 离线评测**：`scripts/rag_eval.py --fixture <yaml> --workspace <path>` 跑真实检索并输出 recall@k / MRR / 命中率；`--json-out` 存报告，`--baseline <report.json>` 与基线对比（默认允许下降 0.05，`--max-drop` 可调），`--min-recall` / `--min-mrr` / `--min-hit-rate` 卡绝对下限，任一不达标 exit 1。fixture 样例见 `tests/fixtures/rag_eval_queries.example.yaml`；`--check` 只校验结构（配合 `--workspace` 还会校验 gold 路径是否仍存在，CI 走这一步）。
 - **语义图谱导出**：`export_semantic_graph` RPC 把前端快照写入工作区 `graph-exports/`（SVG / PNG），只写导出目录，不触碰 `Notes/` 与语义库。

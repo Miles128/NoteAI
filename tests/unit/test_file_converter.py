@@ -15,6 +15,7 @@ def test_supported_formats_include_legacy_office() -> None:
 
     assert ".doc" in formats
     assert ".ppt" in formats
+    assert ".pdf" not in formats
 
 
 def test_legacy_ppt_text_record_extraction() -> None:

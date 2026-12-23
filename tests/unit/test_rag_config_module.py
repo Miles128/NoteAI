@@ -16,6 +16,7 @@ def _restore_rag_settings():
         "rag_rerank_enabled": config.rag_rerank_enabled,
         "rag_dense_weight": config.rag_dense_weight,
         "rag_top_k": config.rag_top_k,
+        "rag_web_search_enabled": config.rag_web_search_enabled,
     }
     yield
     for key, value in snapshot.items():
@@ -37,3 +38,31 @@ def test_top_k_from_config(_restore_rag_settings) -> None:
 def test_hyde_can_be_disabled(_restore_rag_settings) -> None:
     config.rag_hyde_enabled = False
     assert rag_config.hyde_enabled() is False
+
+
+def test_web_search_can_be_disabled(_restore_rag_settings) -> None:
+    config.rag_web_search_enabled = False
+    assert rag_config.web_search_enabled() is False
+    config.rag_web_search_enabled = True
+    assert rag_config.web_search_enabled() is True
+
+
+def test_deepseek_web_search_available_requires_official_config(monkeypatch) -> None:
+    monkeypatch.setattr(config, "rag_web_search_enabled", True)
+    monkeypatch.setattr(config, "api_key", "sk-test-123456")
+    monkeypatch.setattr(config, "api_base", "https://api.deepseek.com")
+    monkeypatch.setattr(config, "model_name", "deepseek-flash")
+
+    assert rag_config.deepseek_web_search_available() is True
+
+    monkeypatch.setattr(config, "api_base", "https://api.openai.com/v1")
+    assert rag_config.deepseek_web_search_available() is False
+
+    monkeypatch.setattr(config, "api_base", "https://api.deepseek.com")
+    monkeypatch.setattr(config, "model_name", "gpt-4o")
+    assert rag_config.deepseek_web_search_available() is False
+
+    monkeypatch.setattr(config, "model_name", "deepseek-flash")
+    # 可用性只看 providers/凭据；是否在问答中自动启用由 rag_web_search_enabled 控制。
+    monkeypatch.setattr(config, "rag_web_search_enabled", False)
+    assert rag_config.deepseek_web_search_available() is True

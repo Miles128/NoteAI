@@ -4,6 +4,7 @@ import json
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
 from sidecar.handlers.rag_handler import RagHandler
 
 from config import config
@@ -13,36 +14,25 @@ from config import config
 # ---------------------------------------------------------------------------
 
 
-def test_strip_sentinel_parses_suggestions():
-    answer = '这是回答正文。\nSUGGESTIONS_JSON:["再讲讲细节", "有例子吗"]'
+@pytest.mark.parametrize(
+    ("answer", "expected_body", "expected_suggestions"),
+    [
+        (
+            '这是回答正文。\nSUGGESTIONS_JSON:["再讲讲细节", "有例子吗"]',
+            "这是回答正文。",
+            ["再讲讲细节", "有例子吗"],
+        ),
+        ("正文\nSUGGESTIONS_JSON:[]", "正文", []),
+        ("只有正文", "只有正文", []),
+        ("正文\nSUGGESTIONS_JSON:[not json]", "正文", []),
+        ('正文\nSUGGESTIONS_JSON:["a","b","c","d"]', "正文", ["a", "b", "c"]),
+    ],
+)
+def test_strip_suggestions_sentinel(answer: str, expected_body: str, expected_suggestions: list[str]) -> None:
     body, suggestions = RagHandler._strip_suggestions_sentinel(answer)
-    assert "这是回答正文" in body
+    assert body.strip() == expected_body
     assert "SUGGESTIONS_JSON" not in body
-    assert suggestions == ["再讲讲细节", "有例子吗"]
-
-
-def test_strip_sentinel_empty_array():
-    body, suggestions = RagHandler._strip_suggestions_sentinel("正文\nSUGGESTIONS_JSON:[]")
-    assert body == "正文"
-    assert suggestions == []
-
-
-def test_strip_sentinel_missing_returns_unchanged():
-    body, suggestions = RagHandler._strip_suggestions_sentinel("只有正文")
-    assert body == "只有正文"
-    assert suggestions == []
-
-
-def test_strip_sentinel_invalid_json_is_dropped():
-    body, suggestions = RagHandler._strip_suggestions_sentinel("正文\nSUGGESTIONS_JSON:[not json]")
-    assert body == "正文"
-    assert suggestions == []
-
-
-def test_strip_sentinel_caps_at_three():
-    body, suggestions = RagHandler._strip_suggestions_sentinel('正文\nSUGGESTIONS_JSON:["a","b","c","d"]')
-    assert body == "正文"
-    assert suggestions == ["a", "b", "c"]
+    assert suggestions == expected_suggestions
 
 
 # ---------------------------------------------------------------------------

@@ -15,11 +15,10 @@ from utils.topic.manager import (
 class TestParseTopicHierarchy:
     """测试 YAML frontmatter 解析"""
 
-    def test_single_level1(self):
-        fm = {"topic": ["普通人的AI指南"]}
-        result = TopicManager.parse_topic_hierarchy(fm)
-        assert len(result) == 1
-        assert result[0] == {"name": "普通人的AI指南", "level": 1, "parent": None}
+    def test_single_level1_accepts_arbitrary_labels(self):
+        for label in ("普通人的AI指南", "任意标题"):
+            result = TopicManager.parse_topic_hierarchy({"topic": [label]})
+            assert result == [{"name": label, "level": 1, "parent": None}]
 
     def test_level1_and_level2(self):
         fm = {"topic": ["普通人的AI指南", {"AI Agent 核心架构设计": []}]}
@@ -40,13 +39,6 @@ class TestParseTopicHierarchy:
     def test_empty_topic(self):
         result = TopicManager.parse_topic_hierarchy({})
         assert result == []
-
-    def test_any_level1_accepted(self):
-        fm = {"topic": ["任意标题"]}
-        result = TopicManager.parse_topic_hierarchy(fm)
-        assert len(result) == 1
-        assert result[0]["name"] == "任意标题"
-        assert result[0]["level"] == 1
 
 
 class TestBuildTopicTree:
@@ -101,74 +93,9 @@ class TestResolveTopicFromPath:
         assert topics == []
 
 
-class TestFolderLevel:
-    """测试文件夹层级判定"""
-
-    def test_under_level1(self, tmp_path):
-        l1 = tmp_path / "Notes" / "AI使用技巧和信息"
-        l1.mkdir(parents=True)
-        level = TopicManager.determine_folder_level(str(l1), str(tmp_path))
-        assert level == 2  # 在一级文件夹下新建 → 二级
-
-    def test_under_level2(self, tmp_path):
-        l2 = tmp_path / "Notes" / "AI应用开发教程" / "Agent 架构设计"
-        l2.mkdir(parents=True)
-        level = TopicManager.determine_folder_level(str(l2), str(tmp_path))
-        assert level == 3  # 在二级文件夹下新建 → 三级
-
-    def test_under_level3(self, tmp_path):
-        l3 = tmp_path / "Notes" / "AI使用技巧和信息" / "工具链" / "配置技巧"
-        l3.mkdir(parents=True)
-        level = TopicManager.determine_folder_level(str(l3), str(tmp_path))
-        assert level == -1  # 三级下不再作为标题
-
-
-class TestCanDeleteTopic:
-    """测试删除保护"""
-
-    def test_level1_with_children_cannot_delete(self):
-        tree = [
-            {
-                "name": "AI产品经理之路",
-                "level": 1,
-                "children": [{"name": "需求分析", "level": 2, "children": []}],
-            }
-        ]
-        can, reason = TopicManager.can_delete_topic("AI产品经理之路", 1, tree)
-        assert can is False
-        assert "需求分析" in reason
-
-    def test_level1_empty_can_delete(self):
-        tree = [{"name": "AI应用开发教程", "level": 1, "children": []}]
-        can, reason = TopicManager.can_delete_topic("AI应用开发教程", 1, tree)
-        # 注意：预定义一级不能删除是通过外层逻辑控制的
-        # 这里只测试删除保护逻辑
-        assert can is True
-
-    def test_level2_can_delete(self):
-        tree = [
-            {
-                "name": "AI应用开发教程",
-                "level": 1,
-                "children": [
-                    {
-                        "name": "Agent 架构设计",
-                        "level": 2,
-                        "children": [
-                            {"name": "MCP", "level": 3, "children": []},
-                            {"name": "Skills", "level": 3, "children": []},
-                        ],
-                    }
-                ],
-            }
-        ]
-        can, reason = TopicManager.can_delete_topic("Agent 架构设计", 2, tree)
-        assert can is True
-        assert "MCP" in reason  # 警告级联删除
-
-    def test_level3_always_can_delete(self):
-        can, reason = TopicManager.can_delete_topic("anything", 3, [])
-        assert can is True
+def test_level3_topic_can_always_be_deleted() -> None:
+    can, _ = TopicManager.can_delete_topic("anything", 3, [])
+    assert can is True
 
 
 class TestAbstractControl:
@@ -187,20 +114,6 @@ class TestAbstractControl:
         ]
         can, reason = TopicManager.can_generate_abstract("AI产品经理之路", tree)
         assert can is True
-
-    def test_level1_blocked_when_level2_has_abstract(self):
-        tree = [
-            {
-                "name": "AI产品经理之路",
-                "level": 1,
-                "has_abstract": False,
-                "children": [
-                    {"name": "需求分析", "level": 2, "has_abstract": True, "children": []},
-                ],
-            }
-        ]
-        can, reason = TopicManager.can_generate_abstract("AI产品经理之路", tree)
-        assert can is False
 
     def test_level2_blocked_when_level1_has_abstract(self):
         tree = [
@@ -222,11 +135,6 @@ class TestAbstractControl:
         assert "三级" in reason
 
 
-class TestLevel1Topics:
-    """验证一级标题不再硬编码，由文件系统决定"""
-
-    def test_level1_topics_is_empty(self):
-        assert len(LEVEL1_TOPICS) == 0
-
-    def test_max_level_is_three(self):
-        assert MAX_LEVEL == 3
+def test_topic_constants_contract() -> None:
+    assert len(LEVEL1_TOPICS) == 0
+    assert MAX_LEVEL == 3

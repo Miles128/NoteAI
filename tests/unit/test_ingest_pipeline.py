@@ -5,6 +5,7 @@ import pytest
 from sidecar.ingest_pipeline import (
     cancel_generation,
     clear_cancel,
+    is_cancelled,
     load_ingest_state,
     request_cancel,
     run_ingest,
@@ -22,6 +23,22 @@ def workspace(tmp_path: Path) -> Path:
     (d / "wiki").mkdir()
     config.workspace_path = str(d)
     return d
+
+
+def test_ingest_state_and_cancel_roundtrip(workspace: Path) -> None:
+    assert load_ingest_state()["status"] == "idle"
+    save_ingest_state({"status": "running", "progress": 0.5})
+    loaded = load_ingest_state()
+    assert loaded["status"] == "running"
+    assert loaded["progress"] == 0.5
+
+    clear_cancel()
+    try:
+        request_cancel()
+        assert is_cancelled() is True
+    finally:
+        clear_cancel()
+    assert is_cancelled() is False
 
 
 def test_run_ingest_completes_when_rules_configured(workspace: Path) -> None:

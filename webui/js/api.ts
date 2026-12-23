@@ -405,7 +405,12 @@ var API_DEFS: ApiDef[] = [
     { name: 'llmRewriteApply', method: 'llm_rewrite_apply', params: function(filePath, rewrittenText) { return { file_path: filePath, rewritten_text: rewrittenText }; }, write: true },
 
     // ---- RAG ----
-    { name: 'ragChat', method: 'rag_chat', params: function(question, topics, tags, currentFile, options) { var opts = options || {}; return { question: question, topics: topics || null, tags: tags || null, current_file: currentFile || null, history: opts.history || [], selection_lookup: !!opts.selectionLookup, selection_route: opts.selectionRoute || 'auto', selection_context: opts.selectionContext || '' }; } },
+    { name: 'ragChat', method: 'rag_chat', params: function(question, topics, tags, currentFile, options) { var opts = options || {}; return { question: question, topics: topics || null, tags: tags || null, current_file: currentFile || null, history: opts.history || [], session_id: opts.sessionId || '', selection_lookup: !!opts.selectionLookup, selection_route: opts.selectionRoute || 'auto', selection_context: opts.selectionContext || '' }; } },
+    { name: 'chatConversationList', method: 'chat_conversation_list', params: function(options) { var opts = options || {}; return { limit: opts.limit || 100, offset: opts.offset || 0 }; } },
+    { name: 'chatConversationGet', method: 'chat_conversation_get', params: function(id, options) { var opts = options || {}; return { id: id, limit: opts.limit || 200, before_seq: opts.before_seq != null ? opts.before_seq : null }; } },
+    { name: 'chatConversationRename', method: 'chat_conversation_rename', params: function(id, title) { return { id: id, title: title || '' }; }, write: true },
+    { name: 'chatConversationDelete', method: 'chat_conversation_delete', params: function(id) { return { id: id || '' }; }, write: true },
+    { name: 'chatMessageAppend', method: 'chat_message_append', params: function(message) { return message || {}; }, write: true },
     { name: 'ragRebuildIndex', method: 'rag_rebuild_index', params: function() { return {}; }, write: true },
     { name: 'ragIndexStatus', method: 'rag_index_status', params: function() { return {}; } },
     { name: 'runKbLint', method: 'run_kb_lint', params: function() { return {}; }, write: true },

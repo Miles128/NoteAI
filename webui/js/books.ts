@@ -51,6 +51,9 @@ function toggleBooksPanel() {
 function showBooksPanel() {
     var panel = booksEl('books-panel');
     if (!panel) return;
+    if (window.AssistantModule && window.AssistantModule.closePage) {
+        window.AssistantModule.closePage();
+    }
     if (window.SemanticWorkbenchModule && window.SemanticWorkbenchModule.deactivate) {
         window.SemanticWorkbenchModule.deactivate();
     }

@@ -16,3 +16,5 @@ from config import config
 @pytest.fixture(autouse=True)
 def _no_real_llm(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(config, "ai_enabled", False, raising=False)
+    # 问答联网搜索默认开启；单元测试不得访问真实搜索引擎，按需在用例内重新打开。
+    monkeypatch.setattr(config, "rag_web_search_enabled", False, raising=False)

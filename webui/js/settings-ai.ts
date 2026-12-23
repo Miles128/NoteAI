@@ -23,12 +23,14 @@ function _el(id: string): HTMLInputElement | null {
 }
 
 function _syncFeatureDisabledState(masterEnabled: boolean) {
-    var list = document.getElementById('settings-ai-feature-list');
-    if (!list) return;
-    list.style.opacity = masterEnabled ? '' : '0.5';
+    // 分项开关分散在各自功能页（模型配置 / 知识问答 / 笔记整理规则 / 语义知识库），
+    // 不再共用一个容器；逐个禁用并淡化所在行。
     FEATURE_INPUTS.forEach(function (item) {
         var input = _el(item.inputId);
-        if (input) input.disabled = !masterEnabled;
+        if (!input) return;
+        input.disabled = !masterEnabled;
+        var row = input.closest('.settings-toggle-row') as HTMLElement | null;
+        if (row) row.style.opacity = masterEnabled ? '' : '0.5';
     });
 }
 

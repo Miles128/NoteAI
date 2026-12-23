@@ -23,6 +23,9 @@ function togglePendingView() {
 }
 
 function showPendingViewContent() {
+    if (window.AssistantModule && window.AssistantModule.closePage) {
+        window.AssistantModule.closePage();
+    }
     if (window.SemanticWorkbenchModule && window.SemanticWorkbenchModule.deactivate) window.SemanticWorkbenchModule.deactivate();
     if (window.BooksModule && window.BooksModule.close) window.BooksModule.close();
     // Hide ALL other right-panel views — no splits

@@ -7,6 +7,12 @@ window.AssistantModule = (function() {
         didShrinkSidebar?: boolean;
     }
 
+    interface AssistantContentState {
+        raw: string;
+        sourceMode: boolean;
+        citations: RagCitation[];
+    }
+
     var _chatHistory: Array<{ role: string; content: string }> = [];
     var _isStreaming = false;
     var _indexBuilt = false;
@@ -17,6 +23,37 @@ window.AssistantModule = (function() {
     /** 专注问答弹窗状态与侧栏宽度/高度快照 */
     var _focusMode = false;
     var _focusSnap: { width: string; height: string } | null = null;
+    /** 顶部「对话」视图：整块右侧区域只显示对话（对标 Codex 页面模式） */
+    var _pageMode = false;
+
+    var _markdownReadyPromise: Promise<void> | null = null;
+
+    function _ensureMarkdownReady(): Promise<void> {
+        if (typeof window.marked !== 'undefined') return Promise.resolve();
+        if (!window.ensureMarkedConfigured) return Promise.resolve();
+        if (!_markdownReadyPromise) {
+            _markdownReadyPromise = Promise.resolve(window.ensureMarkedConfigured()).then(function() {
+                _refreshAssistantMarkdownPreviews();
+            }).catch(function(err) {
+                _markdownReadyPromise = null;
+                console.warn('[Assistant] markdown libraries failed to load:', err);
+            });
+        }
+        return _markdownReadyPromise;
+    }
+
+    function _refreshAssistantMarkdownPreviews(root?: ParentNode) {
+        var scope = root || document;
+        var els = scope.querySelectorAll('.ai-panel-messages .ai-msg.ai-assistant > .ai-msg-content.ai-msg-md');
+        els.forEach(function(el) {
+            var contentEl = el as HTMLElement;
+            var state = (contentEl as any).__aiChatState as AssistantContentState | undefined;
+            if (state && !state.sourceMode) {
+                state.raw = state.raw || '';
+                _renderAssistantContent(contentEl, state);
+            }
+        });
+    }
 
     /**
      * 打开前：侧栏若为展开则缩至约 75%；AI 列宽约等于让出的宽幅。#content-panel 不再写死宽度，避免溢出被裁剪。
@@ -78,6 +115,16 @@ window.AssistantModule = (function() {
         else ra.classList.remove('ai-panel-open');
     }
 
+    /** 切换整页对话布局：右侧区域让给 AI 面板，隐藏中间笔记列与正文 */
+    function _setPageMode(on: boolean) {
+        _pageMode = on;
+        var panel = document.getElementById('ai-panel');
+        var ra = document.getElementById('right-area');
+        if (panel) panel.classList.toggle('ai-panel-page', on);
+        if (ra) ra.classList.toggle('ai-panel-page', on);
+        if (document.body) document.body.classList.toggle('ai-panel-page-open', on);
+    }
+
     var _aiBindingsDone = false;
     var _resizersInstalled = false;
 
@@ -128,6 +175,9 @@ window.AssistantModule = (function() {
 
     function init() {
         ensureAiBindings();
+        if (window.ChatHistoryModule && typeof window.ChatHistoryModule.refreshList === 'function') {
+            window.ChatHistoryModule.refreshList();
+        }
     }
 
     function _syncViewMode() {
@@ -139,6 +189,7 @@ window.AssistantModule = (function() {
         var panel = document.getElementById('ai-panel');
         if (!panel) return;
         if (on && !_panelVisible) return;
+        if (on && _pageMode) return;
 
         _focusMode = on;
         if (on) {
@@ -177,6 +228,7 @@ window.AssistantModule = (function() {
     }
 
     function toggleFocus() {
+        if (_pageMode) return;
         if (_focusMode) {
             _setFocusMode(false);
         } else {
@@ -201,6 +253,7 @@ window.AssistantModule = (function() {
             _setRightAreaAiOpen(true);
             if (_focusMode) _setFocusMode(true);
             _syncViewMode();
+            _ensureMarkdownReady();
             _scrollToBottom();
             window.requestAnimationFrame(function() {
                 var el = document.getElementById('ai-input');
@@ -213,6 +266,7 @@ window.AssistantModule = (function() {
             });
         } else {
             if (_focusMode) _setFocusMode(false);
+            _setPageMode(false);
             _panelVisible = false;
             _thawAILayout(panel);
             panel.classList.remove('ai-panel-visible');
@@ -228,6 +282,48 @@ window.AssistantModule = (function() {
         if (!_panelVisible) {
             toggle();
         }
+    }
+
+    /** 顶部「对话」页：整块右侧区域交给对话，不缩窄左侧栏、不保留正文并排 */
+    function ensurePageOpen() {
+        var panel = document.getElementById('ai-panel');
+        if (!panel) return;
+        ensureAiBindings();
+
+        if (_focusMode) _setFocusMode(false);
+
+        if (!_panelVisible) {
+            if (window.ViewMode && typeof window.ViewMode.closeGraphIfOpen === 'function') {
+                window.ViewMode.closeGraphIfOpen();
+            }
+            _panelVisible = true;
+            panel.classList.add('ai-panel-visible');
+            _setRightAreaAiOpen(true);
+        } else if (!_pageMode) {
+            /* 从侧栏并排切到整页：还原被缩窄的左侧栏，清理面板内联宽高 */
+            _thawAILayout(panel);
+        }
+
+        _setPageMode(true);
+        _syncViewMode();
+        _ensureMarkdownReady();
+        _scrollToBottom();
+        window.requestAnimationFrame(function() {
+            var el = document.getElementById('ai-input');
+            if (!el) return;
+            try {
+                el.focus({ preventScroll: true });
+            } catch (_err) {
+                el.focus();
+            }
+        });
+    }
+
+    /** 离开整页对话（被其他右侧视图接管时调用）；侧栏并排态不受影响 */
+    function closePage() {
+        if (!_pageMode) return;
+        if (_panelVisible) toggle();
+        else _setPageMode(false);
     }
 
     function _ensureResizersInstalled() {
@@ -345,17 +441,112 @@ window.AssistantModule = (function() {
         return '<pre>' + window.escapeHtml(text) + '</pre>';
     }
 
-    function _setAssistantMarkdown(contentEl: HTMLElement | null, text: string) {
-        if (!contentEl) return;
+    function _modeButtonLabel(targetSource: boolean): string {
+        return targetSource
+            ? _tr('assistant.viewSource', '源码')
+            : _tr('assistant.viewPreview', '预览');
+    }
+
+    function _updateModeToggleButton(contentEl: HTMLElement) {
+        var bubble = contentEl.closest('.ai-msg');
+        if (!bubble) return;
+        var btn = bubble.querySelector('.ai-msg-mode-toggle') as HTMLButtonElement | null;
+        if (!btn) return;
+        var state = (contentEl as any).__aiChatState as AssistantContentState | undefined;
+        var sourceMode = !!(state && state.sourceMode);
+        var targetSource = !sourceMode;
+        btn.textContent = (targetSource ? '</> ' : '') + _modeButtonLabel(targetSource);
+        btn.title = targetSource
+            ? _tr('assistant.viewSourceTitle', '切换为 Markdown 源代码')
+            : _tr('assistant.viewPreviewTitle', '切换为 Markdown 预览');
+        btn.setAttribute('aria-pressed', sourceMode ? 'true' : 'false');
+    }
+
+    function _renderAssistantContent(contentEl: HTMLElement, state: AssistantContentState) {
+        (contentEl as any).__aiChatState = state;
         contentEl.classList.add('ai-msg-md', 'ai-chat-md');
         contentEl.classList.remove('preview-content');
-        contentEl.innerHTML = _renderMarkdownHtml(text);
+        contentEl.classList.toggle('ai-msg-source', !!state.sourceMode);
+        if (state.sourceMode) {
+            contentEl.innerHTML = '<pre class="ai-md-source">' + window.escapeHtml(state.raw || '') + '</pre>';
+        } else {
+            contentEl.innerHTML = _renderMarkdownHtml(state.raw || '');
+            if (state.citations && state.citations.length) {
+                _linkifyCitationRefs(contentEl, state.citations);
+            }
+        }
+        _updateModeToggleButton(contentEl);
+    }
+
+    function _ensureMessageToolbar(contentEl: HTMLElement) {
+        var bubble = contentEl.closest('.ai-msg');
+        if (!bubble) return;
+        var toolbar = bubble.querySelector('.ai-msg-toolbar') as HTMLElement | null;
+        if (!toolbar) {
+            toolbar = document.createElement('div');
+            toolbar.className = 'ai-msg-toolbar';
+            contentEl.insertAdjacentElement('afterend', toolbar);
+        }
+        toolbar.innerHTML = '';
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'ai-msg-mode-toggle';
+        btn.addEventListener('click', function() {
+            var current = (contentEl as any).__aiChatState as AssistantContentState | undefined;
+            if (!current) return;
+            current.sourceMode = !current.sourceMode;
+            _renderAssistantContent(contentEl, current);
+        });
+        toolbar.appendChild(btn);
+        _updateModeToggleButton(contentEl);
+    }
+
+    function _setAssistantMarkdown(contentEl: HTMLElement | null, text: string) {
+        if (!contentEl) return;
+        var existing = (contentEl as any).__aiChatState as AssistantContentState | undefined;
+        var state: AssistantContentState = existing || {
+            raw: '',
+            sourceMode: false,
+            citations: []
+        };
+        state.raw = text || '';
+        _renderAssistantContent(contentEl, state);
     }
 
     function _setPlainText(contentEl: HTMLElement | null, text: string) {
         if (!contentEl) return;
-        contentEl.classList.remove('ai-msg-md', 'ai-chat-md', 'preview-content');
+        (contentEl as any).__aiChatState = null;
+        contentEl.classList.remove('ai-msg-md', 'ai-chat-md', 'preview-content', 'ai-msg-source');
         contentEl.textContent = text || '';
+    }
+
+    function _applyAssistantDone(
+        contentEl: HTMLElement | null,
+        raw: string,
+        citations?: RagCitation[],
+        quality?: RagCitationQuality,
+        suggestions?: string[]
+    ) {
+        if (!contentEl) return;
+        var state: AssistantContentState = {
+            raw: raw || '',
+            sourceMode: false,
+            citations: citations || []
+        };
+        contentEl.classList.remove('ai-typing');
+        _renderAssistantContent(contentEl, state);
+        _ensureMessageToolbar(contentEl);
+        if (state.citations.length) {
+            _renderCitations(contentEl, state.citations, quality);
+        }
+        if (suggestions && suggestions.length) {
+            _renderSuggestionChips(contentEl, suggestions);
+        }
+        _ensureMarkdownReady().then(function() {
+            if ((contentEl as any).__aiChatState === state && !state.sourceMode) {
+                _renderAssistantContent(contentEl, state);
+            }
+        });
     }
 
     function sendMessage(questionOverride?: string, options?: RagChatRequestOptions) {
@@ -368,6 +559,8 @@ window.AssistantModule = (function() {
         if (!question) return;
 
         if (!questionOverride) input.value = '';
+
+        _ensureMarkdownReady();
 
         /* 新一轮提问开始：清除上一轮追问 chips 与检索元信息 */
         _clearSuggestionChips();
@@ -384,6 +577,10 @@ window.AssistantModule = (function() {
             };
         });
         _chatHistory.push({ role: 'user', content: question });
+        var conversationId = '';
+        if (window.ChatHistoryModule && typeof window.ChatHistoryModule.onUserMessage === 'function') {
+            conversationId = window.ChatHistoryModule.onUserMessage(question);
+        }
 
         _isStreaming = true;
         _streamRawText = '';
@@ -394,6 +591,7 @@ window.AssistantModule = (function() {
         var currentFile = _extractCurrentFile();
 
         options.history = requestHistory;
+        if (conversationId) options.sessionId = conversationId;
         window.api.ragChat(question, topics, null, currentFile, options).then(function(result) {
             if (result && result.started) {
                 setTimeout(function() {
@@ -462,9 +660,7 @@ window.AssistantModule = (function() {
         return (window.t && window.t('assistant.name')) || 'RAG助手';
     }
 
-    function addUserMessage(text: string) {
-        var container = document.getElementById('ai-panel-messages');
-        if (!container) return;
+    function _buildUserMessageEl(text: string): HTMLElement {
         var bubble = document.createElement('div');
         bubble.className = 'ai-chat-line ai-msg ai-user';
         bubble.setAttribute('aria-label', _speakerLabel('user'));
@@ -472,7 +668,40 @@ window.AssistantModule = (function() {
         content.className = 'ai-msg-content';
         content.textContent = text;
         bubble.appendChild(content);
-        container.appendChild(bubble);
+        return bubble;
+    }
+
+    function _buildSystemMessageEl(text: string): HTMLElement {
+        var div = document.createElement('div');
+        div.className = 'ai-chat-line ai-msg ai-system';
+        var content = document.createElement('span');
+        content.className = 'ai-msg-content';
+        content.textContent = text;
+        div.appendChild(content);
+        return div;
+    }
+
+    function _buildAssistantHistoryEl(message: ChatConversationMessage): HTMLElement {
+        var bubble = document.createElement('div');
+        bubble.className = 'ai-chat-line ai-msg ai-assistant';
+        bubble.setAttribute('aria-label', _speakerLabel('assistant'));
+        var content = document.createElement('div');
+        content.className = 'ai-msg-content ai-msg-md ai-chat-md';
+        bubble.appendChild(content);
+        _applyAssistantDone(
+            content,
+            String(message.content || ''),
+            Array.isArray(message.citations) ? message.citations : [],
+            message.citation_quality,
+            Array.isArray(message.suggestions) ? message.suggestions : []
+        );
+        return bubble;
+    }
+
+    function addUserMessage(text: string) {
+        var container = document.getElementById('ai-panel-messages');
+        if (!container) return;
+        container.appendChild(_buildUserMessageEl(text));
         _scrollToBottom();
     }
 
@@ -493,14 +722,66 @@ window.AssistantModule = (function() {
     function addSystemMessage(text: string) {
         var container = document.getElementById('ai-panel-messages');
         if (!container) return;
-        var div = document.createElement('div');
-        div.className = 'ai-chat-line ai-msg ai-system';
-        var content = document.createElement('span');
-        content.className = 'ai-msg-content';
-        content.textContent = text;
-        div.appendChild(content);
-        container.appendChild(div);
+        container.appendChild(_buildSystemMessageEl(text));
         _scrollToBottom();
+    }
+
+    function resetConversation() {
+        if (_isStreaming) return;
+        var container = document.getElementById('ai-panel-messages');
+        if (container) container.innerHTML = '';
+        _chatHistory = [];
+        _currentStreamEl = null;
+        _streamRawText = '';
+        _pendingRetrieval = null;
+        _retrievalAttached = false;
+    }
+
+    function renderHistoryMessages(messages: ChatConversationMessage[], options?: { prepend?: boolean }) {
+        var container = document.getElementById('ai-panel-messages');
+        if (!container) return;
+        var prepend = !!(options && options.prepend);
+        if (!prepend) {
+            container.innerHTML = '';
+            _chatHistory = [];
+        }
+        var fragment = document.createDocumentFragment();
+        var addedHistory: Array<{ role: string; content: string }> = [];
+        (Array.isArray(messages) ? messages : []).forEach(function(message) {
+            if (!message) return;
+            if (message.role === 'user') {
+                var userText = String(message.content || '');
+                fragment.appendChild(_buildUserMessageEl(userText));
+                addedHistory.push({ role: 'user', content: userText });
+            } else if (message.role === 'assistant') {
+                var assistantText = String(message.content || '');
+                fragment.appendChild(_buildAssistantHistoryEl(message));
+                addedHistory.push({ role: 'assistant', content: assistantText });
+            } else if (message.role === 'system') {
+                fragment.appendChild(_buildSystemMessageEl(String(message.content || '')));
+            }
+        });
+        if (prepend) {
+            if (container.firstChild) container.insertBefore(fragment, container.firstChild);
+            else container.appendChild(fragment);
+            if (addedHistory.length) _chatHistory = addedHistory.concat(_chatHistory);
+        } else {
+            container.appendChild(fragment);
+            _ensureMarkdownReady();
+            _scrollToBottom();
+        }
+    }
+
+    function focusInput() {
+        window.requestAnimationFrame(function() {
+            var el = document.getElementById('ai-input') as HTMLTextAreaElement | null;
+            if (!el) return;
+            try {
+                el.focus({ preventScroll: true });
+            } catch (_err) {
+                el.focus();
+            }
+        });
     }
 
     function _scrollToBottom() {
@@ -571,19 +852,28 @@ window.AssistantModule = (function() {
                 var answerText = eventData.answer || _streamRawText || '';
                 _flushStreamRender();
                 /* 用最终 answerText 覆盖节流渲染结果（可能比 _streamRawText 更完整） */
-                _currentStreamEl.innerHTML = _renderMarkdownHtml(answerText);
+                var citations = eventData.citations && eventData.citations.length > 0 ? eventData.citations : [];
+                var suggestions = eventData.suggestions && eventData.suggestions.length > 0 ? eventData.suggestions : [];
+                _applyAssistantDone(
+                    _currentStreamEl,
+                    answerText,
+                    citations,
+                    eventData.citation_quality,
+                    suggestions
+                );
                 _chatHistory.push({ role: 'assistant', content: answerText });
-                if (eventData.citations && eventData.citations.length > 0) {
-                    _linkifyCitationRefs(_currentStreamEl, eventData.citations);
-                    _renderCitations(_currentStreamEl, eventData.citations, eventData.citation_quality);
+                if (window.ChatHistoryModule && typeof window.ChatHistoryModule.onAssistantMessage === 'function') {
+                    window.ChatHistoryModule.onAssistantMessage(answerText, {
+                        citations: citations,
+                        citation_quality: eventData.citation_quality,
+                        suggestions: suggestions
+                    });
                 }
                 /* 兜底：若检索事件晚于 bubble 创建后仍未挂载，则在回答完成时补挂（位置仍在顶部） */
                 if (_pendingRetrieval && !_retrievalAttached) {
                     _attachRetrievalPanel(_currentStreamEl, _pendingRetrieval);
                     _retrievalAttached = true;
                 }
-                /* P4：引用区之下渲染追问 chips */
-                _renderSuggestionChips(_currentStreamEl, eventData.suggestions);
             }
             _streamRawText = '';
             _currentStreamEl = null;
@@ -716,6 +1006,7 @@ window.AssistantModule = (function() {
                 relation_context: _tr('assistant.retrievalDegradedRelations', '关系证据'),
                 relation_paths: _tr('assistant.retrievalDegradedPaths', '关系路径'),
                 topic_overview: _tr('assistant.retrievalDegradedOverview', '主题全景'),
+                web_search: _tr('assistant.retrievalDegradedWebSearch', '联网搜索'),
             };
             var channelLabels = degradedChannels.map(function(name: string) {
                 return channelNames[name] || name;
@@ -864,7 +1155,7 @@ window.AssistantModule = (function() {
 
         var byIndex: Record<string, RagCitation> = {};
         citations.forEach(function(cite: RagCitation) {
-            if (cite && cite.index != null && (cite.file_path || cite.object_id)) {
+            if (cite && cite.index != null && (cite.file_path || cite.object_id || cite.url)) {
                 byIndex[String(cite.index)] = cite;
             }
         });
@@ -903,6 +1194,10 @@ window.AssistantModule = (function() {
                     (function(c) {
                         ref.addEventListener('click', function(e) {
                             e.preventDefault();
+                            if (c.url) {
+                                window.open(c.url, '_blank', 'noopener,noreferrer');
+                                return;
+                            }
                             if (_openCitationObject(c)) return;
                             _openNoteFromPath(
                                 c.file_path,
@@ -1026,8 +1321,15 @@ window.AssistantModule = (function() {
         toggleFocus: toggleFocus,
         close: function () { if (_panelVisible) toggle(); },
         ensureOpen: ensureOpen,
+        ensurePageOpen: ensurePageOpen,
+        closePage: closePage,
         ask: ask,
-        askSelection: askSelection
+        askSelection: askSelection,
+        isStreaming: function() { return _isStreaming; },
+        resetConversation: resetConversation,
+        renderHistoryMessages: renderHistoryMessages,
+        showSystemNotice: addSystemMessage,
+        focusInput: focusInput
     };
 })();
 

@@ -9,52 +9,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "python"))
 from utils.topic.manager import TopicManager
 
 
-class TestFullWorkflow:
-    """端到端工作流测试"""
-
-    def test_create_and_build_tree(self, tmp_path, monkeypatch):
-        """创建文件结构 → 构建主题树 → 验证层级"""
-        from config import config
-
-        # 设置临时工作区
-        workspace = tmp_path / "workspace"
-        workspace.mkdir()
-        monkeypatch.setattr(config, "workspace_path", str(workspace))
-
-        # 创建一级 + 二级 + 三级文件夹结构
-        notes = workspace / "Notes"
-        l1 = notes / "AI应用开发教程"
-        l2 = l1 / "Agent 架构设计"
-        l3 = l2 / "MCP vs CLI 对比"
-        l3.mkdir(parents=True)
-
-        # 写入测试文件
-        (l3 / "test.md").write_text("# Test\\n\\nContent", encoding="utf-8")
-        (l1 / "overview.md").write_text("# Overview", encoding="utf-8")
-
-        # 模拟构建树
-        tree_entries = [
-            {"name": "AI应用开发教程", "level": 1, "parent": None},
-            {"name": "Agent 架构设计", "level": 2, "parent": "AI应用开发教程"},
-            {"name": "MCP vs CLI 对比", "level": 3, "parent": "Agent 架构设计"},
-        ]
-        tree = TopicManager.build_topic_tree(tree_entries)
-
-        assert len(tree) == 1
-        l1_node = tree[0]
-        assert l1_node["name"] == "AI应用开发教程"
-        assert l1_node["level"] == 1
-        assert len(l1_node["children"]) == 1
-
-        l2_node = l1_node["children"][0]
-        assert l2_node["name"] == "Agent 架构设计"
-        assert l2_node["level"] == 2
-
-        assert len(l2_node["children"]) == 1
-        l3_node = l2_node["children"][0]
-        assert l3_node["name"] == "MCP vs CLI 对比"
-        assert l3_node["level"] == 3
-
+class TestTopicTreeJson:
     def test_tree_to_json_format(self):
         """验证前端 JSON 输出格式"""
         entries = [

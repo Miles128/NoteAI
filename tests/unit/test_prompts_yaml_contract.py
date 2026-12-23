@@ -49,36 +49,21 @@ def yaml_data_cache() -> dict[str, dict]:
     return cache
 
 
-def test_init_parses_and_has_calls():
+def test_prompt_constants_resolve_from_yaml_at_import_time(yaml_data_cache) -> None:
+    import prompts
+    from prompts.loader import get_prompt
+
     pairs = _get_prompt_calls()
     assert len(pairs) >= 30, f"prompts/__init__.py 中 get_prompt 调用数量异常: {len(pairs)}"
 
-
-def test_every_constant_resolves_in_yaml(yaml_data_cache):
     missing = []
-    for module, key in _get_prompt_calls():
+    for module, key in pairs:
         data = yaml_data_cache.get(module)
-        if data is None:
-            missing.append(f"{module}.yaml 文件不存在 (需要 {key})")
-        elif key not in data:
+        if data is None or key not in data:
             missing.append(f"{module}.{key}")
-        elif not isinstance(data[key], str) or not data[key].strip():
-            missing.append(f"{module}.{key} 不是非空字符串")
+            continue
+        value = data[key]
+        if not isinstance(value, str) or not value.strip() or get_prompt(module, key) != value:
+            missing.append(f"{module}.{key} 不是非空字符串或加载结果不一致")
     assert not missing, "以下 prompt key 无法从 YAML 解析:\n" + "\n".join(missing)
-
-
-def test_import_time_resolution(yaml_data_cache):
-    """导入期解析等价校验：所有常量都能通过 loader 拿到非空字符串。"""
-    from prompts.loader import get_prompt
-
-    for module, key in _get_prompt_calls():
-        value = get_prompt(module, key)
-        assert isinstance(value, str) and value.strip(), f"{module}.{key} 解析为空"
-
-
-def test_prompts_package_imports():
-    """整包导入成功即证明全部常量在当前 YAML 下可解析。"""
-    import prompts
-
-    for name in prompts.__all__:
-        assert hasattr(prompts, name), f"prompts.__all__ 中的 {name} 缺失"
+    assert all(hasattr(prompts, name) for name in prompts.__all__)

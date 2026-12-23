@@ -77,6 +77,8 @@ class AppConfig:
     cli_agent_id: str = ""
     rag_enabled: bool = True
     rag_hyde_enabled: bool = True
+    # 问答联网搜索：每次提问并行搜索公开网页，作为知识库之外的补充证据。
+    rag_web_search_enabled: bool = True
     rag_hyde_threshold: float = 0.33
     rag_rerank_enabled: bool = True
     rag_rerank_skip_score: float = 0.75

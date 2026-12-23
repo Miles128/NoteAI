@@ -15,7 +15,7 @@
         KEYS: {
             GRAPH_LAYOUT: 'noteai.graphLayout.v2',
             GRAPH_LAYOUT_MODE: 'noteai.graphLayoutMode.v1',
-            GRAPH_SEMANTIC_LAYOUT: 'noteai.semanticGraphLayout.v2',
+            GRAPH_SEMANTIC_LAYOUT: 'noteai.semanticGraphLayout.v3',
             THEME: 'noteai_theme',
             ACCENT_COLOR: 'noteai_accent_color',
             DOWNLOADER_CONFIG: 'downloader-config',

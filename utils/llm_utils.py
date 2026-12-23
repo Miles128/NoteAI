@@ -207,11 +207,51 @@ def _get_sdk_client(*, api_key: str, base_url: str):
         return client
 
 
+def _read_extra_field(obj: Any, field: str) -> Any:
+    """读取 OpenAI SDK 未声明的 provider 扩展字段（DeepSeek annotations 等）。"""
+    value = getattr(obj, field, None)
+    if value is not None:
+        return value
+    for attr in ("model_extra", "__pydantic_extra__"):
+        extra = getattr(obj, attr, None)
+        if isinstance(extra, dict) and field in extra:
+            return extra[field]
+    return None
+
+
+def _to_plain(value: Any) -> Any:
+    """把 SDK 的 pydantic 对象递归转成可 JSON 序列化的普通结构。"""
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, dict):
+        return {k: _to_plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_to_plain(v) for v in value]
+    dump = getattr(value, "model_dump", None)
+    if callable(dump):
+        try:
+            return _to_plain(dump(exclude_none=True))
+        except TypeError:
+            return _to_plain(dump())
+    return value
+
+
+def _capture_stream_metadata(delta: Any, sink: dict) -> None:
+    """收集流式响应里一次性下发的服务端工具扩展字段。"""
+    for field in ("annotations", "server_tool_calls"):
+        value = _read_extra_field(delta, field)
+        if value:
+            plain = _to_plain(value)
+            if plain:
+                sink[field] = plain
+
+
 class _ChatClient:
     """OpenAI 兼容 chat completions 直连封装（取代 langchain ChatOpenAI）。
 
     ``invoke`` 返回纯文本；``stream`` 逐 token 产出 str。
     SDK 自带重试关闭（max_retries=0），重试统一由 _retry_with_backoff 负责。
+    ``tools`` 透传 provider 服务端工具（如 DeepSeek ``deepseek_web_search``）。
     """
 
     def __init__(
@@ -223,21 +263,26 @@ class _ChatClient:
         temperature: float,
         max_tokens: int,
         extra_body: dict | None = None,
+        tools: list[dict[str, Any]] | None = None,
     ):
         self._model = model
         self._temperature = temperature
         self._max_tokens = max_tokens
         self._extra_body = extra_body
+        self._tools = tools
         self._client = _get_sdk_client(api_key=api_key, base_url=base_url)
 
     def _params(self, text: str) -> dict[str, Any]:
-        return {
+        params: dict[str, Any] = {
             "model": self._model,
             "messages": [{"role": "user", "content": text}],
             "temperature": self._temperature,
             "max_tokens": self._max_tokens,
             "extra_body": self._extra_body,
         }
+        if self._tools:
+            params["tools"] = self._tools
+        return params
 
     def invoke(self, text: str) -> str:
         resp = self._client.chat.completions.create(**self._params(text))
@@ -245,14 +290,23 @@ class _ChatClient:
             return ""
         return (resp.choices[0].message.content or "").strip()
 
-    def stream(self, text: str):
+    def stream(self, text: str, *, meta_sink: dict | None = None):
         stream = self._client.chat.completions.create(**self._params(text), stream=True)
         for chunk in stream:
-            if not chunk.choices:
+            choices = getattr(chunk, "choices", None) or []
+            if not choices:
+                error = _read_extra_field(chunk, "error")
+                if error:
+                    raise RuntimeError(f"LLM stream error: {_to_plain(error)}")
                 continue
-            delta = chunk.choices[0].delta.content
-            if delta:
-                yield delta
+            delta = getattr(choices[0], "delta", None)
+            if delta is None:
+                continue
+            if meta_sink is not None:
+                _capture_stream_metadata(delta, meta_sink)
+            token = getattr(delta, "content", None)
+            if token:
+                yield token
 
 
 def _create_llm(
@@ -263,11 +317,13 @@ def _create_llm(
     api_base: str | None = None,
     model_name: str | None = None,
     disable_thinking: bool | None = None,
+    tools: list[dict[str, Any]] | None = None,
 ) -> _ChatClient:
     """创建 OpenAI 兼容客户端（内部复用）
 
     api_key / api_base / model_name 未提供时从全局 config 读取；
     disable_thinking 未提供时取 config.disable_thinking。
+    tools 仅透传给支持服务端工具的 provider（如 DeepSeek 官方联网工具）。
     """
     from config import config
 
@@ -287,6 +343,7 @@ def _create_llm(
         temperature=temperature,
         max_tokens=max_tokens or config.max_tokens,
         extra_body=extra_body,
+        tools=tools,
     )
 
 
@@ -367,11 +424,15 @@ def call_llm_raw_stream(
     max_tokens: int | None = None,
     chunk_callback=None,
     disable_thinking: bool | None = None,
+    tools: list[dict[str, Any]] | None = None,
+    response_meta: dict | None = None,
 ) -> str:
     """流式原始文本 LLM 调用，通过 chunk_callback(token) 推送每个 token。带重试。
 
     disable_thinking：None=跟随全局 config.disable_thinking；
     判断类任务（命题真伪核查等）应显式传 False 走 reasoning。
+    tools / response_meta：声明 provider 服务端工具并收集响应扩展字段
+    （如 DeepSeek 的 annotations / server_tool_calls）。
     """
     is_valid, error_msg = check_api_config()
     if not is_valid:
@@ -386,9 +447,19 @@ def call_llm_raw_stream(
 
     budget = config.max_context_tokens if config.max_context_tokens > 0 else 128000
     prompt_text = _clamp_prompt_text(prompt_text, budget, config.model_name)
+    if response_meta is not None:
+        response_meta.clear()
 
     def _invoke():
-        return _do_stream(prompt_text, temperature, max_tokens, chunk_callback, disable_thinking)
+        return _do_stream(
+            prompt_text,
+            temperature,
+            max_tokens,
+            chunk_callback,
+            disable_thinking,
+            tools=tools,
+            response_meta=response_meta,
+        )
 
     return _retry_with_backoff(_invoke)
 
@@ -457,14 +528,34 @@ def _run_stream_with_timeout(
     return result["text"]
 
 
-def _do_stream(prompt_text, temperature, max_tokens, chunk_callback, disable_thinking=None):
+def _do_stream(
+    prompt_text,
+    temperature,
+    max_tokens,
+    chunk_callback,
+    disable_thinking=None,
+    *,
+    tools=None,
+    response_meta=None,
+):
+    # 每次尝试用独立 meta 字典，避免超时后仍在跑的旧线程污染下一次重试结果。
+    attempt_meta: dict | None = {} if response_meta is not None else None
+
     def _stream():
         logger.info(f"LLM stream starting, prompt length: {len(prompt_text)}")
-        llm = _create_llm(temperature, max_tokens, disable_thinking=disable_thinking)
-        return llm.stream(prompt_text)
+        if tools is None:
+            llm = _create_llm(temperature, max_tokens, disable_thinking=disable_thinking)
+        else:
+            llm = _create_llm(temperature, max_tokens, disable_thinking=disable_thinking, tools=tools)
+        if attempt_meta is None:
+            return llm.stream(prompt_text)
+        return llm.stream(prompt_text, meta_sink=attempt_meta)
 
     # 槽位已由外层 _retry_with_backoff 持有，这里必须复用而非再取一个
     text = _run_stream_with_timeout(_stream, chunk_callback, slot_held=True)
+    if response_meta is not None and attempt_meta is not None:
+        response_meta.clear()
+        response_meta.update(attempt_meta)
     logger.info(f"LLM stream done, response length: {len(text)}")
     return text
 

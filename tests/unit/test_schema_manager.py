@@ -58,7 +58,12 @@ def test_list_l1_topics_from_notes_folders(workspace: Path) -> None:
     assert list_l1_topics(str(workspace)) == ["AI Agent", "RAG"]
 
 
-def test_resolve_survey_topic() -> None:
+def test_resolve_survey_topic_matches_workspace_rules() -> None:
+    from sidecar.workspace_rules import resolve_survey_topic as workspace_resolve
+
+    for level in (1, 2, 3):
+        expected = workspace_resolve("AI Agent > 记忆", level)
+        assert resolve_survey_topic("AI Agent > 记忆", level) == expected
     assert resolve_survey_topic("AI Agent > 记忆", 1) == "AI Agent"
     assert resolve_survey_topic("AI Agent > 记忆", 2) == "AI Agent > 记忆"
 

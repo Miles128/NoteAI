@@ -367,6 +367,46 @@ class RagHandler(BaseHandler):
     def _answer_with_rag(self, params, question: str, compressed_history: str, *, intent: str = "workspace") -> dict:
         return answer_with_rag(self, params, question, compressed_history, intent=intent)
 
+    def _chat_conversation_list(self, params):
+        workspace, err = self._require_workspace()
+        if err:
+            return err
+        from sidecar import chat_store
+
+        return chat_store.list_conversations(workspace, params)
+
+    def _chat_conversation_get(self, params):
+        workspace, err = self._require_workspace()
+        if err:
+            return err
+        from sidecar import chat_store
+
+        return chat_store.get_conversation(workspace, params)
+
+    def _chat_conversation_rename(self, params):
+        workspace, err = self._require_workspace()
+        if err:
+            return err
+        from sidecar import chat_store
+
+        return chat_store.rename_conversation(workspace, params)
+
+    def _chat_conversation_delete(self, params):
+        workspace, err = self._require_workspace()
+        if err:
+            return err
+        from sidecar import chat_store
+
+        return chat_store.delete_conversation(workspace, params)
+
+    def _chat_message_append(self, params):
+        workspace, err = self._require_workspace()
+        if err:
+            return err
+        from sidecar import chat_store
+
+        return chat_store.append_message(workspace, params)
+
     def _rag_rebuild_index(self, params):
         """Manual index update; incremental when the existing collection is healthy."""
         return self._init_rag_index(params)
@@ -455,3 +495,8 @@ class RagHandler(BaseHandler):
         router.register("rag_rebuild_index", self._rag_rebuild_index)
         router.register("rag_chat", self._rag_chat)
         router.register("rag_index_status", self._rag_index_status)
+        router.register("chat_conversation_list", self._chat_conversation_list)
+        router.register("chat_conversation_get", self._chat_conversation_get)
+        router.register("chat_conversation_rename", self._chat_conversation_rename)
+        router.register("chat_conversation_delete", self._chat_conversation_delete)
+        router.register("chat_message_append", self._chat_message_append)

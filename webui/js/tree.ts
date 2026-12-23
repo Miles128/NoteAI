@@ -721,6 +721,7 @@ async function _loadFileTreeOnce(force: boolean) {
 }
 
 function selectFile(path: string, fileName: string) {
+    if (window.AssistantModule && window.AssistantModule.closePage) window.AssistantModule.closePage();
     if (window.SemanticWorkbenchModule && window.SemanticWorkbenchModule.deactivate) window.SemanticWorkbenchModule.deactivate();
     setSelectedFile(path, fileName);
 

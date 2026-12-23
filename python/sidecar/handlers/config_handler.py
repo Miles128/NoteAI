@@ -116,6 +116,7 @@ class ConfigHandler(BaseHandler):
             "startup_lint_enabled": self.config.startup_lint_enabled,
             "cli_agent_id": self.config.cli_agent_id,
             "rag_enabled": self.config.rag_enabled,
+            "rag_web_search_enabled": self.config.rag_web_search_enabled,
             "rag_hyde_enabled": self.config.rag_hyde_enabled,
             "rag_hyde_threshold": self.config.rag_hyde_threshold,
             "rag_rerank_enabled": self.config.rag_rerank_enabled,
@@ -213,6 +214,8 @@ class ConfigHandler(BaseHandler):
                 self.config.cli_agent_id = str(params["cli_agent_id"] or "").strip()
             if "rag_enabled" in params:
                 self.config.rag_enabled = bool(params["rag_enabled"])
+            if "rag_web_search_enabled" in params:
+                self.config.rag_web_search_enabled = self._coerce_bool(params["rag_web_search_enabled"], True)
             if "rag_hyde_enabled" in params:
                 self.config.rag_hyde_enabled = self._coerce_bool(params["rag_hyde_enabled"], True)
             if "rag_hyde_threshold" in params:

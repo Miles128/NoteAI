@@ -48,6 +48,7 @@ function isEnabled() {
 
 function show(category?: string) {
     if (!isEnabled()) return;
+    if (window.AssistantModule && window.AssistantModule.closePage) window.AssistantModule.closePage();
     if (window.BooksModule && window.BooksModule.close) window.BooksModule.close();
     if (category) _category = category;
     _visible = true;

@@ -50,6 +50,7 @@ function showContentView() {
 }
 
 function showPreviewView() {
+    if (window.AssistantModule && window.AssistantModule.closePage) window.AssistantModule.closePage();
     if (window.SemanticWorkbenchModule && window.SemanticWorkbenchModule.deactivate) window.SemanticWorkbenchModule.deactivate();
     if (window.BooksModule && window.BooksModule.close) window.BooksModule.close();
     const contentPanel = document.getElementById('content-panel');

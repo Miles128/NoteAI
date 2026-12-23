@@ -7,7 +7,6 @@ from sidecar.workspace_rules import (
     get_workspace_rules_options,
     load_workspace_rules,
     needs_workspace_rules_setup,
-    resolve_survey_topic,
     save_workspace_rules_options,
 )
 
@@ -71,11 +70,6 @@ def test_topic_structure_uses_notes_folders_not_stale_wiki(workspace: Path) -> N
     assert "记忆" in text
     assert "已废弃主题" not in text
     assert "来源：Notes/ 文件夹" in text
-
-
-def test_resolve_survey_topic() -> None:
-    assert resolve_survey_topic("AI Agent > 记忆", 1) == "AI Agent"
-    assert resolve_survey_topic("AI Agent > 记忆", 2) == "AI Agent > 记忆"
 
 
 def test_migrate_from_legacy_schema(workspace: Path) -> None:

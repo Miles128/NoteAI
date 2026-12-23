@@ -1351,8 +1351,8 @@ function _bindSemanticControls() {
         nodeSizeInput.value = String(Math.round(_layoutConfig.nodeScale * 100));
         nodeSizeInput.addEventListener('input', function() {
             var v = parseInt(nodeSizeInput.value, 10);
-            if (!Number.isFinite(v)) v = 80;
-            var percent = Math.max(40, Math.min(150, v));
+            if (!Number.isFinite(v)) v = 100;
+            var percent = Math.max(50, Math.min(180, v));
             _layoutConfig.nodeScale = percent / 100;
             if (nodeSizeVal) nodeSizeVal.textContent = percent + '%';
             if (_nodeSizeTimer !== null) {
@@ -1872,6 +1872,12 @@ function _dimIndex(edge: SemanticGraphEdge) {
     return idx >= 0 ? idx : _DIMENSION_ORDER.indexOf(_FALLBACK_DIMENSION);
 }
 
+/** 关系类型是否为有向关系（SAME_AS / COMPARES_WITH / CONTRADICTS 等对称关系不显示箭头） */
+function _isDirectedEdge(edge: SemanticGraphEdge) {
+    var item = edge ? _typeMap[edge.relation_type] : null;
+    return !item || item.directed !== false;
+}
+
 function _applyFocus() {
     if (!_svg || !_nodeEls || !_linkEls) return;
     var path = _pathHighlight;
@@ -1914,6 +1920,8 @@ function _applyFocus() {
         var dash = _edgeDash(d);
         var opacity: number = _edgeOpacity(d);
         var marker: string | null = null;
+        var directed = _isDirectedEdge(d);
+        var dimMarker = 'url(#semantic-arrow-dim-' + _dimIndex(d) + ')';
         d._arrow = false;
         if (path) {
             var onPath = _edgeOnPath(d, path.hops);
@@ -1922,8 +1930,8 @@ function _applyFocus() {
                 width = 2.1;
                 dash = null;
                 opacity = 1;
-                marker = 'url(#semantic-arrow-path)';
-                d._arrow = true;
+                marker = directed ? 'url(#semantic-arrow-path)' : null;
+                d._arrow = directed;
             } else {
                 opacity = 0.07;
             }
@@ -1932,11 +1940,15 @@ function _applyFocus() {
             if (connected) {
                 opacity = d.pending ? 0.72 : 0.92;
                 width = Math.max(width + 0.35, 1.25);
-                marker = 'url(#semantic-arrow-dim-' + _dimIndex(d) + ')';
-                d._arrow = true;
+                marker = directed ? dimMarker : null;
+                d._arrow = directed;
             } else {
                 opacity = 0.055;
             }
+        } else if (directed) {
+            // 默认视图：有向关系直接显示箭头；对称关系保持无箭头
+            marker = dimMarker;
+            d._arrow = true;
         }
         el.style('opacity', opacity)
             .attr('stroke', stroke)

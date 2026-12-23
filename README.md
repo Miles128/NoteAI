@@ -260,6 +260,35 @@ Contributions are welcome! Please read our [Contributing Guide](./CONTRIBUTING.m
 
 **Sihai (四海)** · [MIT License](./LICENSE)
 
+### 📚 Referenced & Cited Projects
+
+**Inspiration & design references**
+
+| Project | Reference |
+|---------|-----------|
+| [Karpathy's LLM Wiki](https://gist.github.com/karpathy/442a6a6bf555914893e9891c11519de94f) | "Stop re-deriving, start compiling" — knowledge compiled into a wiki that compounds over time |
+| Tolaria | Four-pane layout (folder sidebar · note list · editor · inspector) and minimal flat visual style |
+| Obsidian | Interface style benchmark and comparison baseline |
+
+**Key open-source projects**
+
+| Project | Used for |
+|---------|----------|
+| [Tauri v2](https://v2.tauri.app/) | Rust desktop shell |
+| [Tiptap](https://tiptap.dev/) | WYSIWYG Markdown editor |
+| [D3](https://d3js.org/) | Force-directed knowledge graph |
+| [zvec](https://github.com/alibaba/zvec) | Dense + built-in FTS hybrid index |
+| [fastembed](https://github.com/qdrant/fastembed) | bge-small-zh-v1.5 embeddings and bge-reranker-base reranking |
+| [LightRAG](https://github.com/HKUDS/LightRAG) | Optional graph recall channel (`rag_lightrag_mode`) |
+| [jieba](https://github.com/fxsjy/jieba) | Chinese tokenization (tags & zvec FTS) |
+| [mammoth](https://github.com/mwilliamson/python-mammoth) / [html2text](https://github.com/Alir3z4/html2text) / python-docx / python-pptx / markdownify / readability-lxml / BeautifulSoup | Document & web conversion to Markdown |
+| [watchdog](https://github.com/gorakhargosh/watchdog) | Workspace file monitoring |
+| [openai-python](https://github.com/openai/openai-python) | OpenAI-compatible LLM client |
+| [highlight.js](https://highlightjs.org/) | Code block highlighting |
+| [uv](https://docs.astral.sh/uv/) | Python dependency management |
+
+External CLI agents supported by the bridge (Claude Code, OpenCode, Codex, Gemini) are invoked as user-installed tools and are not bundled with NoteAI.
+
 ---
 
 <a id="中文"></a>
@@ -502,3 +531,32 @@ pytest
 ### 👤 作者与许可
 
 **四海** · [MIT License](./LICENSE)
+
+### 📚 参考与引用的项目
+
+**灵感与设计参考**
+
+| 项目 | 参考内容 |
+|------|----------|
+| [Karpathy's LLM Wiki](https://gist.github.com/karpathy/442a6a6bf555914893e9891c11519de94f) | 「Stop re-deriving, start compiling」——把知识编译进 wiki，持续增值 |
+| Tolaria | 四栏布局（文件夹侧栏 · 笔记列表 · 编辑器 · 检查器）与极简扁平风格 |
+| Obsidian | 界面风格对标与对比基线 |
+
+**主要开源项目**
+
+| 项目 | 用途 |
+|------|------|
+| [Tauri v2](https://v2.tauri.app/) | Rust 桌面壳 |
+| [Tiptap](https://tiptap.dev/) | 所见即所得 Markdown 编辑器 |
+| [D3](https://d3js.org/) | 力导向知识图谱 |
+| [zvec](https://github.com/alibaba/zvec) | 稠密 + 内置 FTS 混合索引 |
+| [fastembed](https://github.com/qdrant/fastembed) | bge-small-zh-v1.5 向量与 bge-reranker-base 精排 |
+| [LightRAG](https://github.com/HKUDS/LightRAG) | 可选图谱召回通道（`rag_lightrag_mode`） |
+| [jieba](https://github.com/fxsjy/jieba) | 中文分词（标签提取 & zvec FTS） |
+| [mammoth](https://github.com/mwilliamson/python-mammoth) / [html2text](https://github.com/Alir3z4/html2text) / python-docx / python-pptx / markdownify / readability-lxml / BeautifulSoup | 文档与网页转 Markdown |
+| [watchdog](https://github.com/gorakhargosh/watchdog) | 工作区文件监听 |
+| [openai-python](https://github.com/openai/openai-python) | OpenAI 兼容 LLM 客户端 |
+| [highlight.js](https://highlightjs.org/) | 代码块高亮 |
+| [uv](https://docs.astral.sh/uv/) | Python 依赖管理 |
+
+CLI Agent 桥接支持的 Claude Code、OpenCode、Codex、Gemini 均为用户自行安装的外部工具，不随 NoteAI 分发。

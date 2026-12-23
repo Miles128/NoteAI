@@ -9,33 +9,38 @@
 // ============================================================================
 (function() { 'use strict';
 
-// 设置导航四大分组：一个导航项对应一组面板，避免 8 个 Tab 把设置项摊得过散
-var SETTINGS_TAB_GROUPS: Record<string, string[]> = {
-    general: ['model', 'ui'],
-    knowledge: ['organize-rules', 'rag', 'semantic'],
-    advanced: ['reliability', 'cli'],
-    about: ['about'],
+// 设置导航：左侧 8 个页面，一页只显示一块设置（不再把多个面板堆在同一导航项下）
+// 分组标题只负责侧栏视觉归类：基础 / 知识库 / 系统
+var SETTINGS_PAGES = ['model', 'appearance', 'organize', 'qa', 'semantic', 'rag-maintenance', 'cli', 'maintenance'];
+var SETTINGS_LEGACY_ALIASES: Record<string, string> = {
+    general: 'model',
+    knowledge: 'organize',
+    advanced: 'cli',
+    about: 'model',
 };
 
-function switchSettingsTab(group: string) {
-    var panels = SETTINGS_TAB_GROUPS[group] || SETTINGS_TAB_GROUPS.general;
-    document.querySelectorAll('.settings-nav-btn').forEach((btn: any) => {
-        btn.classList.toggle('active', btn.dataset.tab === group);
+function switchSettingsTab(tab: string) {
+    var target = SETTINGS_LEGACY_ALIASES[tab] || tab;
+    if (SETTINGS_PAGES.indexOf(target) === -1) target = 'model';
+    document.querySelectorAll('.settings-nav-btn[data-tab]').forEach((btn: any) => {
+        btn.classList.toggle('active', btn.dataset.tab === target);
     });
-    document.querySelectorAll('.settings-tab').forEach(tab => {
-        tab.classList.toggle('active', panels.indexOf(tab.id.replace('tab-', '')) !== -1);
+    document.querySelectorAll('.settings-tab').forEach(tabEl => {
+        tabEl.classList.toggle('active', tabEl.id === 'tab-' + target);
     });
-    if (panels.indexOf('rag') !== -1) {
+    var aboutDialog = document.getElementById('settings-about-dialog');
+    if (aboutDialog) aboutDialog.classList.remove('active');
+    if (target === 'rag-maintenance') {
         window.SettingsComponents!.refreshStorageUsage();
     }
-    if (panels.indexOf('cli') !== -1) {
+    if (target === 'cli') {
         window.SettingsComponents!.initCliSettings();
         window.SettingsComponents!.refreshCliAgentsSettings();
     }
-    if (panels.indexOf('organize-rules') !== -1 && window.OrganizeRulesModule && window.OrganizeRulesModule.load) {
+    if (target === 'organize' && window.OrganizeRulesModule && window.OrganizeRulesModule.load) {
         window.OrganizeRulesModule.load();
     }
-    if (panels.indexOf('reliability') !== -1) {
+    if (target === 'maintenance') {
         window.SettingsGeneral!.initReliabilitySettings!();
     }
 }
@@ -56,6 +61,24 @@ function switchSettingsTab(group: string) {
             if (btn && btn.dataset.tab) {
                 switchSettingsTab(btn.dataset.tab);
             }
+        });
+    }
+
+    var aboutBtn = document.getElementById('settings-about-btn');
+    var aboutDialog = document.getElementById('settings-about-dialog');
+    if (aboutBtn && aboutDialog) {
+        var dialogEl = aboutDialog;
+        aboutBtn.addEventListener('click', function() {
+            dialogEl.classList.add('active');
+        });
+        var aboutClose = document.getElementById('settings-about-close');
+        if (aboutClose) {
+            aboutClose.addEventListener('click', function() {
+                dialogEl.classList.remove('active');
+            });
+        }
+        dialogEl.addEventListener('click', function(e) {
+            if (e.target === dialogEl) dialogEl.classList.remove('active');
         });
     }
 

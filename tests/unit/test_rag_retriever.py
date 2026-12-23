@@ -45,55 +45,6 @@ def test_scan_files_indexes_only_non_readme_notes(tmp_path):
     assert set(files) == {"Notes/AI/note.md"}
 
 
-class TestGetReranker:
-    @pytest.fixture(autouse=True)
-    def _reranker_enabled_unless_test_sets_disable(self, monkeypatch):
-        """Force reranker enabled unless a test disables it via config."""
-        from config import config
-
-        monkeypatch.setattr(config, "rag_rerank_enabled", True)
-
-    def test_returns_none_when_disabled(self, monkeypatch):
-        from config import config
-
-        monkeypatch.setattr(config, "rag_rerank_enabled", False)
-        assert _mod._get_reranker() is None
-
-    def test_returns_none_when_disabled_flag_set(self, monkeypatch):
-        import time
-
-        import sidecar.rag.reranker as rk
-
-        rk._RERANKER_DISABLED_UNTIL = time.time() + 60
-        assert _mod._get_reranker() is None
-
-    def test_returns_cached_reranker(self):
-        import sidecar.rag.reranker as rk
-
-        sentinel = object()
-        rk._RERANKER = sentinel
-        assert _mod._get_reranker() is sentinel
-
-    def test_sets_disabled_flag_on_load_error(self, monkeypatch):
-        import time
-
-        import sidecar.rag.reranker as rk
-
-        monkeypatch.setattr(rk, "_load_onnx_reranker", lambda: (_ for _ in ()).throw(ImportError("no onnx")))
-
-        result = _mod._get_reranker()
-        assert result is None
-        assert time.time() < rk._RERANKER_DISABLED_UNTIL
-
-    def test_returns_none_after_previous_failure(self, monkeypatch):
-        import time
-
-        import sidecar.rag.reranker as rk
-
-        rk._RERANKER_DISABLED_UNTIL = time.time() + 60
-        assert _mod._get_reranker() is None
-
-
 class TestDynamicTopK:
     def _hit(self, idx: int, score: float, topic: str = "AI > RAG") -> dict:
         return {

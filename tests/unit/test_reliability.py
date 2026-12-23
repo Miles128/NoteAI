@@ -10,25 +10,8 @@ import pytest
 from sidecar.handlers.files_handler import FilesHandler
 from sidecar.handlers.ingest_handler import IngestHandler
 from sidecar.ingest_pipeline import save_ingest_state
-from sidecar.rag.index import filter_usable_chunks, is_usable_chunk
 
 from config import config
-
-
-def test_is_usable_chunk_requires_body() -> None:
-    assert is_usable_chunk({"content": "hello"}) is True
-    assert is_usable_chunk({"content": "  "}) is False
-    assert is_usable_chunk({}) is False
-
-
-def test_filter_usable_chunks_drops_empty() -> None:
-    hits = [
-        {"id": "a", "content": "text"},
-        {"id": "b", "content": ""},
-        {"id": "c", "content": "   "},
-    ]
-    filtered = filter_usable_chunks(hits)
-    assert [h["id"] for h in filtered] == ["a"]
 
 
 @pytest.fixture

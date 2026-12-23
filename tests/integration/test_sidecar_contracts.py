@@ -12,7 +12,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from sidecar.handlers.files_handler import FilesHandler
 from sidecar.handlers.topics_handler import TopicsHandler
 from sidecar.handlers.workspace_handler import WorkspaceHandler
 from sidecar.paths import find_file_by_name_in_workspace, resolve_workspace_path
@@ -197,39 +196,30 @@ class TestWorkspaceTree:
 
 
 class TestFilesHandler:
-    def test_move_file_moves_within_workspace(self, workspace: Path) -> None:
+    def test_move_file_moves_within_workspace(self, rpc_client) -> None:
+        workspace = rpc_client.workspace
         source = workspace / "Notes" / "source.md"
         target_dir = workspace / "Notes" / "Topic"
         target_dir.mkdir(parents=True)
         source.write_text("body", encoding="utf-8")
-        handler = FilesHandler(
-            SimpleNamespace(
-                _ctx=SimpleNamespace(config=config, logger=None),
-                _resolve_path=resolve_workspace_path,
-            )
-        )
 
-        result = handler._move_file({"file_path": "Notes/source.md", "target_folder": "Notes/Topic"})
+        response = rpc_client.call("move_file", {"file_path": "Notes/source.md", "target_folder": "Notes/Topic"})
 
-        assert result["success"] is True
+        assert "error" not in response
+        assert response["result"]["success"] is True
         assert not source.exists()
         assert (target_dir / "source.md").exists()
 
-    def test_move_file_rejects_workspace_escape(self, workspace: Path) -> None:
+    def test_move_file_rejects_workspace_escape(self, rpc_client) -> None:
+        workspace = rpc_client.workspace
         source = workspace / "Notes" / "source.md"
         source.write_text("body", encoding="utf-8")
         outside = workspace.parent / "outside"
         outside.mkdir()
-        handler = FilesHandler(
-            SimpleNamespace(
-                _ctx=SimpleNamespace(config=config, logger=None),
-                _resolve_path=resolve_workspace_path,
-            )
-        )
 
-        result = handler._move_file({"file_path": "Notes/source.md", "target_folder": str(outside)})
+        response = rpc_client.call("move_file", {"file_path": "Notes/source.md", "target_folder": str(outside)})
 
-        assert result["success"] is False
+        assert response["result"]["success"] is False
         assert source.exists()
 
 
@@ -294,9 +284,9 @@ class TestParseWikiStructure:
 
 
 class TestPendingTopics:
-    """load_pending_topics() reads .pending_topics.json from workspace."""
+    def test_pending_loads_empty_then_saved_items(self, workspace: Path) -> None:
+        assert load_pending_topics() == []
 
-    def test_pending_json_roundtrip(self, workspace: Path) -> None:
         pending_path = workspace / ".pending_topics.json"
         sample = [{"file": "Notes/a.md", "title": "A", "candidates": ["T1"]}]
         pending_path.write_text(json.dumps(sample, ensure_ascii=False), encoding="utf-8")
@@ -304,123 +294,80 @@ class TestPendingTopics:
         assert len(pending) == 1
         assert pending[0]["file"] == "Notes/a.md"
 
-    def test_empty_when_no_file(self, workspace: Path) -> None:
-        _ = workspace
-        pending = load_pending_topics()
-        assert pending == []
-
 
 class TestPreviewPathContract:
-    """
-    Preview pipeline: resolve → absolute path → FilePreviewer.get_preview_data.
-    Relative paths must still work when workspace_path is set on FilePreviewer.
-    """
-
-    def _decoded_semantic_preview(self, data: dict) -> str:
+    @staticmethod
+    def _decoded(data: dict) -> str:
         assert data.get("transport") == "base64_utf8"
         return base64.standard_b64decode(data["content_b64"]).decode("utf-8")
 
-    def test_absolute_resolved_path_matches_existing_file(self, workspace: Path) -> None:
-        rel = "Notes/preview.md"
-        f = workspace / rel
-        f.write_text("# Title\n\nbody", encoding="utf-8")
-        abs_path = resolve_workspace_path(rel)
-        assert abs_path is not None
-        prev = FilePreviewer(str(workspace))
-        data = prev.get_preview_data(abs_path)
+    @pytest.mark.parametrize(
+        ("use_absolute_path", "content", "expected"),
+        [
+            (True, "# Title\n\nbody", "Title"),
+            (False, "# R", "# R"),
+        ],
+    )
+    def test_preview_accepts_absolute_and_relative_paths(
+        self, workspace: Path, use_absolute_path: bool, content: str, expected: str
+    ) -> None:
+        file_path = workspace / "Notes" / "preview.md"
+        file_path.write_text(content, encoding="utf-8")
+        target = str(file_path.resolve()) if use_absolute_path else "Notes/preview.md"
+
+        data = FilePreviewer(str(workspace)).get_preview_data(target)
+
         assert data.get("success") is True
         assert data.get("type") == "markdown"
-        assert "Title" in self._decoded_semantic_preview(data)
+        assert expected in self._decoded(data)
 
-    def test_relative_path_joined_with_workspace(self, workspace: Path) -> None:
-        rel = "Notes/rel.md"
-        (workspace / rel).write_text("# R", encoding="utf-8")
-        prev = FilePreviewer(str(workspace))
-        data = prev.get_preview_data(rel)
-        assert data.get("success") is True
-        assert "# R" in self._decoded_semantic_preview(data)
-
-    def test_missing_file_returns_error_not_success(self, workspace: Path) -> None:
-        prev = FilePreviewer(str(workspace))
-        data = prev.get_preview_data("Notes/nope.md")
+    def test_missing_file_returns_error_not_success(self, rpc_client) -> None:
+        response = rpc_client.call("get_file_preview", {"path": "Notes/nope.md"})
+        data = response["result"]
         assert data.get("success") is False
-        assert data.get("error") == "文件不存在"
+        assert data.get("message") == "路径无效"
 
-    def test_large_markdown_preview_uses_binary_slices(self, workspace: Path) -> None:
+    def test_large_markdown_preview_uses_binary_slices(self, rpc_client) -> None:
         rel = "Notes/big.md"
         expected = "# H\n\n" + ("测" * 190_000)
-        (workspace / rel).write_text(expected, encoding="utf-8")
+        (rpc_client.workspace / rel).write_text(expected, encoding="utf-8")
 
-        srv = SimpleNamespace(
-            _ctx=SimpleNamespace(config=config, logger=None),
-            file_previewer=FilePreviewer(str(workspace)),
-            _resolve_path=lambda path: resolve_workspace_path(path),
-            _find_file_by_name=lambda name: find_file_by_name_in_workspace(name),
-        )
-        handler = FilesHandler(srv)
-
-        head = handler._get_file_preview({"path": rel})
+        head = rpc_client.call("get_file_preview", {"path": rel})["result"]
         assert head.get("success") is True
         assert head.get("preview_delivery") == "raw_slices"
 
         blobs: list[bytes] = []
         offset = 0
-        guard = 0
-        while offset < head["total_byte_size"] and guard < 50:
-            guard += 1
-            slab = handler._read_preview_raw_slice({"path": rel, "byte_offset": offset, "byte_limit": 16384})
+        while offset < head["total_byte_size"]:
+            slab = rpc_client.call(
+                "read_preview_raw_slice",
+                {"path": rel, "byte_offset": offset, "byte_limit": 16384},
+            )["result"]
             assert slab["success"] is True
             blobs.append(base64.standard_b64decode(slab["chunk_b64"]))
             offset = slab["next_byte_offset"]
             if slab["done"]:
                 break
 
-        merged = b"".join(blobs).decode("utf-8")
-        assert merged == expected
+        assert b"".join(blobs).decode("utf-8") == expected
 
-        semantic = handler._get_file_preview({"path": rel, "force_semantic_preview": True})
+        semantic = rpc_client.call("get_file_preview", {"path": rel, "force_semantic_preview": True})["result"]
         assert semantic.get("preview_delivery") == "semantic_b64"
-        assert self._decoded_semantic_preview(semantic) == expected
+        assert self._decoded(semantic) == expected
 
 
 class TestWorkspaceTreeContract:
-    """RPC-shaped workspace tree payload for the file sidebar."""
+    def test_get_workspace_tree_includes_standard_roots(self, rpc_client) -> None:
+        (rpc_client.workspace / "Raw").mkdir(exist_ok=True)
+        (rpc_client.workspace / "Notes" / "note.md").write_text("# n\n", encoding="utf-8")
 
-    def test_get_workspace_tree_includes_standard_roots(self, workspace: Path) -> None:
-        (workspace / "Raw").mkdir(exist_ok=True)
-        (workspace / "Notes" / "note.md").write_text("# n\n", encoding="utf-8")
+        tree = rpc_client.call("get_workspace_tree")["result"]
 
-        srv = SimpleNamespace(_ctx=SimpleNamespace(config=config, logger=None))
-        handler = WorkspaceHandler(srv)
-        tree = handler._get_workspace_tree({})
-
-        assert isinstance(tree, list)
         names = {item["name"] for item in tree if item.get("type") == "folder"}
-        assert "Notes" in names
-        assert "wiki" in names
-        assert "Raw" in names
+        assert {"Notes", "wiki", "Raw"} <= names
 
-    def test_get_workspace_tree_includes_docx_under_raw(self, workspace: Path) -> None:
-        docx_path = workspace / "Raw" / "paper.docx"
-        docx_path.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            from docx import Document
-        except ImportError:
-            pytest.skip("python-docx not installed")
-
-        doc = Document()
-        doc.add_paragraph("smoke")
-        doc.save(str(docx_path))
-
-        srv = SimpleNamespace(_ctx=SimpleNamespace(config=config, logger=None))
-        handler = WorkspaceHandler(srv)
-        tree = handler._get_workspace_tree({})
-
-        raw = next(item for item in tree if item["name"] == "Raw")
-        file_names = [c["name"] for c in raw.get("children", []) if c.get("type") == "file"]
-        assert "paper.docx" in file_names
-
-    def test_get_workspace_tree_hides_root_md_files(self, workspace: Path) -> None:
+    def test_get_workspace_tree_hides_root_md_files(self, rpc_client) -> None:
+        workspace = rpc_client.workspace
         (workspace / "schema.md").write_text("# schema\n", encoding="utf-8")
         (workspace / "AGENTS.md").write_text("# agents\n", encoding="utf-8")
         topic_dir = workspace / "Notes" / "topic"
@@ -428,63 +375,40 @@ class TestWorkspaceTreeContract:
         (topic_dir / "nested.md").write_text("# nested\n", encoding="utf-8")
         (workspace / "Notes" / "loose.md").write_text("# loose\n", encoding="utf-8")
 
-        srv = SimpleNamespace(_ctx=SimpleNamespace(config=config, logger=None))
-        handler = WorkspaceHandler(srv)
-        tree = handler._get_workspace_tree({})
+        tree = rpc_client.call("get_workspace_tree")["result"]
 
         top_names = {item["name"] for item in tree}
         assert "schema.md" not in top_names
         assert "AGENTS.md" not in top_names
-
         notes = next(item for item in tree if item["name"] == "Notes")
         note_paths = {c["path"] for c in notes.get("children", []) if c.get("type") == "file"}
         assert "Notes/loose.md" not in note_paths
-
         topic = next(c for c in notes.get("children", []) if c.get("name") == "topic")
-        nested_paths = {c["path"] for c in topic.get("children", []) if c.get("type") == "file"}
-        assert "Notes/topic/nested.md" in nested_paths
+        assert "Notes/topic/nested.md" in {c["path"] for c in topic.get("children", [])}
 
-    def test_folder_file_count_is_recursive(self, workspace: Path) -> None:
+    def test_folder_file_count_is_recursive(self, rpc_client) -> None:
+        workspace = rpc_client.workspace
         topic = workspace / "Notes" / "topic"
         sub = topic / "sub"
         sub.mkdir(parents=True)
-        (sub / "a.md").write_text("# a\n", encoding="utf-8")
-        (sub / "b.md").write_text("# b\n", encoding="utf-8")
-        (sub / "README.md").write_text("# readme\n", encoding="utf-8")
-        (topic / "c.md").write_text("# c\n", encoding="utf-8")
-        (workspace / "Notes" / "loose.md").write_text("# loose\n", encoding="utf-8")
+        for path in (sub / "a.md", sub / "b.md", sub / "README.md", topic / "c.md", workspace / "Notes" / "loose.md"):
+            path.write_text("# note\n", encoding="utf-8")
 
-        srv = SimpleNamespace(_ctx=SimpleNamespace(config=config, logger=None))
-        handler = WorkspaceHandler(srv)
-        tree = handler._get_workspace_tree({})
+        tree = rpc_client.call("get_workspace_tree")["result"]
 
         notes = next(item for item in tree if item["name"] == "Notes")
         assert notes.get("file_count") == 4
-
         topic_node = next(c for c in notes["children"] if c["name"] == "topic")
         assert topic_node.get("file_count") == 3
-
         sub_node = next(c for c in topic_node["children"] if c["name"] == "sub")
         assert sub_node.get("file_count") == 2
         assert "README.md" not in {c["name"] for c in sub_node.get("children", [])}
 
 
 class TestFilesHandlerPreviewContract:
-    """FilesHandler preview RPC contract for DOCX (frontend preview path)."""
-
-    def _handler(self, workspace: Path) -> FilesHandler:
-        return FilesHandler(
-            SimpleNamespace(
-                _ctx=SimpleNamespace(config=config, logger=None),
-                file_previewer=FilePreviewer(str(workspace)),
-                _resolve_path=lambda path: resolve_workspace_path(path),
-                _find_file_by_name=lambda name: find_file_by_name_in_workspace(name),
-            )
-        )
-
-    def test_get_file_preview_docx_semantic_html(self, workspace: Path) -> None:
+    def test_get_file_preview_docx_semantic_html(self, rpc_client) -> None:
         rel = "Raw/preview.docx"
-        path = workspace / rel
+        path = rpc_client.workspace / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         try:
             from docx import Document
@@ -492,17 +416,17 @@ class TestFilesHandlerPreviewContract:
             pytest.skip("python-docx not installed")
 
         doc = Document()
+        doc.add_heading("预览标题", level=1)
         doc.add_paragraph("contract body")
         doc.save(str(path))
 
-        handler = self._handler(workspace)
-        data = handler._get_file_preview({"path": rel})
+        data = rpc_client.call("get_file_preview", {"path": rel})["result"]
 
         assert data.get("success") is True
         assert data.get("type") == "docx"
         assert data.get("content_kind") == "html"
         html = base64.standard_b64decode(data["content_b64"]).decode("utf-8")
-        assert "contract" in html.lower()
+        assert "预览标题" in html and "contract body" in html
 
 
 class TestTopicAssignFromNotesFolder:
@@ -569,11 +493,9 @@ class TestCollectTopicLabelsForPendingUi:
 
 
 class TestIngestAndSchemaHandlers:
-    def test_get_ingest_status_idle(self, workspace: Path) -> None:
-        from sidecar.handlers.ingest_handler import IngestHandler
-
-        srv = SimpleNamespace(_ctx=SimpleNamespace(config=config, logger=None))
-        handler = IngestHandler(srv)
-        status = handler._get_ingest_status({})
+    def test_get_ingest_status_idle(self, rpc_client) -> None:
+        response = rpc_client.call("get_ingest_status")
+        status = response["result"]
         assert status["success"] is True
-        assert status["status"] in ("idle", "complete", "failed", "cancelled", "running")
+        assert status["status"] == "idle"
+        assert status["running"] is False

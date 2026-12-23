@@ -22,7 +22,7 @@ var PROVIDER_PRESETS = [
         id: 'deepseek',
         label: 'DeepSeek',
         apiBase: 'https://api.deepseek.com',
-        modelName: 'deepseek-chat',
+        modelName: 'deepseek-flash',
         keyPlaceholder: 'sk-...'
     },
     {
@@ -268,7 +268,7 @@ function renderStep1(container: any) {
 
     var fKey = _field('API Key', 'onb-api-key', 'password', 'sk-...');
     var fBase = _field('API Base', 'onb-api-base', 'text', 'https://api.deepseek.com');
-    var fModel = _field('模型名称', 'onb-model-name', 'text', 'deepseek-chat');
+    var fModel = _field('模型名称', 'onb-model-name', 'text', 'deepseek-flash');
     container.appendChild(fKey);
     container.appendChild(fBase);
     container.appendChild(fModel);

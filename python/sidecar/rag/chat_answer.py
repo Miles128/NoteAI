@@ -2,12 +2,21 @@
 
 from __future__ import annotations
 
+import threading
+from concurrent.futures import Future
+from concurrent.futures import TimeoutError as FutureTimeoutError
 from pathlib import Path
 
 from config import config
-from sidecar.rag import degrade_stats
+from sidecar.rag import degrade_stats, rag_config
 from sidecar.rag.chat_stream import RagChatChunkBatcher
 from sidecar.rag.question_shape import classify_question_shape
+from sidecar.rag.web_augment import (
+    apply_deepseek_web_annotations,
+    build_web_evidence,
+    deepseek_web_search_tools,
+    fetch_web_sources,
+)
 from utils.error_handler import log_exception
 from utils.logger import logger
 
@@ -15,6 +24,8 @@ _SKELETON_SOURCE_TYPES = frozenset({"survey"})
 _SKIP_SOURCE_TYPES = frozenset({"backlink", "topic_tree"})
 # 图谱召回是整段上下文，没有可点开的原文；只作为背景，不进入 [n] 编号。
 _BACKGROUND_SOURCE_TYPES = frozenset({"lightrag_graph"})
+# 联网搜索与本地检索并行；等待上限避免搜索引擎无响应时拖垮问答。
+_WEB_SEARCH_WAIT_SECONDS = 12
 
 # 指向「面」而非「点」的措辞：这类问题更适合先给主题全景。
 _BROAD_QUESTION_MARKERS = (
@@ -60,37 +71,69 @@ def _shape_instructions(shape: str) -> str:
     }.get(shape, RAG_CHAT_SHAPE_DEFAULT)
 
 
+def _next_numeric_citation_index(citations: list[dict], *, fallback: int) -> int:
+    numeric_indexes = [int(str(c.get("index"))) for c in citations if str(c.get("index") or "").isdigit()]
+    return max(numeric_indexes, default=fallback) + 1
+
+
+def _start_web_search(question: str) -> Future:
+    """用 daemon 线程并发联网搜索，避免非 daemon 线程拖住 sidecar 退出。"""
+    future: Future = Future()
+
+    def _run() -> None:
+        try:
+            future.set_result(fetch_web_sources(question))
+        except BaseException as e:
+            future.set_exception(e)
+
+    threading.Thread(target=_run, name="rag-web-search", daemon=True).start()
+    return future
+
+
 def answer_without_retrieval(handler, question: str, compressed_history: str, *, intent: str = "general") -> dict:
     cls = type(handler)
     from prompts import ASSISTANT_PERSONA_PROMPT, RAG_ASSISTANT_NO_CONTEXT_PROMPT, RAG_ASSISTANT_WEB_PROMPT
     from utils.llm_utils import APIConfigError, call_llm_raw_stream
 
     memory_section = f"对话历史：{compressed_history}\n\n" if compressed_history else ""
+    web_results: list[dict] = []
+    native_web = False
+    native_meta: dict | None = None
 
     if intent == "web":
-        from sidecar.rag.web_search import search_and_fetch
+        native_web = rag_config.deepseek_web_search_available()
+        if native_web:
+            from prompts import RAG_ASSISTANT_WEB_TOOL_PROMPT
 
-        web_results = []
-        try:
-            web_results = search_and_fetch(question)
-        except Exception as e:
-            logger.warning(f"[rag/web] search failed: {e}")
+            prompt = RAG_ASSISTANT_WEB_TOOL_PROMPT.format(
+                persona=ASSISTANT_PERSONA_PROMPT,
+                memory_section=memory_section,
+                question=question,
+            )
+            native_meta = {}
+        else:
+            from sidecar.rag.web_search import search_and_fetch
 
-        web_context_parts = []
-        for idx, r in enumerate(web_results, 1):
-            title = r.get("title", "")
-            url = r.get("url", "")
-            content = (r.get("content") or r.get("snippet") or "").strip()[:1200]
-            if title or content:
-                web_context_parts.append(f"[{idx}] {title}\n{url}\n{content}")
+            try:
+                web_results = search_and_fetch(question)
+            except Exception as e:
+                logger.warning(f"[rag/web] search failed: {e}")
 
-        web_context = "\n\n".join(web_context_parts) if web_context_parts else "未搜索到有效结果。"
-        prompt = RAG_ASSISTANT_WEB_PROMPT.format(
-            persona=ASSISTANT_PERSONA_PROMPT,
-            memory_section=memory_section,
-            web_context=web_context,
-            question=question,
-        )
+            web_context_parts = []
+            for idx, r in enumerate(web_results, 1):
+                title = r.get("title", "")
+                url = r.get("url", "")
+                content = (r.get("content") or r.get("snippet") or "").strip()[:1200]
+                if title or content:
+                    web_context_parts.append(f"[{idx}] {title}\n{url}\n{content}")
+
+            web_context = "\n\n".join(web_context_parts) if web_context_parts else "未搜索到有效结果。"
+            prompt = RAG_ASSISTANT_WEB_PROMPT.format(
+                persona=ASSISTANT_PERSONA_PROMPT,
+                memory_section=memory_section,
+                web_context=web_context,
+                question=question,
+            )
     else:
         prompt = RAG_ASSISTANT_NO_CONTEXT_PROMPT.format(
             persona=ASSISTANT_PERSONA_PROMPT,
@@ -101,7 +144,16 @@ def answer_without_retrieval(handler, question: str, compressed_history: str, *,
     try:
         batcher = RagChatChunkBatcher(handler._send_response)
         try:
-            answer = call_llm_raw_stream(prompt, temperature=0.3, chunk_callback=batcher.append)
+            if native_web:
+                answer = call_llm_raw_stream(
+                    prompt,
+                    temperature=0.3,
+                    chunk_callback=batcher.append,
+                    tools=deepseek_web_search_tools(),
+                    response_meta=native_meta,
+                )
+            else:
+                answer = call_llm_raw_stream(prompt, temperature=0.3, chunk_callback=batcher.append)
         finally:
             batcher.flush()
     except APIConfigError as e:
@@ -113,18 +165,25 @@ def answer_without_retrieval(handler, question: str, compressed_history: str, *,
 
     citations = []
     if intent == "web":
-        citations = [
-            {
-                "index": i,
-                "file_path": "",
-                "file_name": result.get("title", ""),
-                "source_label": result.get("title", ""),
-                "source_type": "web",
-                "url": result.get("url", ""),
-            }
-            for i, result in enumerate(web_results, 1)
-            if result.get("url")
-        ]
+        if native_web and native_meta:
+            answer, citations = apply_deepseek_web_annotations(
+                answer,
+                native_meta.get("annotations") or [],
+                start_index=1,
+            )
+        else:
+            citations = [
+                {
+                    "index": i,
+                    "file_path": "",
+                    "file_name": result.get("title", ""),
+                    "source_label": result.get("title", ""),
+                    "source_type": "web",
+                    "url": result.get("url", ""),
+                }
+                for i, result in enumerate(web_results, 1)
+                if result.get("url")
+            ]
     return handler._finish_chat(question, answer, citations=citations)
 
 
@@ -147,6 +206,16 @@ def answer_with_rag(handler, params, question: str, compressed_history: str, *, 
     topics = params.get("topics") or None
     tags = params.get("tags") or None
     current_file = params.get("current_file") or ""
+
+    # 常规问答默认补充联网搜索：DeepSeek 官方 API 优先用服务端联网工具
+    # deepseek_web_search，其他 provider 回退客户端抓取。划词「问知识库」仍保持纯本地证据。
+    web_future = None
+    native_web = False
+    if not params.get("selection_lookup") and rag_config.web_search_enabled():
+        if rag_config.deepseek_web_search_available():
+            native_web = True
+        else:
+            web_future = _start_web_search(question)
 
     retrieval_debug: dict | None = None
     hyde_enabled_flag = False
@@ -407,6 +476,29 @@ def answer_with_rag(handler, params, question: str, compressed_history: str, *, 
         sections.append("【可引用原文】\n" + "\n\n".join(context_parts))
     context = "\n\n".join(sections)
 
+    web_results: list[dict] = []
+    if web_future is not None:
+        try:
+            web_results = web_future.result(timeout=_WEB_SEARCH_WAIT_SECONDS) or []
+        except FutureTimeoutError as e:
+            degrade_stats.record("web_search", e)
+            log_exception("[rag/web_augment] web search timed out", e, level="warning", logger=logger)
+        except Exception as e:
+            degrade_stats.record("web_search", e)
+            log_exception("[rag/web_augment] web search failed", e, level="warning", logger=logger)
+
+    web_section = ""
+    if web_results:
+        next_index = _next_numeric_citation_index(citations, fallback=len(context_parts))
+        web_body, web_citations = build_web_evidence(web_results, start_index=next_index)
+        if web_body:
+            web_section = f"【联网搜索】\n{web_body}\n\n"
+            citations.extend(web_citations)
+            if isinstance(retrieval_debug, dict):
+                retrieval_debug["web_search_results"] = len(web_citations)
+    if native_web and isinstance(retrieval_debug, dict):
+        retrieval_debug["web_search_mode"] = "deepseek_native"
+
     # P9: emit retrieval transparency meta after retrieval, before the
     # answer stream starts.
     from sidecar.rag.semantic_freshness import semantic_freshness
@@ -431,7 +523,7 @@ def answer_with_rag(handler, params, question: str, compressed_history: str, *, 
         }
     )
 
-    if not context.strip():
+    if not context.strip() and not web_section and not native_web:
         # No evidence at all: explicitly declare the knowledge base has no
         # directly relevant material instead of letting the model improvise
         # with an empty context (which encourages fabricated citations).
@@ -444,17 +536,29 @@ def answer_with_rag(handler, params, question: str, compressed_history: str, *, 
             question=question,
         )
     else:
+        local_context = context.strip() or "（知识库中未检索到直接相关的原文）"
         prompt = RAG_CHAT_PROMPT.format(
-            context=context,
+            context=local_context,
+            web_section=web_section,
             history=compressed_history if compressed_history else "无历史对话",
             question=question,
             shape_instructions=_shape_instructions(question_shape),
         )
 
+    native_meta: dict | None = {} if native_web else None
     try:
         batcher = RagChatChunkBatcher(handler._send_response)
         try:
-            answer = call_llm_raw_stream(prompt, temperature=0.3, chunk_callback=batcher.append)
+            if native_web:
+                answer = call_llm_raw_stream(
+                    prompt,
+                    temperature=0.3,
+                    chunk_callback=batcher.append,
+                    tools=deepseek_web_search_tools(),
+                    response_meta=native_meta,
+                )
+            else:
+                answer = call_llm_raw_stream(prompt, temperature=0.3, chunk_callback=batcher.append)
         finally:
             batcher.flush()
     except APIConfigError as e:
@@ -463,6 +567,17 @@ def answer_with_rag(handler, params, question: str, compressed_history: str, *, 
     except Exception as e:
         cls._record_error(f"LLM错误: {e}")
         return handler._fail_rag(str(e))
+
+    if native_web and native_meta:
+        annotations = native_meta.get("annotations") or []
+        if annotations:
+            answer, native_citations = apply_deepseek_web_annotations(
+                answer,
+                annotations,
+                start_index=_next_numeric_citation_index(citations, fallback=len(context_parts)),
+            )
+            if native_citations:
+                citations.extend(native_citations)
 
     # 先归一化引用写法【1】/ [1,2] → [1][2]，再筛出真正被引用的来源；
     # 否则 _cited_sources 识别不到全角引用，会把引用列表整段丢掉。

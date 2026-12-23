@@ -2,17 +2,11 @@
 
 from __future__ import annotations
 
-import base64
 from pathlib import Path
 
 import pytest
 
 from modules.file_preview import FilePreviewer
-
-
-def _decoded(data: dict) -> str:
-    assert data.get("transport") == "base64_utf8"
-    return base64.standard_b64decode(data["content_b64"]).decode("utf-8")
 
 
 @pytest.fixture
@@ -31,17 +25,6 @@ def sample_docx(tmp_path: Path) -> Path:
     table.rows[0].cells[1].text = "B1"
     doc.save(str(docx))
     return docx
-
-
-def test_docx_preview_returns_html(sample_docx: Path) -> None:
-    prev = FilePreviewer(str(sample_docx.parent))
-    data = prev.get_preview_data(str(sample_docx))
-
-    assert data.get("success") is True
-    assert data.get("type") == "docx"
-    assert data.get("content_kind") == "html"
-    html = _decoded(data)
-    assert "预览标题" in html or "第一段" in html
 
 
 def test_can_preview_docx(sample_docx: Path) -> None:

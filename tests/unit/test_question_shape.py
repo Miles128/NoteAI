@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 import yaml
 from sidecar.rag.question_shape import (
     SHAPE_COMPARE,
@@ -13,15 +14,18 @@ from sidecar.rag.question_shape import (
 GOLD = Path(__file__).resolve().parents[1] / "fixtures" / "rag_gold_questions.yaml"
 
 
-def test_compare_wins_over_define():
-    assert classify_question_shape("RAG 和 Fine-tune 的区别是什么") == SHAPE_COMPARE
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("RAG 和 Fine-tune 的区别是什么", SHAPE_COMPARE),
+        ("这个主题还缺什么", SHAPE_GAP),
+    ],
+)
+def test_question_shape_priority_rules(question: str, expected: str) -> None:
+    assert classify_question_shape(question) == expected
 
 
-def test_gap_before_define():
-    assert classify_question_shape("这个主题还缺什么") == SHAPE_GAP
-
-
-def test_empty_is_default():
+def test_empty_is_default() -> None:
     assert classify_question_shape("") == SHAPE_DEFAULT
     assert classify_question_shape("   ") == SHAPE_DEFAULT
 

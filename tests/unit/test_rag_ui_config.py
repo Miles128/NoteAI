@@ -23,6 +23,7 @@ def _restore_rag_settings():
         "rag_rerank_skip_score": config.rag_rerank_skip_score,
         "rag_dense_weight": config.rag_dense_weight,
         "rag_top_k": config.rag_top_k,
+        "rag_web_search_enabled": config.rag_web_search_enabled,
     }
     yield
     for key, value in snapshot.items():
@@ -57,3 +58,20 @@ def test_save_ui_config_clamps_rag_advanced_fields(monkeypatch: pytest.MonkeyPat
     assert config.rag_hyde_threshold == 0.0
     assert config.rag_rerank_skip_score == 1.0
     assert config.rag_top_k == 4
+
+
+def test_rag_web_search_default_on_and_toggleable(monkeypatch: pytest.MonkeyPatch, _restore_rag_settings) -> None:
+    from config.app_config import AppConfig
+
+    assert AppConfig().rag_web_search_enabled is True
+
+    monkeypatch.setattr(config, "save", lambda *args, **kwargs: (True, "ok"))
+    monkeypatch.setattr(config, "rag_web_search_enabled", True, raising=False)
+    handler = _handler()
+
+    assert handler._get_ui_config({})["rag_web_search_enabled"] is True
+
+    result = handler._save_ui_config({"rag_web_search_enabled": False})
+    assert result["success"] is True
+    assert config.rag_web_search_enabled is False
+    assert handler._get_ui_config({})["rag_web_search_enabled"] is False

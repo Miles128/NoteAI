@@ -18,7 +18,7 @@
     "build:desktop": "npm run build:tiptap"
   },
   "keywords": [],
-  "author": "",
+  "author": "Miles",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {

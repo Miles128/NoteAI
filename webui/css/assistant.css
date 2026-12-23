@@ -13,7 +13,7 @@
 }
 
 .ai-suggestion-chip {
-    font-size: 12px;
+    font-size: 14px;
     line-height: 1.4;
     padding: 4px 10px;
     border-radius: 999px;
@@ -41,7 +41,7 @@
     border: none;
     border-radius: 8px;
     background: var(--surface);
-    font-size: 12px;
+    font-size: 14px;
     color: var(--text-muted);
 }
 
@@ -81,7 +81,7 @@
 .ai-retrieval-badge {
     padding: 0 6px;
     border-radius: 8px;
-    font-size: 11px;
+    font-size: 13px;
     line-height: 1.5;
     border: 1px solid var(--border);
     color: var(--text-muted);
@@ -137,7 +137,7 @@
     border-radius: 6px;
     background: var(--bg);
     color: var(--text-muted);
-    font-size: 11px;
+    font-size: 13px;
     line-height: 1.5;
 }
 

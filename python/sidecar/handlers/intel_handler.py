@@ -194,6 +194,6 @@ class IntelHandler(BaseHandler):
         }
 
     def register_routes(self, router):
-        router.register("llm_rewrite_stream", self._llm_rewrite_stream)
+        router.register("llm_rewrite_stream", self._llm_rewrite_stream, slow=True)
         router.register("llm_rewrite_apply", self._llm_rewrite_apply)
         router.register("search_files", self._search_files)

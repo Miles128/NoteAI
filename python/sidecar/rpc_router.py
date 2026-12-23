@@ -42,10 +42,11 @@ class RpcHandler:
 
 class RpcRouter:
     _MAX_WORKERS = 8
-    # 慢池：长 LLM / embedding / 网络探测调用。与快池隔离，避免一个持续几分钟
-    # 的请求（如 resolve_cross_kind_merges）把 8 个快槽位占住，导致保存笔记、
-    # 读取目录等毫秒级 RPC 排队。
-    _SLOW_WORKERS = 2
+    # 慢池：长 LLM / embedding / 网络探测 / 包管理子进程调用。与快池隔离，避免持续
+    # 几分钟的请求（如 resolve_cross_kind_merges、uninstall_component、llm_rewrite_stream）
+    # 占住快槽位导致保存笔记、读取目录等毫秒级 RPC 排队。慢任务较多时也不能让 2 个慢槽位
+    # 全部被长任务占满而饿死其余慢请求，故保留 4 个慢槽位。
+    _SLOW_WORKERS = 4
 
     def __init__(self, send_response: Callable[[dict], None] | None = None):
         self._handlers: dict[str, RpcHandler] = {}

@@ -16,7 +16,7 @@ from utils.logger import logger
 class ConfigHandler(BaseHandler):
     def register_routes(self, router):
         router.register("get_api_config", self._get_api_config)
-        router.register("save_api_config", self._save_api_config)
+        router.register("save_api_config", self._save_api_config, slow=True)
         router.register("test_api_config", self._test_api_config, slow=True)
         router.register("get_ui_config", self._get_ui_config)
         router.register("save_ui_config", self._save_ui_config)

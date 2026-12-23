@@ -155,9 +155,12 @@ static ALLOWED_PYTHON_METHODS: &[&str] = &[
 /// RPC ack timeout. Long work (RAG chat, ingest) returns immediately and streams via python-event.
 fn rpc_timeout_secs(method: &str) -> u64 {
     match method {
-        // CLI 联网深度研究需多轮检索+打开网页核对，实测约 5-6 分钟；
-        // Python 侧硬超时 840s，此处留 60s 余量。
+        // 语义跨类合并为慢池同步批量 LLM 调用，给足批次执行预算。
         "resolve_cross_kind_merges" => 1800,
+        // Python subprocess timeout=300s，额外留 30s 清理与响应余量。
+        "uninstall_component" => 330,
+        // Python 侧先等 LLM 槽位（最多 60s）再跑流（最多 120s），另留 30s 余量。
+        "llm_rewrite_stream" => 210,
         "start_ingest" | "ensure_ingest" | "retry_ingest" | "rag_rebuild_index"
         | "cancel_ingest" => 120,
         _ => 60,
@@ -418,5 +421,19 @@ mod tests {
         let now = Instant::now();
         assert!(window_allows(&mut hits, now, 1, Duration::from_secs(60)));
         assert_eq!(hits.len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod timeout_tests {
+    use super::rpc_timeout_secs;
+
+    #[test]
+    fn slow_sync_methods_have_budget_above_python_timeouts() {
+        assert_eq!(rpc_timeout_secs("llm_rewrite_stream"), 210);
+        assert!(rpc_timeout_secs("llm_rewrite_stream") > 120 + 60);
+        assert_eq!(rpc_timeout_secs("uninstall_component"), 330);
+        assert!(rpc_timeout_secs("uninstall_component") > 300);
+        assert_eq!(rpc_timeout_secs("get_topic_tree"), 60);
     }
 }

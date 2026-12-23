@@ -57,7 +57,7 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["config*", "modules*", "prompts*", "sidecar*", "utils*", "tests*"]
+include = ["config*", "modules*", "prompts*", "sidecar*", "utils*"]
 
 # Maps import name `sidecar` → directory python/sidecar (Tauri sidecar package).
 [tool.setuptools.package-dir]

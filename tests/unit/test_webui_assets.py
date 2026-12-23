@@ -13,6 +13,7 @@ GENERATED_ASSETS = frozenset(
         "dist/main.js",
         "highlight.min.js",
         "js/storage.bundle.js",
+        "js/error-handler.bundle.js",
         "lib/tiptap-bundle.js",
     }
 )
@@ -64,6 +65,7 @@ def test_build_artifacts_are_gitignored_and_untracked() -> None:
         "webui/dist/main.js",
         "webui/highlight.min.js",
         "webui/js/storage.bundle.js",
+        "webui/js/error-handler.bundle.js",
         "webui/lib/tiptap-bundle.js",
         "webui/app/index.html",
         "webui/app/dist/main.js",
@@ -86,6 +88,9 @@ def test_build_artifacts_are_gitignored_and_untracked() -> None:
         check=True,
     )
     assert tracked.stdout.strip() == ""
+
+    gitignore_text = (ROOT / ".gitignore").read_text(encoding="utf-8")
+    assert "!webui/" not in gitignore_text
 
 
 def test_staged_frontend_is_self_contained() -> None:

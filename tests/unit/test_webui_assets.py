@@ -101,3 +101,17 @@ def test_staged_frontend_is_self_contained() -> None:
         if p.suffix == ".ts" or p.name in {"main.mjs", "package.json"}
     ]
     assert sources == []
+
+
+def test_removed_rpcs_stay_unwired() -> None:
+    removed = {
+        "rag_chat_with_actions",
+        "backfill_semantic_bidirectional",
+        "purge_weak_links",
+        "get_activity_log",
+    }
+    api_ts = (WEBUI / "js" / "api.ts").read_text(encoding="utf-8")
+    declared = set(re.findall(r"""method:\s*['"]([^'"]+)['"]""", api_ts))
+    assert declared.isdisjoint(removed)
+    assert _tauri_allowed_methods().isdisjoint(removed)
+    assert _registered_methods().isdisjoint(removed)

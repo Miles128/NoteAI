@@ -10,8 +10,6 @@ bricked every stored credential with no recovery path. Plaintext in a
 user-scoped 0700 directory is an explicit trade-off the product has accepted.
 """
 
-import base64
-import hashlib
 import logging
 import os
 import subprocess
@@ -173,54 +171,3 @@ def load_api_key() -> str:
         _log.info("已从 macOS Keychain 迁移 API key 到本地凭据文件")
         return legacy_key
     return ""
-
-
-def _credential_filename(service: str, account: str) -> str:
-    safe_service = base64.urlsafe_b64encode(hashlib.sha256(service.encode()).digest()).decode()[:16]
-    safe_account = base64.urlsafe_b64encode(hashlib.sha256(account.encode()).digest()).decode()[:16]
-    return f"cred_{safe_service}_{safe_account}.dat"
-
-
-def _credential_fallback_path(service: str, account: str) -> Path:
-    return _credentials_dir() / _credential_filename(service, account)
-
-
-def _legacy_credential_fallback_path(service: str, account: str) -> Path:
-    return _app_data_dir() / _credential_filename(service, account)
-
-
-def store_credential(service: str, account: str, value: str) -> bool:
-    """Store an arbitrary credential in the application directory."""
-    if not value:
-        return False
-    current = _credential_fallback_path(service, account)
-    written = _atomic_write(current, value, ".cred_")
-    if written:
-        _delete_path(_legacy_credential_fallback_path(service, account))
-    return written
-
-
-def load_credential(service: str, account: str) -> str:
-    """Load an arbitrary credential from the application directory."""
-    return _load_with_migration(
-        _credential_fallback_path(service, account),
-        _legacy_credential_fallback_path(service, account),
-        ".cred_",
-    )
-
-
-def delete_credential(service: str, account: str) -> bool:
-    """Delete an arbitrary credential from current and legacy file locations."""
-    current_deleted = _delete_path(_credential_fallback_path(service, account))
-    legacy_deleted = _delete_path(_legacy_credential_fallback_path(service, account))
-    return current_deleted and legacy_deleted
-
-
-def is_keyring_available() -> bool:
-    """Compatibility API: OS keyrings are intentionally disabled."""
-    return False
-
-
-def keyring_status() -> str:
-    """Compatibility API describing the configured storage backend."""
-    return "disabled: using plaintext application directory"

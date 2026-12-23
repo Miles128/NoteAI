@@ -37,16 +37,6 @@ def _safe_topic_path(topic: str) -> str:
     return "/".join(safe_parts)
 
 
-def get_organized_topic_dir(topic: str) -> Path | None:
-    workspace = config.workspace_path
-    if not workspace:
-        return None
-    safe = _safe_topic_path(topic)
-    if not safe:
-        return None
-    return Path(workspace) / config.ABSTRACT_FOLDER / safe
-
-
 def get_survey_path(topic: str) -> Path | None:
     if not topic:
         return None
@@ -237,43 +227,6 @@ def _add_survey_frontmatter(topic: str, content: str) -> str:
     return f"---\n{fm_str}\n---\n\n{content}"
 
 
-def fix_existing_survey_topics() -> dict:
-    workspace = config.workspace_path
-    if not workspace:
-        return {"success": False, "message": "未设置工作区"}
-
-    workspace_path = Path(workspace)
-    fixed = 0
-    skipped = 0
-
-    for md_file in workspace_path.rglob("*.md"):
-        if md_file.name.startswith("."):
-            continue
-        if not (md_file.name.endswith("_综述.md") or md_file.name.endswith("综述.md")):
-            continue
-        try:
-            text = md_file.read_text(encoding="utf-8")
-            fm, body = parse_frontmatter(text)
-
-            stem = md_file.stem
-            topic_name = re.sub(r"[_\s]*综述$", "", stem).strip()
-            if not topic_name:
-                skipped += 1
-                continue
-
-            if fm and fm.get("topic") == topic_name:
-                skipped += 1
-                continue
-
-            new_content = _add_survey_frontmatter(topic_name, body.strip())
-            atomic_write_text(md_file, new_content)
-            fixed += 1
-        except Exception:
-            skipped += 1
-
-    return {"success": True, "fixed": fixed, "skipped": skipped}
-
-
 def generate_new_survey(topic: str, notes: list[dict], on_chunk=None) -> dict:
     from prompts import CASCADE_SURVEY_NEW_PROMPT
     from utils.llm_utils import APIConfigError, check_api_config
@@ -365,95 +318,3 @@ def append_changelog(message: str):
 
     with _changelog_lock:
         append_log("cascade", message)
-
-
-def get_changelog(limit: int = 50) -> list[dict]:
-    from utils.workspace_log import parse_log_entries
-
-    rows = parse_log_entries(limit)
-    return [
-        {
-            "timestamp": f"{row.get('date', '')} {row.get('time', '')}".strip(),
-            "message": row.get("msg", ""),
-        }
-        for row in rows
-    ]
-
-
-def check_and_generate_surveys(on_progress=None) -> dict:
-    workspace = config.workspace_path
-    if not workspace:
-        return {"success": False, "message": "未设置工作区"}
-
-    from utils.wiki_store import parse_wiki_headings
-
-    headings = parse_wiki_headings()
-    if not headings:
-        return {"success": True, "checked": 0, "generated": 0, "skipped": 0, "message": "没有找到任何主题"}
-
-    survey_status = _read_survey_status_from_wiki()
-
-    total = len(headings)
-    generated = 0
-    skipped = 0
-    survey_skipped = 0
-    errors = []
-
-    for i, h in enumerate(headings):
-        topic = h["name"]
-        if on_progress:
-            on_progress(i, total, f"检查主题「{topic}」...")
-
-        if topic in ("AI 指南书",):
-            skipped += 1
-            continue
-
-        is_on = survey_status.get(topic, True)
-        if not is_on:
-            survey_skipped += 1
-            continue
-
-        survey_path = get_survey_path(topic)
-        if survey_path and survey_path.exists():
-            skipped += 1
-            continue
-
-        notes = collect_topic_notes(topic)
-        if not notes:
-            skipped += 1
-            append_changelog(f"主题「{topic}」暂无笔记，跳过综述生成")
-            continue
-
-        ensure_topic_folder(topic)
-
-        if on_progress:
-            on_progress(i, total, f"正在为「{topic}」生成综述...")
-
-        result = generate_new_survey(topic, notes)
-        if result.get("success"):
-            generated += 1
-            append_changelog(
-                f"补生成综述: {config.ABSTRACT_FOLDER}/{_safe_topic_path(topic)}/{_safe_topic_segment(topic.rsplit(TOPIC_SEP, maxsplit=1)[-1])}_综述.md"
-            )
-        else:
-            errors.append({"topic": topic, "error": result.get("message", "未知错误")})
-
-    if on_progress:
-        on_progress(
-            total, total, f"完成：检查 {total} 个主题，生成 {generated} 篇综述，跳过 {survey_skipped} 篇（已关闭）"
-        )
-
-    return {
-        "success": True,
-        "checked": total,
-        "generated": generated,
-        "skipped": skipped,
-        "survey_skipped": survey_skipped,
-        "errors": errors,
-    }
-
-
-def _read_survey_status_from_wiki() -> dict:
-    from sidecar.wiki_utils import get_survey_status
-
-    return get_survey_status()

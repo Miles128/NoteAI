@@ -407,7 +407,7 @@ def call_llm_raw(
 
     disable_thinking：None=跟随全局 config.disable_thinking；
     True/False=强制禁用/启用推理模式（仅对 deepseek.com 生效）。
-    判断类任务（命题真伪核查等）应显式传 False 走 reasoning。
+    判断类任务（分类/核查等）可显式传 False 走 reasoning。
     """
     if not prompt_text:
         return ""
@@ -439,7 +439,7 @@ def call_llm_raw_stream(
     """流式原始文本 LLM 调用，通过 chunk_callback(token) 推送每个 token。带重试。
 
     disable_thinking：None=跟随全局 config.disable_thinking；
-    判断类任务（命题真伪核查等）应显式传 False 走 reasoning。
+    判断类任务（分类/核查等）可显式传 False 走 reasoning。
     tools / response_meta：声明 provider 服务端工具并收集响应扩展字段
     （如 DeepSeek 的 annotations / server_tool_calls）。
     """
@@ -640,25 +640,6 @@ def _classify_api_error(error_msg: str, api_base: str, model_name: str) -> str:
     return f"API 连接失败：{error_msg}"
 
 
-def _normalize_api_base(api_base: str) -> str:
-    """规范化 API Base URL"""
-    if not api_base:
-        return "https://api.openai.com/v1"
-
-    api_base = api_base.strip()
-
-    if not api_base.startswith("http://") and not api_base.startswith("https://"):
-        api_base = "https://" + api_base
-
-    if not api_base.endswith("/v1") and not api_base.endswith("/v1/"):
-        if api_base.endswith("/"):
-            api_base = api_base + "v1"
-        else:
-            api_base = api_base + "/v1"
-
-    return api_base
-
-
 def test_api_connection(
     api_key: str, api_base: str, model_name: str, disable_thinking: bool | None = None
 ) -> tuple[bool, str]:
@@ -789,33 +770,6 @@ def compress_with_llm(content: str, compression_level: str = "medium") -> str:
         return content
 
 
-def check_content_within_context(
-    content: str,
-    max_context_tokens: int | None = None,
-    model_name: str | None = None,
-) -> tuple:
-    """检查内容是否在上下文窗口内，超出时经 LLM 摘要/压缩/截断处理。
-
-    从 AppConfig 迁移而来的内容处理职责。未显式传入的预算/模型参数
-    从全局 config 单例读取，保持与原实现一致的行为。
-    """
-    from config import config
-
-    budget = config.max_context_tokens if max_context_tokens is None else max_context_tokens
-    model = config.model_name if model_name is None else model_name
-
-    estimated_tokens = _estimate_tokens(content, model)
-
-    if estimated_tokens <= budget:
-        return (True, estimated_tokens, content)
-
-    processed_content, _was_summarized, _was_truncated, final_tokens = process_content_with_llm(
-        content, max_tokens=budget, model_name=model
-    )
-
-    return (False, final_tokens, processed_content)
-
-
 def process_content_with_llm(content: str, max_tokens: int = 131072, model_name: str = "gpt-4") -> tuple:
     """使用LLM智能处理内容，当超出上下文限制时进行摘要、压缩、截断"""
     estimated_tokens = _estimate_tokens(content, model_name)
@@ -853,19 +807,6 @@ def process_content_with_llm(content: str, max_tokens: int = 131072, model_name:
     truncated_tokens = _estimate_tokens(truncated_content, model_name)
     logger.info(f"策略性截断完成，最终{truncated_tokens} tokens")
     return (truncated_content, True, True, truncated_tokens)
-
-
-def rewrite_with_llm(content: str) -> str:
-    if not content or not content.strip():
-        return content
-
-    is_valid, error_msg = check_api_config()
-    if not is_valid:
-        raise APIConfigError(error_msg)
-
-    from prompts import LLM_REWRITE_PROMPT
-
-    return call_llm(LLM_REWRITE_PROMPT, temperature=0.3, content=content)
 
 
 def rewrite_with_llm_stream(content: str, chunk_callback=None):

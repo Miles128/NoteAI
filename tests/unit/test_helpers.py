@@ -1,5 +1,3 @@
-from unittest.mock import patch
-
 import pytest
 
 from utils.helpers import (
@@ -60,34 +58,26 @@ def test_default_max_context_tokens() -> None:
     assert AppConfig().max_context_tokens == 128000
 
 
-@pytest.mark.parametrize(("limit", "expected"), [(131072, True), (500, False), (2000000, False)])
-def test_validate_context_config(limit: int, expected: bool) -> None:
-    from config.settings import AppConfig
-
-    assert AppConfig(max_context_tokens=limit).validate_context_config() is expected
-
-
-def test_check_content_within_limit() -> None:
-    from utils.llm_utils import check_content_within_context
+def test_process_content_within_limit() -> None:
+    from utils.llm_utils import process_content_with_llm
 
     content = "This is a short test content"
-    is_within, _tokens, result = check_content_within_context(content, max_context_tokens=131072)
-    assert is_within is True
+    result, was_summarized, was_truncated, _tokens = process_content_with_llm(content, max_tokens=131072)
+    assert was_summarized is False
+    assert was_truncated is False
     assert result == content
 
 
-def test_check_content_truncation() -> None:
-    from utils.llm_utils import check_content_within_context
+def test_process_content_summarizes_when_over_limit(monkeypatch) -> None:
+    from utils.llm_utils import process_content_with_llm
 
-    content = "A" * 10000
-    with patch(
-        "utils.llm_utils.process_content_with_llm",
-        return_value=("truncated summary", True, True, 400),
-    ):
-        is_within, tokens, result = check_content_within_context(content, max_context_tokens=1000, model_name="gpt-4")
-    assert is_within is False
-    assert tokens < 1000
-    assert result != content
+    monkeypatch.setattr("utils.llm_utils.summarize_with_llm", lambda _c, target_ratio: "压缩后的短摘要")
+    result, was_summarized, was_truncated, _tokens = process_content_with_llm(
+        "A" * 10000, max_tokens=1000, model_name="gpt-4"
+    )
+    assert was_summarized is True
+    assert was_truncated is False
+    assert result == "压缩后的短摘要"
 
 
 def test_smart_truncate_short_text() -> None:

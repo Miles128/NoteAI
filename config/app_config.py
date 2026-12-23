@@ -119,41 +119,6 @@ class AppConfig:
         # GIL and intentionally left unlocked.
         self._lock = threading.RLock()
 
-    def is_workspace_set(self) -> bool:
-        if not self.workspace_path:
-            return False
-        return Path(self.workspace_path).exists()
-
-    def get_notes_folder(self) -> str:
-        if not self.workspace_path:
-            return ""
-        return str(Path(self.workspace_path) / NOTES_FOLDER)
-
-    def get_organized_folder(self) -> str:
-        if not self.workspace_path:
-            return ""
-        return str(Path(self.workspace_path) / ABSTRACT_FOLDER)
-
-    def get_raw_folder(self) -> str:
-        if not self.workspace_path:
-            return ""
-        return str(Path(self.workspace_path) / RAW_FOLDER)
-
-    def get_books_folder(self) -> str:
-        if not self.workspace_path:
-            return ""
-        return str(Path(self.workspace_path) / BOOKS_FOLDER)
-
-    def get_workspace_app_folder(self) -> str:
-        if not self.workspace_path:
-            return ""
-        return str(Path(self.workspace_path) / WORKSPACE_APP_FOLDER)
-
-    def get_rag_index_folder(self) -> str:
-        if not self.workspace_path:
-            return ""
-        return str(Path(self.workspace_path) / WORKSPACE_APP_FOLDER / RAG_INDEX_FOLDER)
-
     def setup_workspace_folders(self) -> tuple[bool, str]:
         if not self.workspace_path:
             return False, "工作文件夹路径未设置"
@@ -185,26 +150,6 @@ class AppConfig:
             return False, "创建文件夹失败：没有写入权限"
         except Exception as e:
             return False, f"创建文件夹失败：{str(e)}"
-
-    def validate_api_config(self) -> bool:
-        from utils.helpers import validate_api_key
-
-        if not validate_api_key(self.api_key):
-            return False
-        if not self.api_base or not self.api_base.strip():
-            return False
-        if not self.model_name or not self.model_name.strip():
-            return False
-        if not (0.0 <= self.temperature <= 2.0):
-            return False
-        if self.max_tokens < 100 or self.max_tokens > 128000:
-            return False
-        return True
-
-    def validate_context_config(self) -> bool:
-        if self.max_context_tokens < 1000 or self.max_context_tokens > 1000000:
-            return False
-        return True
 
     @classmethod
     def load_from_file(cls, config_path: str | None = None) -> "AppConfig":

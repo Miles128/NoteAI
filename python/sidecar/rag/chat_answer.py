@@ -163,7 +163,7 @@ def answer_without_retrieval(handler, question: str, compressed_history: str, *,
         cls._record_error(f"LLM错误: {e}")
         return handler._fail_rag(str(e))
 
-    citations = []
+    citations: list[dict] = []
     if intent == "web":
         if native_web and native_meta:
             answer, citations = apply_deepseek_web_annotations(

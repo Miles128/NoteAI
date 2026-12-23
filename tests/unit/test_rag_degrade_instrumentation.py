@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
+import socket
+
 import pytest
 from sidecar.rag import degrade_stats, index_query, reranker, web_search
 from sidecar.rag.chat_support import _session_topic_anchors
 
 
 @pytest.fixture(autouse=True)
-def _reset_stats():
+def _reset_stats(monkeypatch):
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda _host, port, *_a, **_kw: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port or 443))],
+    )
     degrade_stats.reset()
     yield
     degrade_stats.reset()

@@ -43,7 +43,7 @@ def test_fetch_web_sources_filters_and_truncates(monkeypatch) -> None:
     monkeypatch.setattr(
         web_augment,
         "search_and_fetch",
-        lambda _query, max_pages=2: [
+        lambda _query, max_pages=2, strict=False: [
             {"url": "", "title": "无链接", "content": "跳过"},
             {"url": "https://example.com/a", "title": "A", "content": long_content},
             {"url": "https://example.com/a", "title": "A 重复", "content": "重复"},
@@ -356,3 +356,66 @@ def test_selection_rag_route_does_not_auto_search_web(monkeypatch, tmp_path) -> 
 
     assert result["success"] is True
     assert called == []
+
+
+def test_fetch_web_sources_raises_when_all_engines_fail(monkeypatch) -> None:
+    from sidecar.rag import web_search
+
+    for name in ("bing_search", "duckduckgo_search", "baidu_search"):
+        monkeypatch.setattr(web_search, name, lambda *_a, **_kw: (_ for _ in ()).throw(RuntimeError("net down")))
+
+    with pytest.raises(RuntimeError, match="net down"):
+        web_augment.fetch_web_sources("最新进展")
+
+
+def test_answer_with_rag_marks_web_degraded_in_retrieval_debug(monkeypatch, tmp_path) -> None:
+    from sidecar.rag import degrade_stats
+
+    degrade_stats.reset()
+    config.workspace_path = str(tmp_path)
+    monkeypatch.setattr(config, "rag_web_search_enabled", True, raising=False)
+    events: list = []
+    handler = _handler(events)
+
+    monkeypatch.setattr(
+        "sidecar.rag.retriever.retrieve",
+        lambda *_args, **_kwargs: {
+            "results": [{"content": "本地", "file_path": "Notes/a.md", "file_name": "a.md", "score": 0.8}],
+            "retrieval_debug": {},
+        },
+    )
+    monkeypatch.setattr(
+        "sidecar.rag.chat_answer.fetch_web_sources",
+        lambda _q: (_ for _ in ()).throw(RuntimeError("search backend down")),
+    )
+    monkeypatch.setattr("utils.llm_utils.call_llm_raw_stream", lambda *_a, **_kw: "本地回答")
+
+    result = handler._answer_with_rag({}, "某个问题", "")
+
+    assert result["success"] is True
+    meta = [e for e in events if e.get("result", {}).get("type") == "rag_retrieval"][0]["result"]["data"]
+    assert "web_search" in meta["degraded"]
+    assert "web_search" in meta["retrieval_debug"]["degraded"]
+    assert degrade_stats.snapshot()["web_search"]["count"] == 1
+    degrade_stats.reset()
+
+
+def test_selection_web_client_search_filters_uncited_citations(monkeypatch) -> None:
+    monkeypatch.setattr("sidecar.rag.rag_config.deepseek_web_search_available", lambda: False)
+    monkeypatch.setattr(
+        "sidecar.rag.web_search.search_and_fetch",
+        lambda *_a, **_kw: [
+            {"title": "网页一", "url": "https://example.com/1", "content": "内容一"},
+            {"title": "网页二", "url": "https://example.com/2", "content": "内容二"},
+        ],
+    )
+    monkeypatch.setattr("utils.llm_utils.call_llm_raw_stream", lambda *_a, **_kw: "只引用第一篇 [1]。")
+    events: list = []
+    handler = _handler(events)
+
+    result = handler._answer_without_retrieval("选中术语", "", intent="web")
+
+    assert result["success"] is True
+    done = [e["result"] for e in events if e.get("result", {}).get("type") == "rag_chat_done"][0]
+    assert len(done["citations"]) == 1
+    assert done["citations"][0]["index"] == 1

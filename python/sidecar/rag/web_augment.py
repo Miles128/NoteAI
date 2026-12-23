@@ -5,10 +5,7 @@ from __future__ import annotations
 import re
 from urllib.parse import urlparse
 
-from sidecar.rag import degrade_stats
 from sidecar.rag.web_search import search_and_fetch
-from utils.error_handler import log_exception
-from utils.logger import logger
 
 MAX_WEB_SOURCES = 2
 MAX_WEB_CONTENT_CHARS = 1200
@@ -85,16 +82,11 @@ def _web_citation(index: int, title: str, url: str) -> dict:
 
 
 def fetch_web_sources(question: str, *, max_sources: int = MAX_WEB_SOURCES) -> list[dict]:
-    """联网搜索问题并返回去重后的网页结果；失败时降级为空列表。"""
+    """联网搜索问题并返回去重后的网页结果；引擎全部失败时抛给调用方统一记降级。"""
     query = (question or "").strip()
     if not query or not should_search_web(query):
         return []
-    try:
-        rows = search_and_fetch(query, max_pages=max_sources)
-    except Exception as e:
-        degrade_stats.record("web_search", e)
-        log_exception("[rag/web_augment] search failed", e, level="warning", logger=logger)
-        return []
+    rows = search_and_fetch(query, max_pages=max_sources, strict=True)
 
     results: list[dict] = []
     seen: set[str] = set()

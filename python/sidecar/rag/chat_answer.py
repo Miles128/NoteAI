@@ -124,7 +124,8 @@ def answer_without_retrieval(
             try:
                 web_results = search_and_fetch(question)
             except Exception as e:
-                logger.warning(f"[rag/web] search failed: {e}")
+                degrade_stats.record("web_search", e)
+                log_exception("[rag/web_augment] selection web search failed", e, level="warning", logger=logger)
 
             web_context_parts = []
             for idx, r in enumerate(web_results, 1):
@@ -191,7 +192,16 @@ def answer_without_retrieval(
                 for i, result in enumerate(web_results, 1)
                 if result.get("url")
             ]
+            answer = handler._normalize_citations(answer, citations)
+            citations = handler._cited_sources(answer, citations)
     return handler._finish_chat(question, answer, citations=citations, answer_prefix=answer_prefix)
+
+
+def _mark_web_search_degraded(retrieval_debug: dict | None) -> None:
+    if isinstance(retrieval_debug, dict):
+        degraded = retrieval_debug.setdefault("degraded", [])
+        if isinstance(degraded, list) and "web_search" not in degraded:
+            degraded.append("web_search")
 
 
 def _note_injection_failure(retrieval_debug: dict | None, channel: str, error: Exception) -> None:
@@ -496,9 +506,11 @@ def answer_with_rag(
         try:
             web_results = web_future.result(timeout=_WEB_SEARCH_WAIT_SECONDS) or []
         except FutureTimeoutError as e:
+            _mark_web_search_degraded(retrieval_debug)
             degrade_stats.record("web_search", e)
             log_exception("[rag/web_augment] web search timed out", e, level="warning", logger=logger)
         except Exception as e:
+            _mark_web_search_degraded(retrieval_debug)
             degrade_stats.record("web_search", e)
             log_exception("[rag/web_augment] web search failed", e, level="warning", logger=logger)
 

@@ -33,7 +33,7 @@ class KimiAgent(BaseCliAgent):
         ]
         if os.name == "nt":
             candidates.insert(0, Path(os.environ.get("USERPROFILE", "")) / ".kimi-code" / "credentials")
-        return any(p.is_file() for p in candidates if p.is_file() or p.exists())
+        return any(p.is_file() for p in candidates)
 
     def has_api_key(self) -> bool:
         """环境变量 key 或 kimi 已保存的登录凭据，满足其一即可。"""
@@ -56,6 +56,8 @@ class KimiAgent(BaseCliAgent):
             args.append("-C")
         if skip_permissions:
             args.append("-y")
+        if model:
+            args += ["-m", model]
         scoped = append_workspace_boundary(
             prompt,
             workspace,

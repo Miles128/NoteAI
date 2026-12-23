@@ -1,4 +1,4 @@
-"""CLI Agent Handler — 桥接第三方 CLI agent（claude/opencode/codex/gemini/kimi）。
+"""CLI Agent Handler — 桥接第三方 CLI agent（opencode/codex/gemini/kimi）。
 
 提供 RPC 路由：
 1. list_cli_agents — 列出可用 agent 及安装状态
@@ -38,6 +38,7 @@ class CliAgentHandler(BaseHandler):
         workspace_path = params.get("workspace_path") or ""
         new_session = bool(params.get("new_session"))
         model = (params.get("model") or "").strip() or None
+        skip_permissions = params.get("skip_permissions") if isinstance(params.get("skip_permissions"), bool) else True
 
         if not agent_id:
             return {"success": False, "message": "必须指定 agent_id"}
@@ -93,6 +94,7 @@ class CliAgentHandler(BaseHandler):
                     send_event=send_event,
                     new_session=new_session,
                     model=model,
+                    skip_permissions=skip_permissions,
                 )
 
                 if not result.get("success"):

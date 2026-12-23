@@ -42,14 +42,7 @@ from sidecar.rpc_router import RpcRouter
 from sidecar.wiki_utils import (
     sync_wiki_with_files,
 )
-from sidecar.workspace_watcher import (
-    WATCHED_WORKSPACE_SUFFIXES,
-    WorkspaceWatcher,
-    is_hidden_or_ignored,
-    is_relevant_workspace_change,
-    rel_parts,
-    workspace_change_affects_wiki,
-)
+from sidecar.workspace_watcher import WATCHED_WORKSPACE_SUFFIXES, WorkspaceWatcher
 from utils.error_handler import log_exception
 from utils.fulltext_index import fulltext_index
 from utils.logger import logger
@@ -360,34 +353,11 @@ class SidecarServer(PathHelpersMixin):
     def _do_cascade_survey_update(self, topic):
         return self._topics_handler._do_cascade_survey_update(topic)
 
-    @staticmethod
-    def _rel_parts(file_path: str | Path) -> tuple[str, ...]:
-        return rel_parts(file_path)
-
-    @staticmethod
-    def _is_hidden_or_ignored(parts: tuple[str, ...]) -> bool:
-        return is_hidden_or_ignored(parts)
-
-    def _is_relevant_workspace_change(self, file_path, is_directory=False):
-        return is_relevant_workspace_change(file_path, is_directory=is_directory)
-
-    def _workspace_change_affects_wiki(self, change_type, file_path, src_path=None, is_directory=False):
-        return workspace_change_affects_wiki(change_type, file_path, src_path, is_directory=is_directory)
-
-    def _track_watcher_path(self, file_path: str | None) -> None:
-        self.watcher.track_path(file_path)
-
-    def _on_workspace_file_changed(self, change_type, file_path, src_path=None, is_directory=False):
-        self.watcher.on_file_changed(change_type, file_path, src_path=src_path, is_directory=is_directory)
-
     def _auto_process_md_file(self, file_path):
         return self.watcher.auto_process_md_file(file_path)
 
     def _auto_convert_new_file(self, file_path):
         self.watcher.auto_convert_new_file(file_path)
-
-    def _emit_workspace_change(self, generation: int):
-        self.watcher.emit_workspace_change(generation)
 
     def _handle_watched_folder_files(self, files: list[str]):
         """监控目录新增文件/手动扫描后的统一入库入口。"""
@@ -398,12 +368,6 @@ class SidecarServer(PathHelpersMixin):
             file_converter=self.file_converter,
             send_response=self._send_response,
         )
-
-    @staticmethod
-    def _import_markdown_file(src: Path, notes_dir: Path) -> dict:
-        from sidecar.folder_import import import_markdown_file
-
-        return import_markdown_file(src, notes_dir)
 
     def handle_request(self, request):
         self._router.handle(request)

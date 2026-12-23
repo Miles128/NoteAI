@@ -17,6 +17,7 @@ from sidecar.handlers.workspace_handler import WorkspaceHandler
 from sidecar.paths import find_file_by_name_in_workspace, resolve_workspace_path
 from sidecar.rag.index import _rag_index_dir
 from sidecar.server import WATCHED_WORKSPACE_SUFFIXES, SidecarServer
+from sidecar.workspace_watcher import is_relevant_workspace_change, workspace_change_affects_wiki
 
 from config import config
 from config.constants import TOPIC_SEP
@@ -114,22 +115,18 @@ class TestWorkspaceTree:
         assert "wiki" in root_names
 
     def test_workspace_watcher_treats_topic_directory_deletion_as_relevant(self, workspace: Path) -> None:
-        server = SidecarServer.__new__(SidecarServer)
-
-        assert server._is_relevant_workspace_change(workspace / "Notes" / "主题", is_directory=True)
-        assert not server._is_relevant_workspace_change(workspace / ".trash" / "主题", is_directory=True)
-        assert not server._is_relevant_workspace_change(workspace / "wiki" / "主题", is_directory=True)
-        assert not server._is_relevant_workspace_change(workspace / WORKSPACE_APP_FOLDER, is_directory=True)
+        assert is_relevant_workspace_change(workspace / "Notes" / "主题", is_directory=True)
+        assert not is_relevant_workspace_change(workspace / ".trash" / "主题", is_directory=True)
+        assert not is_relevant_workspace_change(workspace / "wiki" / "主题", is_directory=True)
+        assert not is_relevant_workspace_change(workspace / WORKSPACE_APP_FOLDER, is_directory=True)
 
     def test_workspace_watcher_syncs_wiki_for_external_note_deletions(self, workspace: Path) -> None:
-        server = SidecarServer.__new__(SidecarServer)
-
         note_path = workspace / "Notes" / "主题" / "文件.md"
-        assert server._workspace_change_affects_wiki("deleted", note_path, is_directory=False)
-        assert server._workspace_change_affects_wiki("deleted", workspace / "Notes" / "主题", is_directory=True)
-        assert not server._workspace_change_affects_wiki("modified", note_path, is_directory=False)
-        assert not server._workspace_change_affects_wiki("deleted", workspace / "wiki" / "WIKI.md", is_directory=False)
-        assert not server._workspace_change_affects_wiki(
+        assert workspace_change_affects_wiki("deleted", note_path, is_directory=False)
+        assert workspace_change_affects_wiki("deleted", workspace / "Notes" / "主题", is_directory=True)
+        assert not workspace_change_affects_wiki("modified", note_path, is_directory=False)
+        assert not workspace_change_affects_wiki("deleted", workspace / "wiki" / "WIKI.md", is_directory=False)
+        assert not workspace_change_affects_wiki(
             "deleted", workspace / WORKSPACE_APP_FOLDER / "log.md", is_directory=False
         )
 

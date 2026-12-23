@@ -90,7 +90,14 @@ def _start_web_search(question: str) -> Future:
     return future
 
 
-def answer_without_retrieval(handler, question: str, compressed_history: str, *, intent: str = "general") -> dict:
+def answer_without_retrieval(
+    handler,
+    question: str,
+    compressed_history: str,
+    *,
+    intent: str = "general",
+    answer_prefix: str = "",
+) -> dict:
     cls = type(handler)
     from prompts import ASSISTANT_PERSONA_PROMPT, RAG_ASSISTANT_NO_CONTEXT_PROMPT, RAG_ASSISTANT_WEB_PROMPT
     from utils.llm_utils import APIConfigError, call_llm_raw_stream
@@ -184,7 +191,7 @@ def answer_without_retrieval(handler, question: str, compressed_history: str, *,
                 for i, result in enumerate(web_results, 1)
                 if result.get("url")
             ]
-    return handler._finish_chat(question, answer, citations=citations)
+    return handler._finish_chat(question, answer, citations=citations, answer_prefix=answer_prefix)
 
 
 def _note_injection_failure(retrieval_debug: dict | None, channel: str, error: Exception) -> None:
@@ -197,7 +204,15 @@ def _note_injection_failure(retrieval_debug: dict | None, channel: str, error: E
     log_exception(f"[rag/{channel}] injection failed", error, level="warning", logger=logger)
 
 
-def answer_with_rag(handler, params, question: str, compressed_history: str, *, intent: str = "workspace") -> dict:
+def answer_with_rag(
+    handler,
+    params,
+    question: str,
+    compressed_history: str,
+    *,
+    intent: str = "workspace",
+    answer_prefix: str = "",
+) -> dict:
     cls = type(handler)
     from prompts import RAG_CHAT_PROMPT
     from sidecar.rag.retriever import retrieve as vector_retrieve
@@ -582,4 +597,9 @@ def answer_with_rag(handler, params, question: str, compressed_history: str, *, 
     # 先归一化引用写法【1】/ [1,2] → [1][2]，再筛出真正被引用的来源；
     # 否则 _cited_sources 识别不到全角引用，会把引用列表整段丢掉。
     answer = handler._normalize_citations(answer, citations)
-    return handler._finish_chat(question, answer, citations=handler._cited_sources(answer, citations))
+    return handler._finish_chat(
+        question,
+        answer,
+        citations=handler._cited_sources(answer, citations),
+        answer_prefix=answer_prefix,
+    )

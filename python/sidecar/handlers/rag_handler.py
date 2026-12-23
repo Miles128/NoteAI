@@ -299,7 +299,7 @@ class RagHandler(BaseHandler):
 
     def _answer_selection_lookup(self, params, selection: str) -> dict:
         """Stream a quick explanation first, then append evidence from the selected route."""
-        from utils.llm_utils import APIConfigError, call_llm_raw_stream
+        from utils.llm_utils import call_llm_raw_stream
 
         if not config.ai_writing_enabled:
             return {"success": False, "message": "AI 划词解释已关闭。请在 设置 → AI 功能 中开启"}
@@ -314,19 +314,23 @@ class RagHandler(BaseHandler):
         try:
             batcher = RagChatChunkBatcher(self._send_response)
             try:
-                call_llm_raw_stream(prompt, temperature=0.3, chunk_callback=batcher.append)
+                quick_answer = call_llm_raw_stream(prompt, temperature=0.3, chunk_callback=batcher.append)
             finally:
                 batcher.flush()
-        except (APIConfigError, Exception) as e:
+        except Exception as e:
             return self._fail_rag(str(e))
 
-        # 划词路由：仅尊重显式 UI 覆盖；auto 与主对话一致默认走知识库。
+        prefix = (quick_answer or "").strip()
         requested_route = params.get("selection_route", "auto")
         if requested_route == "web":
-            self._send_chat_chunk("\n\n---\n\n### 联网补充\n\n")
-            return self._answer_without_retrieval(selection, "", intent="web")
-        self._send_chat_chunk("\n\n---\n\n### 知识库补充\n\n")
-        return self._answer_with_rag(params, selection, "")
+            divider = "\n\n---\n\n### 联网补充\n\n"
+            self._send_chat_chunk(divider)
+            answer_prefix = f"{prefix}{divider}" if prefix else ""
+            return self._answer_without_retrieval(selection, "", intent="web", answer_prefix=answer_prefix)
+        divider = "\n\n---\n\n### 知识库补充\n\n"
+        self._send_chat_chunk(divider)
+        answer_prefix = f"{prefix}{divider}" if prefix else ""
+        return self._answer_with_rag(params, selection, "", answer_prefix=answer_prefix)
 
     def _send_chat_chunk(self, token: str) -> None:
         self._send_response(
@@ -336,7 +340,14 @@ class RagHandler(BaseHandler):
             }
         )
 
-    def _finish_chat(self, question: str, answer: str, citations: list | None = None) -> dict:
+    def _finish_chat(
+        self,
+        question: str,
+        answer: str,
+        citations: list | None = None,
+        *,
+        answer_prefix: str = "",
+    ) -> dict:
         display_answer, suggestions = RagHandler._strip_suggestions_sentinel(answer)
         display_answer = RagHandler._normalize_citations(display_answer, citations)
         if not suggestions and citations:
@@ -345,6 +356,7 @@ class RagHandler(BaseHandler):
         if not display_answer.strip():
             return self._fail_rag("AI 未生成回复")
 
+        full_answer = f"{answer_prefix}{display_answer}" if answer_prefix else display_answer
         RagHandler._clear_error_reset()
 
         self._send_response(
@@ -352,20 +364,35 @@ class RagHandler(BaseHandler):
                 "id": "event",
                 "result": {
                     "type": "rag_chat_done",
-                    "answer": display_answer,
+                    "answer": full_answer,
                     "suggestions": suggestions,
                     "citations": citations or [],
                     "citation_quality": self._citation_quality(citations),
                 },
             }
         )
-        return {"success": True, "suggestions": suggestions}
+        return {"success": True, "answer": full_answer, "suggestions": suggestions}
 
-    def _answer_without_retrieval(self, question: str, compressed_history: str, *, intent: str = "general") -> dict:
-        return answer_without_retrieval(self, question, compressed_history, intent=intent)
+    def _answer_without_retrieval(
+        self,
+        question: str,
+        compressed_history: str,
+        *,
+        intent: str = "general",
+        answer_prefix: str = "",
+    ) -> dict:
+        return answer_without_retrieval(self, question, compressed_history, intent=intent, answer_prefix=answer_prefix)
 
-    def _answer_with_rag(self, params, question: str, compressed_history: str, *, intent: str = "workspace") -> dict:
-        return answer_with_rag(self, params, question, compressed_history, intent=intent)
+    def _answer_with_rag(
+        self,
+        params,
+        question: str,
+        compressed_history: str,
+        *,
+        intent: str = "workspace",
+        answer_prefix: str = "",
+    ) -> dict:
+        return answer_with_rag(self, params, question, compressed_history, intent=intent, answer_prefix=answer_prefix)
 
     def _chat_conversation_list(self, params):
         workspace, err = self._require_workspace()

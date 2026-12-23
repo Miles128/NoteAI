@@ -152,19 +152,28 @@ static ALLOWED_PYTHON_METHODS: &[&str] = &[
     "update_semantic_relation_status",
 ];
 
-/// RPC ack timeout. Long work (RAG chat, ingest) returns immediately and streams via python-event.
+#[derive(serde::Deserialize)]
+struct RpcTimeoutConfig {
+    default_timeout_secs: u64,
+    method_timeouts: HashMap<String, u64>,
+}
+
+static RPC_TIMEOUTS: OnceLock<RpcTimeoutConfig> = OnceLock::new();
+
+fn timeout_config() -> &'static RpcTimeoutConfig {
+    RPC_TIMEOUTS.get_or_init(|| {
+        serde_json::from_str(include_str!("../../config/rpc_timeouts.json"))
+            .expect("invalid config/rpc_timeouts.json")
+    })
+}
+
+/// RPC ack timeout（秒）。单一事实源 config/rpc_timeouts.json；流式长任务立即 ack 走 python-event。
 fn rpc_timeout_secs(method: &str) -> u64 {
-    match method {
-        // 语义跨类合并为慢池同步批量 LLM 调用，给足批次执行预算。
-        "resolve_cross_kind_merges" => 1800,
-        // Python subprocess timeout=300s，额外留 30s 清理与响应余量。
-        "uninstall_component" => 330,
-        // Python 侧先等 LLM 槽位（最多 60s）再跑流（最多 120s），另留 30s 余量。
-        "llm_rewrite_stream" => 210,
-        "start_ingest" | "ensure_ingest" | "retry_ingest" | "rag_rebuild_index"
-        | "cancel_ingest" => 120,
-        _ => 60,
-    }
+    let cfg = timeout_config();
+    cfg.method_timeouts
+        .get(method)
+        .copied()
+        .unwrap_or(cfg.default_timeout_secs)
 }
 
 static ALLOWED_METHODS_SET: OnceLock<HashSet<&'static str>> = OnceLock::new();

@@ -161,3 +161,22 @@ def test_sanitize_error_message_replaces_paths():
     assert home not in sanitized
     assert "<home>" in sanitized
     assert "secret" in sanitized
+
+
+def test_rpc_timeout_config_single_source_valid_and_synced():
+    import json
+
+    from scripts.sync_rpc_whitelist import scan_python_methods
+
+    root = Path(__file__).resolve().parents[2]
+    data = json.loads((root / "config" / "rpc_timeouts.json").read_text(encoding="utf-8"))
+    overrides = data["method_timeouts"]
+    registered = set(scan_python_methods())
+
+    assert data["default_timeout_secs"] == 60
+    assert set(overrides) <= registered
+    assert overrides["uninstall_component"] > 300
+    assert overrides["llm_rewrite_stream"] > 120 + 60
+
+    rpc_rs = (root / "src-tauri" / "src" / "rpc.rs").read_text(encoding="utf-8")
+    assert 'include_str!("../../config/rpc_timeouts.json")' in rpc_rs

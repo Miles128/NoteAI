@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import json
 import re
 import sys
 from pathlib import Path
@@ -9,6 +10,7 @@ PYTHON_SIDECAR = ROOT / "python" / "sidecar"
 RUST_RPC = ROOT / "src-tauri" / "src" / "rpc.rs"
 WEBUI_JS = ROOT / "webui" / "js"
 API_JS = WEBUI_JS / "api.ts"
+RPC_TIMEOUTS_JSON = ROOT / "config" / "rpc_timeouts.json"
 
 REGISTER_RE = re.compile(r"""router\.register\(\s*["'](\w+)["']""")
 
@@ -125,6 +127,42 @@ def check_frontend_consistency(rust_names, py_names):
     return ok
 
 
+def check_timeout_config(py_names):
+    """校验 config/rpc_timeouts.json（Rust 与 pytest 共用的超时单一事实源）。"""
+    try:
+        data = json.loads(RPC_TIMEOUTS_JSON.read_text(encoding="utf-8"))
+    except Exception as exc:
+        print(f"ERROR: cannot read {RPC_TIMEOUTS_JSON}: {exc}", file=sys.stderr)
+        return False
+    default_timeout = data.get("default_timeout_secs")
+    overrides = data.get("method_timeouts")
+
+    def _pos_int(v):
+        return isinstance(v, int) and not isinstance(v, bool) and v > 0
+
+    ok = True
+    if not _pos_int(default_timeout):
+        print("ERROR: default_timeout_secs must be a positive integer", file=sys.stderr)
+        ok = False
+    if not isinstance(overrides, dict):
+        print("ERROR: method_timeouts must be an object", file=sys.stderr)
+        return False
+    bad_values = sorted(k for k, v in overrides.items() if not _pos_int(v))
+    stale = sorted(k for k in overrides if k not in py_names)
+    if bad_values:
+        print(f"ERROR: non-positive/non-integer timeout values for: {bad_values}", file=sys.stderr)
+        ok = False
+    if stale:
+        print(f"ERROR: timeout entries for unregistered Python RPCs: {stale}", file=sys.stderr)
+        ok = False
+    if ok:
+        print(
+            f"OK: rpc_timeouts.json has {len(overrides)} overrides on top of "
+            f"{default_timeout}s default, all mapped to registered RPCs."
+        )
+    return ok
+
+
 def main():
     parser = argparse.ArgumentParser(description="Sync RPC whitelist between Python and Rust")
     parser.add_argument("--fix", action="store_true", help="Auto-update Rust whitelist")
@@ -151,8 +189,9 @@ def main():
         print()
 
     frontend_ok = check_frontend_consistency(rust_names, py_names)
+    timeouts_ok = check_timeout_config(py_names)
 
-    if not missing_in_rust and not stale_in_rust and frontend_ok:
+    if not missing_in_rust and not stale_in_rust and frontend_ok and timeouts_ok:
         print("OK: Rust whitelist is in sync with Python RPC registrations.")
         return 0
 
@@ -165,7 +204,7 @@ def main():
         RUST_RPC.write_text(new_text, encoding="utf-8")
         print(f"FIXED: Updated Rust whitelist ({len(merged)} methods).")
         # --fix 只同步 Python↔Rust；前端漂移需要手工修复 api.ts
-        return 0 if frontend_ok else 1
+        return 0 if (frontend_ok and timeouts_ok) else 1
 
     print("Run with --fix to auto-update the Rust whitelist.")
     return 1

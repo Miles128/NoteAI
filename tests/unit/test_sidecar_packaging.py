@@ -94,3 +94,9 @@ def test_coverage_gate_enforced_in_ci_but_not_partial_runs() -> None:
 
     ci_yml = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert "--cov --cov-report=term" in ci_yml
+
+
+def test_build_rs_ensures_resource_root_for_non_bundled_cargo_checks() -> None:
+    build_rs = (ROOT / "src-tauri" / "build.rs").read_text(encoding="utf-8")
+    assert "create_dir_all" in build_rs and "sidecar-python" in build_rs
+    assert build_rs.index("create_dir_all") < build_rs.index("tauri_build::build()")

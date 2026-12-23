@@ -68,12 +68,18 @@ def test_chunk_index_search_and_delete_pipeline(tmp_path) -> None:
     [("", None), ("test query", 512)],
     ids=["empty", "model_vector"],
 )
-def test_encode_query_contract(query: str, expected_dim: int | None) -> None:
+def test_encode_query_contract(query: str, expected_dim: int | None, monkeypatch: pytest.MonkeyPatch) -> None:
+    class _DeterministicModel:
+        def embed(self, texts):
+            return iter([np.full(512, 0.25, dtype=np.float32) for _ in texts])
+
+    monkeypatch.setattr("sidecar.rag.embedder._get_dense_model", lambda *a, **kw: _DeterministicModel())
     result = encode_query(query)
     if expected_dim is None:
         assert result.get("dense_vec") is None
     else:
         assert len(result["dense_vec"]) == expected_dim
+        assert all(abs(float(v) - 0.25) < 1e-6 for v in result["dense_vec"])
 
 
 @pytest.mark.parametrize(

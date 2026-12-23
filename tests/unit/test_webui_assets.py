@@ -69,7 +69,6 @@ def test_build_artifacts_are_gitignored_and_untracked() -> None:
         "webui/lib/tiptap-bundle.js",
         "webui/app/index.html",
         "webui/app/dist/main.js",
-        "node_modules",
     ]
     ignored = subprocess.run(
         ["git", "check-ignore", *generated],
@@ -88,6 +87,25 @@ def test_build_artifacts_are_gitignored_and_untracked() -> None:
         check=True,
     )
     assert tracked.stdout.strip() == ""
+
+    # `node_modules/` 是目录模式：目录尚未存在（如未跑 npm ci 的 python-test job）时
+    # 探测子路径而非裸目录名，确保与文件系统是否已安装依赖无关。
+    probe = subprocess.run(
+        ["git", "check-ignore", "node_modules/.ci-ignore-probe"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert probe.returncode == 0 and probe.stdout.strip()
+    node_tracked = subprocess.run(
+        ["git", "ls-files", "node_modules"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert node_tracked.stdout.strip() == ""
 
     gitignore_text = (ROOT / ".gitignore").read_text(encoding="utf-8")
     assert "!webui/" not in gitignore_text

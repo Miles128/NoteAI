@@ -733,7 +733,7 @@
       "system": "System"
     },
     "qaTitle": "Knowledge Q&A",
-    "qaHint": "Answers only use the local knowledge base; pick the retrieval mode below.",
+    "qaHint": "Answers are grounded in local workspace notes by default; enabling Web search below also supplements answers with public web evidence.",
     "qaSemanticHint": "When semantic extraction is enabled, the semantic knowledge base automatically joins as supplemental evidence; no separate switch is needed.",
     "qaMaintenanceHint": "Component install, index rebuild and cache cleanup live on the RAG components, index & storage page.",
     "ragMaintenanceNote": "Manage vector retrieval (RAG) components, index and local cache here; the enable switch and retrieval parameters live on Knowledge Q&A.",

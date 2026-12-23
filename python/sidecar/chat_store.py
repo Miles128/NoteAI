@@ -43,8 +43,7 @@ CREATE TABLE IF NOT EXISTS conversations (
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     message_count INTEGER NOT NULL DEFAULT 0,
-    preview TEXT NOT NULL DEFAULT '',
-    archived INTEGER NOT NULL DEFAULT 0
+    preview TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS messages (
@@ -157,7 +156,6 @@ def _row_summary(row: sqlite3.Row) -> dict[str, Any]:
         "message_count": int(row["message_count"] or 0),
         "preview": row["preview"] or "",
         "title_source": row["title_source"] or "auto",
-        "archived": bool(row["archived"]),
     }
 
 
@@ -219,8 +217,8 @@ def append_message(workspace: str, payload: dict[str, Any]) -> dict[str, Any]:
                 if existing is None:
                     title = _derive_title(content if role == "user" else "")
                     conn.execute(
-                        "INSERT INTO conversations(id, title, title_source, created_at, updated_at, message_count, preview, archived)"
-                        " VALUES(?, ?, 'auto', ?, ?, 0, '', 0)",
+                        "INSERT INTO conversations(id, title, title_source, created_at, updated_at, message_count, preview)"
+                        " VALUES(?, ?, 'auto', ?, ?, 0, '')",
                         (conversation_id, title, created_at, created_at),
                     )
                     existing = _load_conversation(conn, conversation_id)

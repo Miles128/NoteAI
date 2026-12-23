@@ -396,7 +396,6 @@ declare global {
         message_count: number;
         preview?: string;
         title_source?: string;
-        archived?: boolean;
     }
 
     /** books/{book_id}/book.json 的目录条目 */

@@ -28,39 +28,6 @@ def _move_merge_conflict_free(src: Path, dst_dir: Path) -> Path:
     return dst
 
 
-def rename_topic_folder(
-    workspace_path: Path,
-    old_name: str,
-    new_name: str,
-) -> dict:
-    """把旧主题文件夹改名为新主题；目标已存在时合并内容。
-
-    返回 {"merged": bool}；异常向上抛出由 handler 统一转错误响应。
-    """
-    old_notes_dir = topic_notes_dir(workspace_path, old_name)
-    new_notes_dir = topic_notes_dir(workspace_path, new_name)
-    if not old_notes_dir.exists():
-        raise FileNotFoundError(f"主题文件夹不存在: {old_name}")
-
-    new_notes_dir.parent.mkdir(parents=True, exist_ok=True)
-    merged = False
-    if new_notes_dir.exists():
-        merged = True
-        for item in old_notes_dir.iterdir():
-            _move_merge_conflict_free(item, new_notes_dir)
-        shutil.rmtree(str(old_notes_dir))
-    else:
-        shutil.move(str(old_notes_dir), str(new_notes_dir))
-
-    old_abstract_dir = topic_artifact_dir(workspace_path, config.ABSTRACT_FOLDER, old_name)
-    new_abstract_dir = topic_artifact_dir(workspace_path, config.ABSTRACT_FOLDER, new_name)
-    if old_abstract_dir.exists() and not new_abstract_dir.exists():
-        new_abstract_dir.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(old_abstract_dir), str(new_abstract_dir))
-
-    return {"merged": merged}
-
-
 def delete_topic_folder(workspace_path: Path, topic_name: str) -> list[Path]:
     """删除主题文件夹：笔记移至 Notes 根目录（重名冲突加序号），文件夹与综述目录删除。
 

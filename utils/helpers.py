@@ -1,6 +1,5 @@
 """通用工具函数"""
 
-import hashlib
 import os
 import re
 import unicodedata
@@ -16,11 +15,6 @@ def sanitize_filename(filename: str, max_length: int = 100) -> str:
         filename = name[: max_length - len(ext)] + ext
     filename = filename.strip(" .")
     return filename or "unnamed"
-
-
-def generate_hash(content: str, length: int = 8) -> str:
-    """生成内容哈希"""
-    return hashlib.sha256(content.encode("utf-8")).hexdigest()[:length]
 
 
 def clean_text(text: str) -> str:
@@ -58,16 +52,6 @@ def extract_title_from_markdown(md_content: str) -> str | None:
         if line.startswith("## "):
             return line[3:].strip()
     return None
-
-
-def format_file_size(size_bytes: int) -> str:
-    """格式化文件大小"""
-    size = float(size_bytes)
-    for unit in ["B", "KB", "MB", "GB"]:
-        if size < 1024:
-            return f"{size:.2f} {unit}"
-        size /= 1024
-    return f"{size:.2f} TB"
 
 
 def ensure_dir(path: str) -> Path:

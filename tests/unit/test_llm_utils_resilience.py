@@ -12,6 +12,7 @@ import pytest
 
 from config import config
 from utils.llm_utils import (
+    StreamInterruptedError,
     StreamTimeoutError,
     _is_retryable_error,
     _retry_with_backoff,
@@ -452,3 +453,63 @@ def test_run_stream_timeout_keeps_outer_slot_intact(monkeypatch):
 
     assert semaphore.live == 0
     assert semaphore.peak == 0
+
+
+def test_run_stream_partial_error_with_callback_is_no_retry():
+    received: list[str] = []
+
+    def stream_fn():
+        yield _Chunk("part ")
+        raise ConnectionError("connection reset by peer")
+
+    with pytest.raises(StreamInterruptedError) as exc_info:
+        _run_stream_with_timeout(stream_fn, chunk_callback=received.append)
+    assert exc_info.value.partial is True
+    assert exc_info.value.no_retry is True
+    assert received == ["part "]
+
+
+def test_call_llm_raw_stream_no_retry_after_partial_callback(monkeypatch, mock_sleep):
+    import utils.llm_utils as lu
+
+    calls: list[int] = []
+    received: list[str] = []
+
+    class FakeLLM:
+        def stream(self, _text, **kwargs):
+            yield "片段"
+            raise ConnectionError("connection reset by peer")
+
+    monkeypatch.setattr(config, "ai_enabled", True)
+    monkeypatch.setattr(lu, "check_api_config", lambda: (True, ""))
+    monkeypatch.setattr(lu, "_clamp_prompt_text", lambda text, *_a: text)
+    monkeypatch.setattr(lu, "_create_llm", lambda *_a, **_kw: calls.append(1) or FakeLLM())
+
+    with pytest.raises(StreamInterruptedError):
+        lu.call_llm_raw_stream("prompt", chunk_callback=received.append)
+
+    assert len(calls) == 1
+    assert received == ["片段"]
+    assert mock_sleep == []
+
+
+def test_call_llm_raw_stream_retries_partial_error_without_callback(monkeypatch, mock_sleep):
+    import utils.llm_utils as lu
+
+    calls: list[int] = []
+
+    class FakeLLM:
+        def stream(self, _text, **kwargs):
+            if len(calls) == 1:
+                yield "partial"
+                raise ConnectionError("connection reset by peer")
+            yield "完整回复"
+
+    monkeypatch.setattr(config, "ai_enabled", True)
+    monkeypatch.setattr(lu, "check_api_config", lambda: (True, ""))
+    monkeypatch.setattr(lu, "_clamp_prompt_text", lambda text, *_a: text)
+    monkeypatch.setattr(lu, "_create_llm", lambda *_a, **_kw: calls.append(1) or FakeLLM())
+
+    assert lu.call_llm_raw_stream("prompt") == "完整回复"
+    assert len(calls) == 2
+    assert mock_sleep == [2.0]

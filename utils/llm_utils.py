@@ -86,6 +86,15 @@ class StreamTimeoutError(RuntimeError):
         self.no_retry = partial
 
 
+class StreamInterruptedError(RuntimeError):
+    """流式输出向外部回调推送部分 token 后失败，整条流重试会重复推送，故 no_retry。"""
+
+    def __init__(self, message: str, *, partial: bool = True):
+        super().__init__(message)
+        self.partial = partial
+        self.no_retry = True
+
+
 _EXECUTOR_LOCK = threading.Lock()
 
 
@@ -523,6 +532,8 @@ def _run_stream_with_timeout(
 
     stream_error = result["error"]
     if stream_error is not None:
+        if result["started"] and chunk_callback is not None and not getattr(stream_error, "no_retry", False):
+            raise StreamInterruptedError(f"LLM 流式输出中途失败（已推送部分 token）: {stream_error}") from stream_error
         raise stream_error
 
     return result["text"]

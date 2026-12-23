@@ -1000,12 +1000,16 @@ window.AssistantModule = (function() {
         if (degradedChannels.length) {
             var channelNames: Record<string, string> = {
                 lightrag: 'LightRAG',
+                lightrag_sync: _tr('assistant.retrievalDegradedLightragSync', 'LightRAG 同步'),
                 graph_expand: _tr('assistant.retrievalDegradedGraph', '图谱扩展'),
                 hyde: 'HyDE',
                 object_context: _tr('assistant.retrievalDegradedObjects', '语义对象'),
                 relation_context: _tr('assistant.retrievalDegradedRelations', '关系证据'),
                 relation_paths: _tr('assistant.retrievalDegradedPaths', '关系路径'),
                 topic_overview: _tr('assistant.retrievalDegradedOverview', '主题全景'),
+                topic_anchoring: _tr('assistant.retrievalDegradedTopicAnchoring', '主题锚定'),
+                index_query: _tr('assistant.retrievalDegradedIndexQuery', '索引查询'),
+                reranker: _tr('assistant.retrievalDegradedReranker', '精排模型'),
                 web_search: _tr('assistant.retrievalDegradedWebSearch', '联网搜索'),
             };
             var channelLabels = degradedChannels.map(function(name: string) {

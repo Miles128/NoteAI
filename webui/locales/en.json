@@ -470,6 +470,7 @@
     "semanticConflictsTitle": "Review pending conflicts in the Semantic Workbench"
   },
   "editor": {
+    "parsingLayout": "Laying out…",
     "bold": "Bold",
     "italic": "Italic",
     "strike": "Strikethrough",
@@ -561,6 +562,17 @@
     "retrievalCached": "Cache hit",
     "retrievalDegraded": "Some intermediate data missing",
     "retrievalDegradedWebSearch": "Web search",
+    "retrievalDegradedGraph": "Graph expansion",
+    "retrievalDegradedObjects": "Semantic objects",
+    "retrievalDegradedRelations": "Relation evidence",
+    "retrievalDegradedPaths": "Relation paths",
+    "retrievalDegradedOverview": "Topic overview",
+    "retrievalDegradedChannels": "Degraded",
+    "retrievalDegradedHint": "Some enhancement channels unavailable; degraded automatically",
+    "retrievalDegradedLightragSync": "LightRAG sync",
+    "retrievalDegradedTopicAnchoring": "Topic anchoring",
+    "retrievalDegradedIndexQuery": "Index query",
+    "retrievalDegradedReranker": "Reranker",
     "retrievalIntent": "Intent classification",
     "retrievalHydeOn": "Triggered",
     "retrievalHydeOff": "Not triggered",
@@ -1283,6 +1295,8 @@
     "noAgent": "No installed CLI Agent detected. Please install one first."
   },
   "cliAgent": {
+    "modelPlaceholder": "Model (optional)",
+    "modelTitle": "Model override (leave empty for default)",
     "selectAgent": "Select Agent",
     "generateMd": "Generate AGENTS.md",
     "generating": "Generating AGENTS.md...",

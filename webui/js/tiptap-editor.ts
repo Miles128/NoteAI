@@ -301,7 +301,11 @@
                 return true;
             }
 
-            editorEl.innerHTML = window.t('tiptapeditor.auto.tiptapeditor_auto_div_class_tiptap_deferred_moun');
+            var deferredHint = document.createElement('div');
+            deferredHint.className = 'tiptap-deferred-mount';
+            deferredHint.setAttribute('aria-busy', 'true');
+            deferredHint.textContent = window.t('editor.parsingLayout');
+            editorEl.replaceChildren(deferredHint);
             updateSaveStatus('', '解析排版…');
 
             this._scheduleHeavyIdle(function() {

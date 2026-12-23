@@ -470,6 +470,7 @@
     "semanticConflictsTitle": "在语义工作台查看待确认冲突"
   },
   "editor": {
+    "parsingLayout": "解析排版…",
     "bold": "加粗",
     "italic": "斜体",
     "strike": "删除线",
@@ -561,6 +562,17 @@
     "retrievalCached": "缓存命中",
     "retrievalDegraded": "部分中间数据缺失",
     "retrievalDegradedWebSearch": "联网搜索",
+    "retrievalDegradedGraph": "图谱扩展",
+    "retrievalDegradedObjects": "语义对象",
+    "retrievalDegradedRelations": "关系证据",
+    "retrievalDegradedPaths": "关系路径",
+    "retrievalDegradedOverview": "主题全景",
+    "retrievalDegradedChannels": "已降级",
+    "retrievalDegradedHint": "部分增强通道未生效，已自动降级",
+    "retrievalDegradedLightragSync": "LightRAG 同步",
+    "retrievalDegradedTopicAnchoring": "主题锚定",
+    "retrievalDegradedIndexQuery": "索引查询",
+    "retrievalDegradedReranker": "精排模型",
     "retrievalIntent": "意图分类",
     "retrievalHydeOn": "已触发",
     "retrievalHydeOff": "未触发",
@@ -1283,6 +1295,8 @@
     "noAgent": "未检测到已安装的 CLI Agent，请先在系统中安装。"
   },
   "cliAgent": {
+    "modelPlaceholder": "模型（可空）",
+    "modelTitle": "指定模型，留空用默认",
     "selectAgent": "选择 Agent",
     "generateMd": "生成 AGENTS.md",
     "generating": "正在生成 AGENTS.md...",

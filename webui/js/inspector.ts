@@ -19,13 +19,16 @@
         statement?: string;
     }
 
-    /** 「语义」Tab 的关系条目（实体 → 概念） */
+    /** 「关系」栏中的语义关系条目（两端均可能为实体或概念） */
     interface SemanticContextRelation {
         source_id: string;
         source_name: string;
+        source_kind?: string;
         target_id: string;
         target_name: string;
+        target_kind?: string;
         relation_type: string;
+        relation_label?: string;
     }
 
     const _escapeHtml = window.escapeHtml;
@@ -282,7 +285,10 @@
             };
 
             var relations = (data.relations || []).map(function(relation: SemanticContextRelation) {
-                return '<span class="inspector-semantic-relation"><button class="inspector-semantic-chip" data-semantic-kind="entity" data-semantic-id="' + _escapeHtml(relation.source_id) + '">' + _escapeHtml(relation.source_name) + '</button><em>' + _escapeHtml(relation.relation_type) + '</em><button class="inspector-semantic-chip" data-semantic-kind="concept" data-semantic-id="' + _escapeHtml(relation.target_id) + '">' + _escapeHtml(relation.target_name) + '</button></span>';
+                var sourceKind = relation.source_kind === 'concept' ? 'concept' : 'entity';
+                var targetKind = relation.target_kind === 'entity' ? 'entity' : 'concept';
+                var relationLabel = relation.relation_label || relation.relation_type;
+                return '<span class="inspector-semantic-relation"><button class="inspector-semantic-chip" data-semantic-kind="' + sourceKind + '" data-semantic-id="' + _escapeHtml(relation.source_id) + '">' + _escapeHtml(relation.source_name) + '</button><em>' + _escapeHtml(relationLabel) + '</em><button class="inspector-semantic-chip" data-semantic-kind="' + targetKind + '" data-semantic-id="' + _escapeHtml(relation.target_id) + '">' + _escapeHtml(relation.target_name) + '</button></span>';
             }).join('');
 
             var html = group(window.t ? window.t('semantic.tabs.entities') : '实体', data.entities, 'entity') +

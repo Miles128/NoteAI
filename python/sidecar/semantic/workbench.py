@@ -130,8 +130,11 @@ def note_semantic_context(store: SemanticStore, path: str) -> dict:
                 )
             ]
 
+        from sidecar.semantic.relation_types import RELATION_TYPE_LABELS
+
         entities = objects("entities", "entity")
         concepts = objects("concepts", "concept")
+        entity_ids = {item["id"] for item in entities}
         labels = {item["id"]: item["canonical_name"] for item in [*entities, *concepts]}
         relations = []
         for row in conn.execute(
@@ -142,6 +145,13 @@ def note_semantic_context(store: SemanticStore, path: str) -> dict:
         ):
             if row["source_id"] in labels and row["target_id"] in labels:
                 relations.append(
-                    {**dict(row), "source_name": labels[row["source_id"]], "target_name": labels[row["target_id"]]}
+                    {
+                        **dict(row),
+                        "source_name": labels[row["source_id"]],
+                        "target_name": labels[row["target_id"]],
+                        "source_kind": "entity" if row["source_id"] in entity_ids else "concept",
+                        "target_kind": "entity" if row["target_id"] in entity_ids else "concept",
+                        "relation_label": RELATION_TYPE_LABELS.get(row["relation_type"], row["relation_type"]),
+                    }
                 )
     return {"success": True, "entities": entities, "concepts": concepts, "relations": relations}

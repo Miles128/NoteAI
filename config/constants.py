@@ -2,8 +2,7 @@ import os
 import sys
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).parent.parent
-PROJECT_CONFIG_PATH = str(Path(__file__).parent / "config.json")
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
 def get_system_app_data_dir() -> Path:
@@ -20,6 +19,13 @@ def get_system_app_data_dir() -> Path:
 
 
 SYSTEM_APP_DATA_DIR = get_system_app_data_dir()
+# 随 .app 打包的运行时不能把用户设置写回应用包内（会破坏签名、且 macOS 隔离挂载只读）；
+# 打包态统一写入用户 Application Support，开发态保持 config/config.json 不变。
+PROJECT_CONFIG_PATH = (
+    str(SYSTEM_APP_DATA_DIR / "config.json")
+    if os.environ.get("NOTEAI_BUNDLED_RUNTIME") == "1"
+    else str(Path(__file__).parent / "config.json")
+)
 WORKSPACE_STATE_FILE = SYSTEM_APP_DATA_DIR / "workspace_state.json"
 API_CONFIG_FILE = SYSTEM_APP_DATA_DIR / "api_config.json"
 
@@ -36,7 +42,6 @@ IGNORED_DIRS = {
     "ai",
     "noteai",
     ".noteai",
-    ".NoteAI",
     "wiki",
     "ai wiki",
     "ai-wiki",

@@ -10,9 +10,10 @@ os.environ.setdefault("OMP_NUM_THREADS", "4")
 import sys
 from pathlib import Path
 
-project_root = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(project_root))
-sys.path.insert(0, str(project_root / "python"))
+script_dir = Path(__file__).resolve().parent
+for candidate in reversed((script_dir, script_dir.parent, script_dir / "python", script_dir.parent / "python")):
+    if (candidate / "config").is_dir() or (candidate / "sidecar").is_dir():
+        sys.path.insert(0, str(candidate))
 
 from sidecar.server import main
 

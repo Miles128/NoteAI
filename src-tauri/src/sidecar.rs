@@ -134,13 +134,31 @@ fn python_ok(candidate: &Path) -> bool {
         return false;
     }
     let Ok(output) = std::process::Command::new(candidate)
-        .arg("--version")
+        .args([
+            "-c",
+            "import sys; assert sys.version_info >= (3, 12); import openai",
+        ])
         .output()
     else {
         return false;
     };
-    let ver = String::from_utf8_lossy(&output.stdout);
-    !ver.contains("Python 2")
+    output.status.success()
+}
+
+fn push_venv_candidates(base: &Path, candidates: &mut Vec<PathBuf>) {
+    let mut dir = Some(base);
+    for _ in 0..10 {
+        let Some(d) = dir else { break };
+        candidates.push(d.join(".venv").join("bin").join("python3"));
+        candidates.push(d.join(".venv").join("bin").join("python"));
+        dir = d.parent();
+    }
+}
+
+fn is_sidecar_runtime_script(path: &Path) -> bool {
+    path.parent()
+        .and_then(|p| p.file_name())
+        .is_some_and(|name| name == "sidecar-python")
 }
 
 pub fn find_python() -> Result<PathBuf, String> {
@@ -157,28 +175,17 @@ pub fn find_python() -> Result<PathBuf, String> {
         .ok_or("No parent dir")?
         .to_path_buf();
 
-    let mut candidates: Vec<PathBuf> = vec![];
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    // 开发态优先使用仓库源码 .venv（用编译期 CARGO_MANIFEST_DIR 而非 exe 相对路径，
+    // 兼容全局 CARGO_TARGET_DIR 指向仓库外的场景）；发布态只用随包运行时与已配置环境。
+    if cfg!(debug_assertions) {
+        push_venv_candidates(Path::new(env!("CARGO_MANIFEST_DIR")), &mut candidates);
+        push_venv_candidates(&exe_dir, &mut candidates);
+    }
 
     let resources = exe_dir.join("../Resources");
     for name in ["sidecar-python/bin/python3", "sidecar-python/bin/python"] {
         candidates.push(resources.join(name));
-    }
-
-    if let Ok(manifest) = std::env::var("CARGO_MANIFEST_DIR") {
-        let base = PathBuf::from(manifest).join("resources/sidecar-python/bin");
-        candidates.push(base.join("python3"));
-        candidates.push(base.join("python"));
-    }
-
-    let mut dir = exe_dir.clone();
-    for _ in 0..10 {
-        candidates.push(dir.join(".venv").join("bin").join("python3"));
-        candidates.push(dir.join(".venv").join("bin").join("python"));
-        if let Some(parent) = dir.parent() {
-            dir = parent.to_path_buf();
-        } else {
-            break;
-        }
     }
 
     for cmd in &["python3", "python"] {
@@ -194,20 +201,11 @@ pub fn find_python() -> Result<PathBuf, String> {
     }
 
     Err(
-        "Python not found. Install Python 3, set NOTEAI_PYTHON, or run scripts/bundle_sidecar_python.sh before release build.".into(),
+        "Bundled Python runtime not found (need Python >= 3.12 with openai installed). Run scripts/bundle_sidecar_python.sh before release build, or set NOTEAI_PYTHON.".into(),
     )
 }
 
 fn resolve_sidecar_script(app: &AppHandle) -> Result<PathBuf, String> {
-    if let Ok(path) = app
-        .path()
-        .resolve("python/main.py", BaseDirectory::Resource)
-    {
-        if path.exists() {
-            return Ok(path);
-        }
-    }
-
     let exe_dir = std::env::current_exe()
         .map_err(|e| e.to_string())?
         .parent()
@@ -215,14 +213,26 @@ fn resolve_sidecar_script(app: &AppHandle) -> Result<PathBuf, String> {
         .to_path_buf();
 
     let mut candidates = Vec::new();
-    // 开发态：CARGO_TARGET_DIR 可能指向仓库外（全局配置），此时 exe 相对路径
-    // 全部失效；用编译期的 src-tauri 路径兜底。
     if cfg!(debug_assertions) {
+        // 开发态始终优先仓库源码 main.py，保证改 .py 后重启 sidecar 立即生效。
         candidates.push(
             PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                 .join("..")
                 .join("python")
                 .join("main.py"),
+        );
+    }
+    if let Ok(path) = app
+        .path()
+        .resolve("sidecar-python/main.py", BaseDirectory::Resource)
+    {
+        candidates.push(path);
+    }
+    candidates.push(exe_dir.join("../Resources/sidecar-python/main.py"));
+
+    if cfg!(debug_assertions) {
+        candidates.push(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/sidecar-python/main.py"),
         );
     }
     candidates.extend([
@@ -235,12 +245,16 @@ fn resolve_sidecar_script(app: &AppHandle) -> Result<PathBuf, String> {
             .join("..")
             .join("python")
             .join("main.py"),
-        PathBuf::from("python/main.py"),
     ]);
+    if cfg!(debug_assertions) {
+        candidates.push(PathBuf::from("python/main.py"));
+    }
 
     for candidate in candidates {
         if let Ok(path) = candidate.canonicalize() {
-            return Ok(path);
+            if path.is_file() {
+                return Ok(path);
+            }
         }
     }
 
@@ -251,6 +265,11 @@ pub async fn start_python_sidecar(app: tauri::AppHandle) -> Result<(), String> {
     let python_path = find_python()?;
 
     let script_path = resolve_sidecar_script(&app)?;
+    let bundled_runtime_env = if is_sidecar_runtime_script(&script_path) {
+        "1"
+    } else {
+        "0"
+    };
 
     let hf_cache = hf_cache_dir();
     let hf_cache_str = hf_cache.to_string_lossy().to_string();
@@ -271,6 +290,7 @@ pub async fn start_python_sidecar(app: tauri::AppHandle) -> Result<(), String> {
         .env("HUGGINGFACE_HUB_CACHE", &hf_cache_str)
         .env("TRANSFORMERS_CACHE", &hf_cache_str)
         .env("PYTHONIOENCODING", "utf-8")
+        .env("NOTEAI_BUNDLED_RUNTIME", bundled_runtime_env)
         .env("PYTHONUNBUFFERED", "1")
         .env("KMP_DUPLICATE_LIB_OK", "TRUE")
         .env("OMP_NUM_THREADS", "4")
@@ -348,4 +368,23 @@ pub async fn start_python_sidecar(app: tauri::AppHandle) -> Result<(), String> {
     *state.python_child.lock().await = Some(child);
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_sidecar_runtime_script;
+    use std::path::Path;
+
+    #[test]
+    fn detects_staged_runtime_script_layout() {
+        assert!(is_sidecar_runtime_script(Path::new(
+            "/Applications/NoteAI.app/Contents/Resources/sidecar-python/main.py"
+        )));
+        assert!(!is_sidecar_runtime_script(Path::new(
+            "/repo/python/main.py"
+        )));
+        assert!(!is_sidecar_runtime_script(Path::new(
+            "/repo/src-tauri/resources/release/python/main.py"
+        )));
+    }
 }

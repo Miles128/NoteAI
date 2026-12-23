@@ -5,8 +5,8 @@
   "identifier": "com.noteai.app",
   "build": {
     "frontendDist": "../webui/app",
-    "beforeDevCommand": "npm run clean:pycache && npm run build:webui && npm run build:tiptap && npm run build:highlight && npm run stage:webui",
-    "beforeBuildCommand": "npm run clean:pycache && npm run build:desktop && npm run build:webui:min && npm run build:highlight && npm run stage:webui"
+    "beforeDevCommand": "npm run clean:pycache && npm run build:webui && npm run build:tiptap && npm run build:highlight && npm run stage:webui && NOTEAI_SKIP_BUNDLE_SMOKE=1 bash scripts/bundle_sidecar_python.sh",
+    "beforeBuildCommand": "npm run clean:pycache && npm run build:desktop && npm run build:webui:min && npm run build:highlight && npm run stage:webui && bash scripts/bundle_sidecar_python.sh"
   },
   "app": {
     "withGlobalTauri": true,
@@ -26,7 +26,9 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": [
+      "app"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -34,8 +36,12 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "resources": [
-      "../python/**/*"
-    ]
+    "resources": {
+      "resources/sidecar-python": "sidecar-python"
+    },
+    "macOS": {
+      "signingIdentity": "-",
+      "hardenedRuntime": false
+    }
   }
 }

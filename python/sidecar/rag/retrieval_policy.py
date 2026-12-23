@@ -2,6 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+import math
+import re
+from collections.abc import Callable, Sequence
+from typing import Any
+
 
 def query_complexity(query: str) -> str:
     q = (query or "").strip()
@@ -98,3 +105,113 @@ def limit_unique_sources(results: list, max_sources: int) -> list:
             seen.add(source)
         out.append(row)
     return out
+
+
+_ALNUM_RE = re.compile(r"[A-Za-z0-9_]+")
+_CN_RE = re.compile(r"[\u4e00-\u9fff]")
+
+
+def make_cache_key(*parts: Any) -> str:
+    """把可 JSON 化片段拼成稳定 sha1 键：忽略 None，字典键排序，保证键序无关。"""
+    payload = [part for part in parts if part is not None]
+    blob = json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
+    return hashlib.sha1(blob.encode("utf-8")).hexdigest()
+
+
+def _lexical_tokens(text: str) -> set[str]:
+    text = text or ""
+    tokens = {token.lower() for token in _ALNUM_RE.findall(text)}
+    chars = _CN_RE.findall(text)
+    for index in range(len(chars) - 1):
+        tokens.add(chars[index] + chars[index + 1])
+    if not chars:
+        return tokens
+    tokens.update(chars)
+    return tokens
+
+
+def _jaccard(left: set[str], right: set[str]) -> float:
+    if not left or not right:
+        return 0.0
+    union = len(left | right)
+    return len(left & right) / union if union else 0.0
+
+
+def _cosine(left: Sequence[float], right: Sequence[float]) -> float:
+    if not left or not right:
+        return 0.0
+    dot = 0.0
+    norm_left = 0.0
+    norm_right = 0.0
+    for a, b in zip(left, right, strict=False):
+        dot += a * b
+        norm_left += a * a
+        norm_right += b * b
+    if norm_left <= 0 or norm_right <= 0:
+        return 0.0
+    return dot / (math.sqrt(norm_left) * math.sqrt(norm_right))
+
+
+def mmr_select(
+    items: list[dict],
+    top_k: int,
+    *,
+    relevance_key: str = "score",
+    vector_key: str | None = None,
+    text_key: str = "text",
+    lambda_param: float = 0.5,
+    embed: Callable[[str], Sequence[float]] | None = None,
+) -> list[dict]:
+    """贪心 MMR 选 k 条：lambda_param 越大越偏相关性，越小越偏多样性。
+
+    全部候选具备向量时用余弦相似度，否则整体退化为词集合 Jaccard（中文取字与二字组，
+    英文/数字按整词），保证部分缺向量的候选池相似度尺度一致。
+    """
+    if top_k <= 0 or not items:
+        return []
+    if len(items) <= top_k:
+        return list(items)
+
+    vectors: list[Sequence[float] | None] = []
+    for item in items:
+        vector = item.get(vector_key) if vector_key else None
+        if vector:
+            vectors.append([float(value) for value in vector])
+        elif embed is not None:
+            vectors.append(list(embed(str(item.get(text_key) or ""))))
+        else:
+            vectors.append(None)
+
+    use_dense = all(vector is not None for vector in vectors)
+    token_sets: list[set[str]] = []
+    if not use_dense:
+        token_sets = [_lexical_tokens(str(item.get(text_key) or "")) for item in items]
+
+    def similarity(left: int, right: int) -> float:
+        if use_dense:
+            return _cosine(vectors[left] or [], vectors[right] or [])
+        return _jaccard(token_sets[left], token_sets[right])
+
+    def relevance(index: int) -> float:
+        try:
+            return float(items[index].get(relevance_key) or 0.0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    selected = [0]
+    remaining = set(range(1, len(items)))
+    while len(selected) < top_k and remaining:
+        best_index = -1
+        best_score = -math.inf
+        for index in remaining:
+            max_sim = max(similarity(index, chosen) for chosen in selected)
+            score = lambda_param * relevance(index) - (1 - lambda_param) * max_sim
+            if score > best_score:
+                best_score = score
+                best_index = index
+        if best_index < 0:
+            break
+        selected.append(best_index)
+        remaining.discard(best_index)
+
+    return [items[index] for index in selected]

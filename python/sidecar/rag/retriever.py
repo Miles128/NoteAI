@@ -21,7 +21,7 @@ from sidecar.rag.rag_config import (
 from sidecar.rag.rag_config import (
     top_k as rag_top_k,
 )
-from sidecar.rag.retrieval_policy import limit_unique_sources, select_dynamic_top_k
+from sidecar.rag.retrieval_policy import limit_unique_sources, make_cache_key, mmr_select, select_dynamic_top_k
 from utils.error_handler import log_exception
 from utils.logger import logger
 from utils.ttl_cache import TTLCache
@@ -60,8 +60,6 @@ def _get_reranker():
 
 
 def _cache_key(query: str, topics, tags, current_file: str = "", doc_kinds: list[str] | None = None) -> str:
-    from ragkit.cache import make_cache_key
-
     key = make_cache_key(
         config.workspace_path or "",
         query,
@@ -332,12 +330,10 @@ def _merge_extra_recall(results: list, extra: list | None, candidate_k: int) -> 
 
 
 def _mmr_dedup(results: list, top_k: int = 5, lambda_param: float = 0.5) -> list:
-    """MMR 去重：有 dense_vec 用余弦，缺向量时由 ragkit 退化为词集合 Jaccard。"""
+    """MMR 去重：有 dense_vec 用余弦，缺向量时退化为本地词集合 Jaccard。"""
     if len(results) <= top_k:
         return results
     try:
-        from ragkit.mmr import mmr_select
-
         return mmr_select(
             results,
             top_k,

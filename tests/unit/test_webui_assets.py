@@ -131,3 +131,35 @@ def test_history_restore_populates_prompt_context_buffer() -> None:
     assert "_chatHistory = [];" in fn_body
     assert "_chatHistory = addedHistory;" in fn_body
     assert "addedHistory.concat(_chatHistory)" in fn_body
+
+
+def test_design_doc_matches_css_tokens() -> None:
+    css = (WEBUI / "css" / "variables.css").read_text(encoding="utf-8")
+    doc = (ROOT / "docs" / "DESIGN.md").read_text(encoding="utf-8")
+
+    def raw_block(selector: str) -> dict[str, str]:
+        start = css.index(selector + " {")
+        body = css[start : css.index("}", start)]
+        out = {}
+        for m in re.finditer(r"--([a-zA-Z0-9-]+)\s*:\s*([^;]+);", body):
+            out[m.group(1)] = m.group(2).strip()
+        return out
+
+    root = raw_block(":root")
+
+    def block_values(selector: str) -> dict[str, str]:
+        return {**root, **raw_block(selector)}
+
+    dark = block_values('[data-theme="dark"]')
+    light = block_values('[data-theme="light"]')
+    paper = block_values('[data-theme="paper"]')
+    for val in (dark["bg"], dark["primary"], light["bg"], light["primary"], paper["bg"], paper["primary"]):
+        assert val in doc
+
+    for var in ("card-radius", "btn-radius", "input-radius"):
+        assert f"`{var}`" in doc or f"--{var}" in doc
+        assert dark[var] in doc and light[var] == dark[var] and paper[var] == dark[var]
+
+    for accent in ("blue", "rust", "teal", "plum", "olive", "rose"):
+        values = block_values(f'[data-accent="{accent}"]')
+        assert values["primary"] in doc

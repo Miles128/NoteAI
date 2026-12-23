@@ -6,7 +6,7 @@
 
 # 🧠 NoteAI
 
-**English** · **[中文](#中文)** · [📋 PRD](./documents/PRD.md)
+**English** · **[中文](#中文)** · [📋 PRD](./documents/PRD.md) · [🧭 方案提案（评审中）](./docs/PROPOSALS.md)
 
 ---
 
@@ -28,7 +28,7 @@ NoteAI unifies **capture → organize → research → Q&A** in one desktop app:
 | You do | NoteAI helps |
 |--------|----------------|
 | 📥 Drop Word files / web pages / Markdown | 🔄 Auto-convert to Markdown, archive originals in `Raw/` |
-| 📂 Skip folder planning | 🏷️ AI suggests topics; tags derived from filenames — you confirm |
+| 📂 Skip folder planning | 🏷️ AI suggests topics (user-confirmed); filename-derived tags on document conversion / web download |
 | 📚 Topics keep growing | 📑 Auto-generate & cascade-update topic surveys |
 | ❓ Ask a question | 🤖 RAG Assistant searches your notes & surveys first |
 
@@ -37,14 +37,14 @@ NoteAI unifies **capture → organize → research → Q&A** in one desktop app:
 - 🖥️ **Native desktop** — Tauri v2 + Python sidecar; local workspace, your data
 - 🎛️ **AI master switch** — one click turns off every AI entry point and blocks model requests; CLI agents stay independent
 - 🎨 **Personalization** — seven accent presets, hide status bar or home stats for a cleaner canvas
-- 📐 **Tolaria-style four-pane layout** — Folder sidebar · Note list · Editor · Inspector with AI / Properties / Backlinks tabs
+- 📐 **Tolaria-inspired note workspace** — Folder sidebar · Note list · Editor three columns, optional Inspector with three tabs (AI · Properties · Relations), and top-bar Notes / Graph / Chat view switch
 - ✍️ **WYSIWYG** — Tiptap Markdown editor; in-app DOCX preview
 - 🔄 **Ingest pipeline** — convert → compile → classify → index → crossref → cascade → lint → sync (resumable)
 - 🕸️ **Knowledge graph** — topics, tags, bidirectional links (force-directed)
-- 🤖 **RAG Assistant assistant** — HyDE + hybrid search + rerank; Q&A mode with optional follow-up suggestions
-- 🔌 **CLI agent bridge** — dispatch Claude Code / OpenCode / Codex / Gemini into your vault with auto-generated `AGENTS.md`
+- 🤖 **RAG Assistant** — zvec hybrid search (dense + built-in FTS), HyDE fallback on weak hits, MMR + ONNX cross-encoder rerank; cited Notes evidence with clickable `[n]` links and optional follow-ups
+- 🔌 **CLI agent bridge** — dispatch OpenCode / Codex / Gemini / Kimi into your vault with auto-generated `AGENTS.md`
 - 📬 **Unified inbox** — ingest status, pending topics/links, conversion & survey failures, and Lint issues in one place
-- 🔎 **Selection lookup** — instant LLM explanation, then cited local knowledge or Bing-first web evidence
+- 🔎 **Selection lookup** — streams a quick LLM explanation, then appends cited local knowledge (or explicit web evidence) without losing the first part
 - 📊 **Health metrics** — survey coverage, avg outbound links, Lint count
 
 ### 📸 Product Tour
@@ -65,7 +65,7 @@ NoteAI unifies **capture → organize → research → Q&A** in one desktop app:
 git clone https://github.com/Miles128/NoteAI.git
 cd NoteAI
 uv sync --extra dev --extra rag --extra ingest
-python run.py
+uv run python run.py
 ```
 
 `run.py` checks deps and runs `cargo tauri dev` (Python sidecar included). First build bundles the Tiptap editor.
@@ -86,7 +86,7 @@ python run.py
 | 📁 Folder sidebar | Show folders only; click to filter note list |
 | 📄 Note list | All notes by default; folder's direct files when selected |
 | ✍️ Editor | Tiptap WYSIWYG with autosave |
-| 🔍 Inspector | AI chat / file properties / backlinks, three tabs |
+| 🔍 Inspector | Three tabs: AI (Q&A / CLI switch), Properties (incl. read-only tags), Relations (backlinks + semantic entities/concepts/relations) |
 | ↔️ Resizers | 1px flat dividers; drag to resize sidebar & note list |
 
 #### 📥 Capture & Convert
@@ -95,7 +95,7 @@ python run.py
 |---------|-------------|
 | 🌐 Web download | Batch URLs → Markdown (WeChat, Zhihu, etc.) |
 | 📄 Format conversion | DOCX / PPTX / HTML / TXT → Markdown |
-| 🔄 Auto-convert | Scan on workspace changes (5s debounce); originals → `Raw/` |
+| 🔄 Auto-convert | Scan on workspace changes (5s debounce); originals → `Raw/`; watched suffixes `.md/.txt/.docx/.pptx/.html/.doc/.ppt` |
 | ✨ Note compile | LLM strips headers/footers, neutral tone, searchable body |
 | 📥 Import files | Copy to `Raw/` → convert in background |
 
@@ -104,7 +104,7 @@ python run.py
 | Feature | Description |
 |---------|-------------|
 | 📁 3-tier topics | `L1 > L2 > L3` → `Notes/` folders + frontmatter |
-| 🏷️ Auto tags | Split from the note filename during import; 2–5 distinctive tags |
+| 🏷️ Auto tags | Filename jieba tokens recurring in >3 workspace filenames (stopwords/generic words filtered); applied on document conversion & web download; indexed in `WIKI.md` (no `wiki/tags.md`) |
 | 🧠 Topic suggestions | LLM proposes new / merged topics |
 | 📚 WIKI index | `wiki/WIKI.md` + `{topic}_survey.md` |
 | 📋 schema.md | Workspace rules: AI write scope, topic levels, conflicts |
@@ -114,7 +114,7 @@ python run.py
 | Feature | Description |
 |---------|-------------|
 | ↔️ Bidirectional links | Local filter + AI relevance; pending / confirmed |
-| 🕸️ Relation graph | Notes, topics, tags, links |
+| 🕸️ Graph views | Classic note/topic/tag graph & mind map (G3), plus semantic entity/concept graph with multiple layouts, path search and SVG/PNG export |
 | 🔍 Full-text search | Titles & body across workspace |
 
 #### ✍️ Read & Edit
@@ -130,32 +130,35 @@ python run.py
 
 | Feature | Description |
 |---------|-------------|
-| 📚 Book library | Browse `books/`: book metadata, chapter outline, and reading view |
-| 🪄 AI writing pipeline | Generate outline → draft chapters → auto review; stops at review for manual publish |
-| 💬 Book Q&A | Ask within the current chapter (with neighbors) or the whole book; citations jump to chapters |
-| 📤 Export | Export a published book as a single Markdown file with renumbered footnotes |
+| 📚 Book library | Browse `books/`: book metadata, chapter outline, reading view and bookmarks |
+| 🪄 AI writing pipeline | Generate outline → draft chapters → review report; stops at review for manual publish |
+| 💬 Book Q&A | Ask within current chapter + neighbors (default), whole book, or source materials only; clickable source cards jump to chapters/notes |
+| 📤 Export | Export current book draft as a single Markdown file with TOC and globally renumbered footnotes (button appears once chapters exist; backend does not require `published` status) |
+
+> UI wiring note: `book_generate_chapter` (single-chapter regeneration) and `book_outline_save` RPCs exist in the backend, but the current UI only exposes outline generation + full-book write/resume (skips chapters with existing non-empty content) plus review/publish/export. Tracked in [proposal C](./docs/PROPOSALS.md).
 
 #### 🤖 RAG Assistant
 
 | Feature | Description |
 |------|----------------|
-| 💬 **Q&A mode** (default) | RAG over notes & surveys; selection lookup returns a quick explanation, then cited local or web evidence |
+| 💬 **Q&A mode** (default) | RAG over workspace Notes (topic surveys act as non-citable teaching skeletons); selection lookup streams a quick explanation, then cited local evidence (or explicit web evidence) |
 
-File operations (create topics, move notes, refresh surveys, trigger ingest) are handled exclusively by the **[CLI Agent bridge](#-cli-agent-bridge)**.
+File operations (create topics, move notes, refresh surveys, trigger ingest) are handled by the **[CLI Agent bridge](#-cli-agent-bridge)** — RAG chat itself does not execute file-operation tools.
 
 Q&A mode notes:
 
-- 🆕 **Create topic** — L1 or L2; for L2 you must **explicitly name the L1 parent** — no auto-guessing
-- 💾 **Save answers** — to `Notes/RAG对话/`, `wiki/`, or append to topic survey
-- 🧠 **User profile** — Settings → RAG Assistant, Markdown background & preferences
+- 💬 **Conversation history** — persisted per workspace in `.noteai/chat/chat.db` (max 100 conversations, messages >16KB zlib-compressed); reopen/rename/delete from the chat list and continue with limited L2 context (last 6 messages sent to the model)
+- 🌐 **Web augmentation** — `rag_web_search_enabled` is currently **on by default**: whitelisted DeepSeek model names use the server-side `deepseek_web_search` tool; other providers fall back to client-side Bing → DuckDuckGo → Baidu scraping (toggle in Settings → Knowledge Q&A; default policy under review in [proposal A](./docs/PROPOSALS.md))
+- 💾 **Saving output** — weekly briefs can be saved as notes; answers can be copied manually. A dedicated "save chat answer as note / append to survey" button is **not** wired in the current UI
+- 🧠 **User profile (read-only reserved)** — if `<workspace>/.ai_memory/user_profile.json` exists, its `profile_md` is loaded read-only as background context; a settings editor is **not** wired yet (see [proposal B](./docs/PROPOSALS.md))
 
-**Retrieval**: query → HyDE → zvec hybrid (dense 0.7 + sparse 0.3, built-in FTS) → rerank → MMR → streaming LLM
+**Retrieval**: query → zvec hybrid (dense 0.7 + built-in FTS 0.3, plus current-file candidates and optional LightRAG / graph expansion) → HyDE only on weak initial hits → MMR → ONNX cross-encoder rerank → context expansion → question-shape prompt (survey skeleton + cited Notes) → optional web augmentation → streaming LLM
 
 #### 🔌 CLI Agent Bridge
 
 | Feature | Description |
 |---------|-------------|
-| 🛠️ Agent selector | Pick Claude Code / OpenCode / Codex / Gemini from the AI panel |
+| 🛠️ Agent selector | Pick OpenCode / Codex / Gemini / Kimi from the CLI panel |
 | 📤 Dispatch | Send prompts to the chosen CLI agent with workspace as cwd |
 | 📋 Auto AGENTS.md | Generate `AGENTS.md` describing vault structure for CLI agents |
 | 📡 Stream events | Live output via `cli_agent_output` / `cli_agent_done` / `cli_agent_error` |
@@ -207,7 +210,7 @@ schema → convert → compile → classify → index → crossref → cascade �
 | Layer | Stack |
 |-------|--------|
 | 🦀 Shell | Tauri v2, Rust |
-| 🎨 Frontend | HTML / CSS / vanilla JS, Tiptap, D3 |
+| 🎨 Frontend | HTML / CSS / TypeScript (esbuild ESM chunks, IIFE `window.*` contracts), Tiptap, D3 |
 | 🐍 Backend | Python 3.12+ sidecar, JSON-RPC |
 | 🧬 RAG | zvec (dense + built-in FTS), fastembed (bge-small-zh), cross-encoder reranker |
 | 📑 Docs | mammoth, html2text |
@@ -233,21 +236,23 @@ NoteAI/
 
 ```bash
 uv sync --extra dev --extra rag --extra ingest
-pytest
+uv run pytest                       # full suite (~20s, no coverage overhead)
+uv run pytest --cov --cov-report=term  # CI coverage gate (fail_under=68)
+npx tsc --noEmit -p webui/js/tsconfig.json
+python3 scripts/sync_rpc_whitelist.py
 ```
 
-See [PRD](./documents/PRD.md) for product details & roadmap.
+See [PRD](./documents/PRD.md) for the active product definition and [Proposals](./docs/PROPOSALS.md) for non-active candidate plans.
 
 ### 🗺️ Roadmap
 
-Aligned with [PRD](./documents/PRD.md) — evolve from batch tool to **continuous knowledge compiler**.
+Aligned with the active [PRD](./documents/PRD.md) §5; non-active candidate directions are reviewed in [Proposals](./docs/PROPOSALS.md) before entering the PRD.
 
 | Priority | Focus |
-|----------|--------|
-| 🔥 P0 | Ingest 默认开启 · 后台综述 · 有限会话上下文 · CLI 文件操作 |
-| 🟡 P1 | Cross-ref on save · search UX · WIKI summaries · standalone App packaging |
-| 🎨 P1 | Main-area state machine · onboarding · standalone App packaging & clean-machine validation |
-| 🟢 P2 | Contradiction detection · graph + editor coexist · Vite bundle (later) |
+|----------|-------|
+| 🔥 P0 / decision | 20-query golden-set evaluation of topic-first learning loop; review default-on web search privacy/latency ([proposal A](./docs/PROPOSALS.md)) |
+| 🟡 P1 | Apple Developer ID signing & notarization for public DMG distribution (ad-hoc build/smoke already works); single-chapter rewrite & user-profile entry decisions ([proposals C/B/H](./docs/PROPOSALS.md)) |
+| 🟢 P2 | RPC params schema validation & codegen; relation types / citation renumbering cleanup; CSS and large-module slimming ([proposal I](./docs/PROPOSALS.md)) |
 
 ### 🤝 Contributing
 
@@ -287,7 +292,7 @@ Contributions are welcome! Please read our [Contributing Guide](./CONTRIBUTING.m
 | [highlight.js](https://highlightjs.org/) | Code block highlighting |
 | [uv](https://docs.astral.sh/uv/) | Python dependency management |
 
-External CLI agents supported by the bridge (Claude Code, OpenCode, Codex, Gemini) are invoked as user-installed tools and are not bundled with NoteAI.
+External CLI agents supported by the bridge (OpenCode, Codex, Gemini, Kimi) are invoked as user-installed tools and are not bundled with NoteAI. `skip_permissions` currently defaults to `true` (auto-approval flags); model override input is passed to all four CLIs. Sandbox/boundary strength varies by agent — see [proposal D](./docs/PROPOSALS.md).
 
 ---
 
@@ -309,7 +314,7 @@ NoteAI 把 **采集 → 整理 → 研究 → 问答** 放进同一款桌面应�
 | 你做的事 | NoteAI 帮你做的 |
 |---------|----------------|
 | 📥 丢进网页 / Word | 🔄 自动转 Markdown、归档到 `Raw/` |
-| 📂 不想先想文件夹 | 🏷️ AI 建议主题、标签由文件名切出，待你确认 |
+| 📂 不想先想文件夹 | 🏷️ AI 建议主题（待确认）；文档转换/网页下载时按文件名规则生成标签 |
 | 📚 主题越积越多 | 📑 自动生成 / 级联更新主题综述 |
 | ❓ 想问一个问题 | 🤖 RAG 助手先查你的笔记与综述，再回答 |
 
@@ -318,14 +323,14 @@ NoteAI 把 **采集 → 整理 → 研究 → 问答** 放进同一款桌面应�
 - 🖥️ **桌面原生** — Tauri v2 + Python sidecar，工作区在本地，数据在你手里
 - 🎛️ **AI 总开关** — 一键关闭所有 AI 入口并阻止模型请求；CLI Agent 保持独立
 - 🎨 **个性化** — 七套强调色，可隐藏状态栏与首页统计卡，界面更清爽
-- 📐 **Tolaria 式四栏布局** — 文件夹侧栏 · 笔记列表 · 编辑器 · 检查器（AI / 属性 / 反链）
+- 📐 **Tolaria 风格笔记工作区** — 目录 · 笔记列表 · 正文三栏，右侧检查器三个 Tab（AI / 属性 / 关联），顶部支持「笔记 / 图形 / 对话」切换
 - ✍️ **所见即所得** — Tiptap 编辑 Markdown；DOCX 应用内预览
 - 🔄 **自动入库流水线** — 转换 → 编译 → 分类 → 索引 → 交叉引用 → 综述 → 健康检查（可断点续跑）
 - 🕸️ **知识图谱** — 主题、标签、双向链接力导向可视化
-- 🤖 **RAG助手** — HyDE + 混合检索 + 重排序；引用可点击定位到段落，问答后可追问
-- 🔌 **CLI agent 桥接** — 在 vault 内调用 Claude Code / OpenCode / Codex / Gemini，自动生成 `AGENTS.md`
+- 🤖 **RAG 助手** — zvec 稠密+FTS 混合检索、弱命中触发 HyDE、MMR + ONNX 精排；引用可点击定位到笔记，附追问建议，可开关联网补充
+- 🔌 **CLI agent 桥接** — 在 vault 内调用 OpenCode / Codex / Gemini / Kimi，自动生成 `AGENTS.md`
 - 📬 **统一待处理** — 入库状态、待分类/链接、转换与综述失败、Lint 问题一处处理
-- 🔎 **划词检索** — 先得 LLM 快速解释，再补本地引用或 Bing 优先的联网证据
+- 🔎 **划词检索** — 先流式输出 LLM 快速解释，再补本地引用证据（或显式选择联网证据），两段都保留不互相覆盖
 - 📊 **健康度指标** — 综述覆盖率、均链数、Lint 问题数一目了然
 
 ### 🚀 快速开始
@@ -336,7 +341,7 @@ NoteAI 把 **采集 → 整理 → 研究 → 问答** 放进同一款桌面应�
 git clone https://github.com/Miles128/NoteAI.git
 cd NoteAI
 uv sync --extra dev --extra rag --extra ingest
-python run.py
+uv run python run.py
 ```
 
 `run.py` 检查依赖并启动 `cargo tauri dev`（含 Python sidecar）。首次构建会打包 Tiptap 编辑器。
@@ -357,7 +362,7 @@ python run.py
 | 📁 文件夹侧栏 | 仅显示文件夹；点击筛选中间笔记列表 |
 | 📄 笔记列表 | 默认展示所有笔记；选中文件夹后仅显示该文件夹直接子文件 |
 | ✍️ 编辑器 | Tiptap 所见即所得，自动保存 |
-| 🔍 检查器 | AI 对话 / 文件属性 / 反向链接，三栏切换 |
+| 🔍 检查器 | 三个 Tab：AI（内切知识问答 / CLI）、属性（含只读标签展示）、关联（上半反向链接 + 下半笔记语义区块） |
 | ↔️ 分隔线 | 1px 扁平分隔，可拖拽调整侧栏与笔记列表宽度 |
 
 #### 📥 采集与转换
@@ -366,7 +371,7 @@ python run.py
 |------|------|
 | 🌐 网页下载 | 批量 URL → Markdown（公众号、知乎等优化） |
 | 📄 格式转换 | DOCX / PPTX / HTML / TXT → Markdown |
-| 🔄 自动转换 | 工作区变更后自动扫描转换（5s 防抖），原件进 `Raw/` |
+| 🔄 自动转换 | 工作区变更后自动扫描转换（5s 防抖），原件进 `Raw/`；监听后缀 `.md/.txt/.docx/.pptx/.html/.doc/.ppt` |
 | ✨ 笔记编译 | LLM 去页眉页脚、统一语气，产出可检索的正文 |
 | 📥 导入文件 | 选文件 → 复制到 `Raw/` → 后台立即转换 |
 
@@ -375,7 +380,7 @@ python run.py
 | 功能 | 说明 |
 |------|------|
 | 📁 三级主题 | `一级 > 二级 > 三级`，对应 `Notes/` 目录与 frontmatter |
-| 🏷️ 自动标签 | 导入时按文件名切分，2–5 个有区分度的标签 |
+| 🏷️ 自动标签 | 文件名 jieba 分词中取在工作区文件名共现 >3 次的词（过滤停用词与泛词）；在文档转换与网页下载时生成，直接导入 Markdown 默认写空标签；标签汇入 `WIKI.md`（不另建 `tags.md`） |
 | 🧠 主题建议 | LLM 分析结构，建议新建 / 合并主题 |
 | 📚 WIKI 索引 | 自动维护 `wiki/WIKI.md` 与 `{主题}_综述.md` |
 | 📋 schema.md | 工作区规范：AI 可写范围、主题层级、冲突策略 |
@@ -385,7 +390,7 @@ python run.py
 | 功能 | 说明 |
 |------|------|
 | ↔️ 双向链接 | 本地粗筛 + AI 精判；待确认 / 已确认 |
-| 🕸️ 关系图谱 | 笔记、主题、标签、链接力导向图 |
+| 🕸️ 图谱视图 | 经典笔记/主题/标签力导向图与思维导图（G3）+ 语义实体/概念关系图（多布局、路径查找、SVG/PNG 导出） |
 | 🔍 全文搜索 | 工作区内标题与正文检索 |
 
 #### ✍️ 阅读与编辑
@@ -401,31 +406,35 @@ python run.py
 
 | 功能 | 说明 |
 |------|------|
-| 📚 书库阅读 | 浏览 `books/`：书籍信息、章节目录与阅读视图 |
-| 🪄 AI 写书流水线 | 生成大纲 → 逐章写作 → 自动审校；停在待确认状态，人工确认后发布 |
-| 💬 书内问答 | 按「当前章（含相邻章）」或「全书」提问，引用可跳转到章节 |
-| 📤 导出 | 将已发布书籍导出为单个 Markdown 文件，脚注全局重编号 |
+| 📚 书库阅读 | 浏览 `books/`：书籍信息、章节目录、阅读视图与书签 |
+| 🪄 AI 写书流水线 | 生成大纲 → 逐章写作（单章失败不阻塞后续）→ 审校报告；人工确认后发布 |
+| 💬 书内问答 | 三档范围：当前章含相邻章（默认）/ 全书 / 仅素材；底部来源卡片点击跳转章节或原文 |
+| 📤 导出 | 将当前书稿导出为单个 Markdown 文件，含目录、脚注全局重编号（有章节即显示导出按钮，后端未限制必须 `published`） |
+
+> 接线说明：后端已有 `book_generate_chapter`（单章重生成）与 `book_outline_save` RPC，但当前 UI 尚未接对应按钮——界面只提供「生成大纲 + 开始写书/续写（跳过已有非空正文章节）+ 审校/发布/导出」。是否补齐入口见 [提案 C](./docs/PROPOSALS.md)。
 
 #### 🤖 RAG助手
 
 | 模式 | 能做什么 |
 |------|----------|
-| 💬 **问答模式**（默认） | RAG 检索笔记与综述；划词后先快速解释，再补本地或联网引用 |
+| 💬 **问答模式**（默认） | 检索工作区 Notes（主题综述只作讲解骨架不作 `[n]` 引用）；划词后先快速解释，再补本地引用（或显式联网）证据 |
 
-文件操作（新建主题、移动笔记、更新综述、触发入库）一律由 **[CLI Agent 桥接](#-cli-agent-桥接)** 完成。
+文件操作（新建主题、移动笔记、更新综述、触发入库）交给 **[CLI Agent 桥接](#-cli-agent-桥接)** 执行——RAG 对话本身不调用文件操作工具。
 
 问答模式要点：
 
-- 💾 **存为笔记** — 优质回答可存到 `Notes/RAG对话/` 或 `wiki/`，或追加到主题综述
-- 🧠 **用户画像** — 设置 → RAG助手，Markdown 描述背景与偏好
+- 💬 **会话历史** — 按工作区持久化到 `.noteai/chat/chat.db`（最多保留 100 个对话，单条 >16KB zlib 压缩）；可从对话列表重开续聊、重命名或删除，送入模型的历史限最近 6 条
+- 🌐 **联网补充** — `rag_web_search_enabled` 当前**默认开启**：DeepSeek 白名单模型用服务端 `deepseek_web_search` 工具；其他 provider 回退客户端 Bing → DuckDuckGo → Baidu 抓取（可在 设置 → 知识问答 关闭；默认开关策略见 [提案 A](./docs/PROPOSALS.md)）
+- 💾 **输出保存现状** — 知识库周报可一键保存为笔记；对话回答可手动复制。「存回答为笔记 / 追加到综述」按钮**当前未接线**（旧的 `survey_append.py` 已删除）
+- 🧠 **用户画像（只读预留）** — 若 `<工作区>/.ai_memory/user_profile.json` 存在则只读读取 `profile_md` 作背景理解；设置页编辑入口**尚未接入**（见 [提案 B](./docs/PROPOSALS.md)）
 
-**检索链路**：提问 → HyDE → zvec 混合检索（稠密 0.7 + 稀疏 0.3，内置 FTS）→ 重排序 → MMR → LLM 流式输出
+**检索链路**：提问 → zvec 混合检索（稠密 0.7 + 内置 FTS 0.3，附当前文件候选；可选 LightRAG / 图谱扩展补候选）→ 初检弱时才 HyDE → MMR 去重 → ONNX cross-encoder 精排 → 上下文扩展 → 题型分流组装（综述骨架 + 可引用 Notes）→ 可选联网证据 → LLM 流式输出
 
 #### 🔌 CLI Agent 桥接
 
 | 功能 | 说明 |
 |------|------|
-| 🛠️ Agent 选择器 | 在 AI 面板切换 Claude Code / OpenCode / Codex / Gemini |
+| 🛠️ Agent 选择器 | 在 AI/CLI 面板切换 OpenCode / Codex / Gemini / Kimi |
 | 📤 任务派发 | 以工作区为 cwd，向所选 CLI agent 发送提示词 |
 | 📋 自动生成 AGENTS.md | 描述 vault 结构、主题体系、笔记规范，供外部 agent 读取 |
 | 📡 流式事件 | 通过 `cli_agent_output` / `cli_agent_done` / `cli_agent_error` 实时展示 |
@@ -479,7 +488,7 @@ schema → convert → compile → classify → index → crossref → cascade �
 | 类别 | 技术 |
 |------|------|
 | 🦀 桌面壳 | Tauri v2、Rust |
-| 🎨 前端 | HTML / CSS / 原生 JS、Tiptap、D3 |
+| 🎨 前端 | HTML / CSS / TypeScript（esbuild ESM 分包、IIFE 挂载 `window.*`）、Tiptap、D3 |
 | 🐍 后端 | Python 3.12+ sidecar、JSON-RPC |
 | 🧬 RAG | zvec（稠密 + 内置 FTS）、fastembed（bge-small-zh）、cross-encoder 重排序 |
 | 📑 文档 | mammoth、html2text |
@@ -505,21 +514,23 @@ NoteAI/
 
 ```bash
 uv sync --extra dev --extra rag --extra ingest
-pytest
+uv run pytest                       # 全量测试（约 20s，无覆盖率开销）
+uv run pytest --cov --cov-report=term  # CI 覆盖率门禁（fail_under=68）
+npx tsc --noEmit -p webui/js/tsconfig.json
+python3 scripts/sync_rpc_whitelist.py
 ```
 
-更多产品细节与路线图 → [PRD](./documents/PRD.md)
+生效产品定义 → [PRD](./documents/PRD.md)；评审中的候选方案 → [方案提案](./docs/PROPOSALS.md)
 
 ### 🗺️ 路线图
 
-与 [PRD](./documents/PRD.md) 对齐 — 从「批处理工具」进化为 **持续维护的知识编译器**。
+与生效 [PRD](./documents/PRD.md) §5 对齐；未落地的候选方向先评审 [方案提案](./docs/PROPOSALS.md)，采纳后并入 PRD。
 
 | 优先级 | 方向 |
 |--------|------|
-| 🔥 P0 | 级联更新 · Ingest 进度与断点续跑 · Query→Archive · Lint · schema.md |
-| 🟡 P1 | 保存时交叉引用 · 搜索增强 · WIKI 摘要索引 |
-| 🎨 P1 | 主区域状态机 · 首次引导 · App 打包与干净机器验收 |
-| 🟢 P2 | 矛盾检测 · 图谱与编辑并存 · 前端 Vite 打包（不急） |
+| 🔥 P0 / 待决策 | 「10 分钟学懂主题」20 题黄金集实测验收；常规问答默认联网的隐私与延迟策略评审（[提案 A](./docs/PROPOSALS.md)） |
+| 🟡 P1 | macOS 对外分发 Developer ID 签名与公证（ad-hoc 打包与包内冒烟已通过）；单章重生成与画像入口取舍（[提案 C/B/H](./docs/PROPOSALS.md)） |
+| 🟢 P2 | RPC 参数 schema 校验与生成；关系类型/引用编号收口；CSS 与大模块瘦身（[提案 I](./docs/PROPOSALS.md)） |
 
 ### 🤝 贡献
 
@@ -559,4 +570,4 @@ pytest
 | [highlight.js](https://highlightjs.org/) | 代码块高亮 |
 | [uv](https://docs.astral.sh/uv/) | Python 依赖管理 |
 
-CLI Agent 桥接支持的 Claude Code、OpenCode、Codex、Gemini 均为用户自行安装的外部工具，不随 NoteAI 分发。
+CLI Agent 桥接支持的 OpenCode、Codex、Gemini、Kimi 均为用户自行安装的外部工具，不随 NoteAI 分发。当前 `skip_permissions` 默认为开启（自动批准工具参数）；四家均支持模型覆盖输入透传。不同 agent 的沙箱/目录边界强度不一致，详见 [提案 D](./docs/PROPOSALS.md)。

@@ -22,7 +22,7 @@ uv run python scripts/demo_seed.py --workspace ~/NoteAI-Demo --reset --demo-conf
 参数说明：
 
 - `--reset`：只重建带 `.noteai/demo_workspace.json` 标记的演示工作区；普通目录不会被覆盖
-- `--demo-config`：写入演示用配置（开启 `rag_semantic_expand` / `rag_relation_paths` 等）；**不会改动**其他配置项
+- `--demo-config`：把 `scripts/demo_seed.py` 顶部 `DEMO_CONFIG` 字典里的 12 个键写入配置（打开 AI 总开关、问答、语义编译、向量 RAG、HyDE、精排、图谱扩展、关系路径、主题全景、自动入库、收件箱自动处理，并设 `rag_lightrag_mode` 为 `off`；只覆盖这 12 个键，其余配置项不动）
 - `--activate`：把该工作区设为当前工作区，并写入 `onboarding_done`，启动后直接进入，不弹引导
 - 需要先在应用「设置 → 模型」里配置可用 API Key（或设置环境变量 `NOTEAI_API_KEY`）；`--skip-semantic` / `--skip-index` 仅用于离线调试
 
@@ -49,9 +49,17 @@ uv run python scripts/demo_verify.py --workspace ~/NoteAI-Demo
 启动应用：
 
 ```bash
-cargo tauri dev
-# 或发布包
+# 方式一：开发态（推荐演示调试，改动代码方便）
+uv run python run.py
+# 或：cargo tauri dev
+
+# 方式二：运行本机打包出的 release .app（sidecar 已随包内置，演示「真实安装包体验」）
+cargo tauri build
+bash scripts/build_macos_dmg.sh   # 可选：同时产出经 hdiutil verify 的 DMG 到 bundle/dmg/ 下
+open "$(cargo metadata --format-version 1 --no-deps --manifest-path src-tauri/Cargo.toml | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')/release/bundle/macos/NoteAI.app"
 ```
+
+> 说明：当前打包是 ad-hoc 签名（资源封印完整、内置 sidecar 已通过隔离冒烟），本机直接 `open` 编译出的 `.app` 不带来自浏览器的隔离属性；若把 DMG 拷到别的 Mac 公网分发，未做 Developer ID 公证会被 Gatekeeper 拦截（见 `docs/PROPOSALS.md` 提案 H）。打包后 `.app` 内的会话历史与配置读写的是用户目录，与开发态共享同一应用数据目录，演示前注意确认当前工作区确实指向 `~/NoteAI-Demo`。
 
 1. **首页**：知识动态 / 一键周报（语义编译刚完成，最近变化有数据）。
 2. **语义工作台**：左侧栏「实体与概念」→ 切「实体 / 概念」→ 打开 `RAG`、`Transformer` 或 `知识图谱`，展示描述、来源位置、关联对象，点击来源跳回笔记。也可点「实体质量」看巡检结果（空态属于正常）。
@@ -80,7 +88,8 @@ cargo tauri dev
 ## 4. 现场兜底
 
 - **提前备份**：演示前复制整个 `~/NoteAI-Demo` 到 `~/NoteAI-Demo.bak`；如果现场改乱了，删掉工作区后用备份替换，或重新跑一次 `--reset`。
-- **网络/API 不稳定**：问答最终答案需要 LLM，提前在 `~/.config` 或应用内确认 Key 可用；图谱、语义工作台、首页知识动态不依赖线上 LLM（已预编译）。
+- **网络/API 不稳定**：问答最终答案需要 LLM，提前在应用「设置 → 模型」或环境变量确认 Key 可用；图谱、语义工作台、首页知识动态不依赖线上 LLM（已预编译）。
+- **联网补充干扰或拖慢演示**：当前 `rag_web_search_enabled` 默认开启（非 DeepSeek 原生路径在本地检索后最多等 12s 联网抓取）。如果希望问答演示稳定只围绕预置笔记与语义骨架、避免公网结果串入，开场前到 **设置 → 知识问答**，关闭「**联网搜索**」开关（`#settings-rag-web-search-enabled`）；演示联网效果时再单独打开演示一题。
 - **恢复原工作区**：在应用里切换回原来的工作区即可；`--activate` 会把旧的 `workspace_state.json` 备份为 `.bak`。
 - **重新跑 seed 不重置**：去掉 `--reset` 会覆盖生成的笔记与标记文件；语义抽取对未修改块是幂等跳过，索引自动增量更新。
 

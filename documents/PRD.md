@@ -697,8 +697,9 @@ Graph RAG 是在现有 RAG 上按需使用语义层的受控邻域扩展：查�
   4. 再做大小写去重与泛词过滤（`_is_generic_word`），返回列表**不强制截断为 2–5 个**（「建议 2–5 个」只是期望形态，代码并未切片 `[:5]`）。
 - **触发环节差异（注意冷启动表现）**：
   - 文档转换（`file_converter.py` 转换 DOCX/PPTX 等写出 Markdown 时）与网页下载保存（`web_downloader.py`）会调用上述提取并写 frontmatter `tags`；网页下载批次结束调用 `save_tags_md`，它只是同步 `WIKI.md` 的兼容别名，**不会生成 `wiki/tags.md`**。
-  - 纯 Markdown 文件/文件夹导入（`folder_import.py`）当前写 `tags=[]`，**不自动重打标签**；`run_classify_stage` 只做主题分类不补标签。
-  - 新工作区前 1–3 篇文件名因共现次数达不到 `>3`，通常产不出标签（冷启动已知特性）。是否改为冷启动低阈值/正文补充并在「属性」Tab 支持标签编辑，见提案 G4。
+  - **纯 Markdown 导入补全（G4 T1 已落地，`folder_import.import_markdown_file`）**：已有非空 `tags` 完全不动原文；缺失、`tags: []` 空列表或纯空白字符串时在原始 frontmatter 块内只插入/替换单行 `tags: [...]`（其余 YAML 行引号与正文一字不动），全部写盘走 `atomic_write_text`；`run_classify_stage` 仍只做主题分类不覆盖已有标签。
+  - **冷启动修正（G4 T1 已落地）**：当工作区 Markdown 文件名总数 `< COLD_START_FILE_LIMIT`（20）时（含空库首篇转换尚未落盘），取消跨文件共现门槛、直接对当前文件名核心词过滤停用词/泛词并按去空白归一化去重，最多取 **5 个**标签；工作区达到 20 篇后恢复原有严格 `count > OCCURRENCE_THRESHOLD`（>3）跨文件规则不变。
+- 标签编辑入口（G4 T1）：右侧检查器「属性」Tab 顶部 Frontmatter 区提供固定 `tags` 行内编辑框（逗号/中文逗号/顿号分隔，支持 `#` 前缀，去重并限制单标签 1–40 字、最多 20 个），保存走现有 `save_file_content` RPC 的可选 `frontmatter_patch: {tags: [...]}`（后端仅允许 `tags` 键、读磁盘最新正文合并 frontmatter 并 `atomic_write_text`，随后走原有链接发现与 watcher 索引/WIKI 同步链路），保存后自动刷新属性面板；不恢复旧侧栏标签面板或独立标签编辑页。
 - 标签全局索引：单篇标签存于 frontmatter `tags`，由 `WIKI.md` 的托管标签区统一汇总（允许保留空标签；解析器通过托管标记不把标签标题误当主题）。
 
 

@@ -66,7 +66,7 @@ uv run pytest                     # 运行测试
 
 ```bash
 uv sync --extra dev --extra rag --extra ingest   # 安装依赖
-uv run pytest                     # 运行全部测试（当前 119 单元 + 2 集成测试模块；CI 另带 --cov 覆盖率门禁）
+uv run pytest                     # 运行全部测试（当前 120 单元 + 2 集成测试模块；CI 另带 --cov 覆盖率门禁）
 uv run pytest --cov --cov-report=term  # CI 同款覆盖率门禁路径（fail_under=68，较慢）
 uv run python run.py              # 启动 Tauri dev 模式（检查依赖 + cargo tauri dev）
 ```
@@ -134,7 +134,7 @@ Tauri v2 shell (src-tauri/)
 - **`webui/js/`**：TypeScript 源码，esbuild 打包（`scripts/build-webui.mjs` → `webui/dist/`）；模块以 IIFE 挂载 `window.*`，无虚拟 DOM。状态在 `window.AppState` 与 `window.state`。`main.mjs` 是打包入口，经动态 import 控制模块加载顺序；`tsc --noEmit`（`webui/js/tsconfig.json`）做类型检查。
 - **右侧检查器**（`webui/js/inspector.ts` + `webui/index.html`）：DOM 上是 **3 个物理 Tab**（`data-inspector-tab`）：`ai`（AI 对话，面板内部切换「知识库问答 / CLI Agent」子模式）、`properties`（文件属性，含只读标签 chip 展示）、`relations`（上半区反向链接，下半区「语义」区块展示当前笔记的实体/概念/关系三元组）。点击语义 chip 经 `SemanticWorkbenchModule.openObject(kind, id)` 打开工作台详情；关系两端 kind 以后端 `note_semantic_context` 返回的 `source_kind`/`target_kind` 为准，禁止再写死 entity→concept。
 - **Tauri sidecar**：配置在 `src-tauri/tauri.conf.json`。Python 二进制通过 `python/main.py` → `sidecar.server.main()` 解析。
-- **测试覆盖**：当前 119 个单元测试模块（`tests/unit/test_*.py`）+ 2 个集成测试模块（`tests/integration/test_*.py`）。CI `python-test` 跑 `pytest --cov --cov-report=term` 并执行 `pyproject.toml` 的覆盖率下限（`fail_under=68`，基线实测约 70%）；本地日常 `uv run pytest` 不带 `--cov`（约 20s），切勿把 `--cov` 放进 `addopts` 导致单跑部分文件误触全库下限。新增 RPC/契约/i18n 键/超时预算都有对应自动校验（见 §4/§5）。
+- **测试覆盖**：当前 120 个单元测试模块（`tests/unit/test_*.py`）+ 2 个集成测试模块（`tests/integration/test_*.py`）。CI `python-test` 跑 `pytest --cov --cov-report=term` 并执行 `pyproject.toml` 的覆盖率下限（`fail_under=68`，基线实测约 70%）；本地日常 `uv run pytest` 不带 `--cov`（约 20s），切勿把 `--cov` 放进 `addopts` 导致单跑部分文件误触全库下限。新增 RPC/契约/i18n 键/超时预算都有对应自动校验（见 §4/§5）。
 - **Prompts**：`prompts/yaml/*.yaml` 是单一事实来源；`prompts/__init__.py` 经 `prompts/loader.py` 在导入时解析常量。
 - **RAG 离线评测**：`scripts/rag_eval.py --fixture <yaml> --workspace <path>` 跑真实检索并输出 recall@k / MRR / 命中率；`--json-out` 存报告，`--baseline <report.json>` 与基线对比（默认允许下降 0.05，`--max-drop` 可调），`--min-recall` / `--min-mrr` / `--min-hit-rate` 卡绝对下限，任一不达标 exit 1。fixture 样例见 `tests/fixtures/rag_eval_queries.example.yaml`；`--check` 只校验结构（配合 `--workspace` 还会校验 gold 路径是否仍存在，CI 走这一步）。
 - **语义图谱导出**：`export_semantic_graph` RPC 把前端快照写入工作区 `graph-exports/`（SVG / PNG），只写导出目录，不触碰 `Notes/` 与语义库。

@@ -19,6 +19,8 @@ from utils.text_utils import (
     write_frontmatter,
 )
 
+COLD_START_FILE_LIMIT = 20
+
 
 def _collect_workspace_md_filenames(workspace_path: str) -> list[str]:
     """收集 Notes、wiki 文件夹中所有 MD 文件的文件名（只读文件名，不读内容）
@@ -107,9 +109,13 @@ def extract_tags_from_filename(file_path: str) -> list[str]:
         return []
 
     workspace_filenames = _collect_workspace_md_filenames(config.workspace_path)
+    # 冷启动（工作区文件名少于 20 个，含空库首篇转换）取消跨文件共现门槛并限制最多 5 个核心标签；
+    # 非冷启动保持原有 count > OCCURRENCE_THRESHOLD 规则不变（提案 G4 T1）。
+    cold_start = len(workspace_filenames) < COLD_START_FILE_LIMIT
 
-    if not workspace_filenames:
-        return []
+    def _count_ok(count: int) -> bool:
+        # 冷启动词候选本就来自当前文件名，无需在其他文件名里再查共现次数
+        return True if cold_start else count > OCCURRENCE_THRESHOLD
 
     english_words = []
     chinese_words = []
@@ -131,7 +137,7 @@ def extract_tags_from_filename(file_path: str) -> list[str]:
                 continue
             seen_pairs.add(pair.lower())
             count = _count_tag_occurrence(pair, workspace_filenames)
-            if count > OCCURRENCE_THRESHOLD:
+            if _count_ok(count):
                 tags.append(pair)
                 accepted_english_pairs.append(pair)
 
@@ -139,25 +145,26 @@ def extract_tags_from_filename(file_path: str) -> list[str]:
         if _is_word_in_accepted_pair(word, accepted_english_pairs):
             continue
         count = _count_tag_occurrence(word, workspace_filenames)
-        if count > OCCURRENCE_THRESHOLD:
+        if _count_ok(count):
             tags.append(word)
 
     for word in chinese_words:
         if word in CHINESE_STOPWORDS:
             continue
         count = _count_tag_occurrence(word, workspace_filenames)
-        if count > OCCURRENCE_THRESHOLD:
+        if _count_ok(count):
             tags.append(word)
 
     seen = set()
     unique_tags = []
     for tag in tags:
-        tag_lower = tag.lower()
-        if tag_lower not in seen and not _is_generic_word(tag):
-            seen.add(tag_lower)
+        # 冷启动按去空白归一化去重，避免 KeepMe / Keep Me 等同一词组不同排版同时入选
+        tag_key = _normalize_for_match(tag) if cold_start else tag.lower()
+        if tag_key not in seen and not _is_generic_word(tag):
+            seen.add(tag_key)
             unique_tags.append(tag)
 
-    return unique_tags
+    return unique_tags[:5] if cold_start else unique_tags
 
 
 def tag_files_by_filename(file_paths: list[str]) -> dict[str, list[str]]:

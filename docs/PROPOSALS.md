@@ -334,7 +334,7 @@
   - 同时 `_answer_selection_lookup` 第一阶段快速解释的 prompt 目前不要求输出哨兵，只有第二阶段要求，扣留过滤器放在第二阶段链路即可，避免两段衔接处判断混乱。
   - ~~附带建议：正则 `[^\]]*` 截断含 `]` 的追问~~ **已随提案 A 引用边界修复落地**：`chat_support._strip_suggestions_sentinel` 已改为行首锚定哨兵 + `json.JSONDecoder().raw_decode` 解析完整数组，追问含 `[1]` 不再截断丢建议。流式尾部扣留也已落地（`RagChatChunkBatcher(hold_sentinel=True)`，仅第二阶段 RAG 开启，默认 False 不影响旧调用）。
 
-### G4. 标签规则的现状与体验改进
+### G4. 标签规则的现状与体验改进（T1 已采纳落地）
 
 - 当前真实代码行为（PRD §12.1 与 README 已按此对齐）：
   - `utils/tag_extractor.py::extract_tags_from_filename`：只对**文件名**做 jieba 分词（不读正文内容）；英文相邻词对/单词或去停用词后的中文词，其词在工作区所有 Markdown 文件名中的出现次数需 **`count > OCCURRENCE_THRESHOLD`（常量 = 3，即至少出现在 4 个文件名里）**；再过滤泛词、大小写去重。不强制截断为 2–5 个。
@@ -368,7 +368,7 @@
 - [ ] G1：选 R1（收敛真实 9 类）/ 选 R2 / 暂缓
 - [x] G2：引用对最终子集连续重编号 `[1..K]`（已采纳推荐并落地）
 - [x] G3：流式哨兵尾部扣留 + `raw_decode` 修含 `]` 追问解析——两项均已落地
-- [ ] G4：标签选 T1（修冷启动 + 导入补全 + 可选编辑）/ 选 T2 / 另写规则：____
+- [x] G4：标签选 T1（冷启动 <20 篇取消共现门槛上限 5 个 + 导入补空 tags 保原 YAML + 属性 Tab tags 行内编辑）
 - [x] G5：OpenCode 示例改真实路径/通用占位：同意（已改为运行时真实笔记路径 + 通用占位）
 - [ ] G6：链接 Inbox 选 L-A（清理死卡片、维持自动确认）/ 选 L-B（恢复批量链接卡进 Inbox）
 

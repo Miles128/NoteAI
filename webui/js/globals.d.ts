@@ -75,7 +75,7 @@ declare global {
         autoConvertPending(): Promise<any>;
         refreshLog(): Promise<any>;
         onFileSelected(path: string): Promise<any>;
-        saveFileContent(path: string, content: string): Promise<any>;
+        saveFileContent(path: string, content: string, extra?: { frontmatter_patch?: Record<string, any> }): Promise<any>;
         readFileRaw(path: string): Promise<any>;
         importFilesDirect(files: string[]): Promise<any>;
         importTranscript(title: string, content: string, source: string): Promise<any>;

@@ -1319,6 +1319,9 @@
     "daysAgo": "{count}天前"
   },
   "inspector": {
+    "tagEditPlaceholder": "逗号分隔多个标签（可输入 #标签）",
+    "tagSaveBtn": "保存",
+    "tagSaved": "标签已保存",
     "ai": "问答",
     "cli": "CLI",
     "properties": "属性",

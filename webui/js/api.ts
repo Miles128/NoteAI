@@ -354,7 +354,7 @@ var API_DEFS: ApiDef[] = [
     { name: 'autoConvertPending', method: 'auto_convert_pending', params: function() { return {}; }, write: true },
     { name: 'refreshLog', method: 'refresh_log' },
     { name: 'onFileSelected', method: 'on_file_selected', params: function(path) { return { path: path }; } },
-    { name: 'saveFileContent', method: 'save_file_content', params: function(path, content) { return { path: path, content: content }; }, write: true },
+    { name: 'saveFileContent', method: 'save_file_content', params: function(path, content, extra) { var out: any = { path: path, content: content }; if (extra && extra.frontmatter_patch) out.frontmatter_patch = extra.frontmatter_patch; return out; }, write: true },
     { name: 'readFileRaw', method: 'read_file_raw', params: function(path) { return { path: path }; } },
     { name: 'importFilesDirect', method: 'import_files', params: function(files) { return { files: files }; }, write: true },
     { name: 'listWatchedFolders', method: 'list_watched_folders', params: function() { return {}; } },

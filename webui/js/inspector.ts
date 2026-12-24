@@ -173,18 +173,17 @@
             html += _renderPropRow('路径', '<span style="word-break:break-all">' + _escapeHtml(filePath) + '</span>');
             html += '</div>';
 
-            // Frontmatter 属性
-            var metaKeys = Object.keys(meta);
-            if (metaKeys.length > 0) {
-                html += '<div class="inspector-prop-section">';
-                html += '<div class="inspector-prop-section-title">' +
-                    (window.t ? window.t('inspector.frontmatter') : 'Frontmatter') + '</div>';
-                metaKeys.forEach(function(key) {
-                    var val = meta[key];
-                    html += _renderPropRow(_escapeHtml(key), _formatPropValue(key, val));
-                });
-                html += '</div>';
-            }
+            // Frontmatter 属性（tags 行提供轻量编辑，其余键保持只读展示）
+            var metaKeys = Object.keys(meta).filter(function(k) { return k !== 'tags'; });
+            html += '<div class="inspector-prop-section">';
+            html += '<div class="inspector-prop-section-title">' +
+                (window.t ? window.t('inspector.frontmatter') : 'Frontmatter') + '</div>';
+            html += '<div id="inspector-tag-edit-slot"></div>';
+            metaKeys.forEach(function(key) {
+                var val = meta[key];
+                html += _renderPropRow(_escapeHtml(key), _formatPropValue(key, val));
+            });
+            html += '</div>';
 
             // 统计信息
             var bodyText = parsed.body;
@@ -200,9 +199,69 @@
             html += '</div>';
 
             body.innerHTML = html;
+            var rawTags = meta.tags;
+            var initialTagText = Array.isArray(rawTags)
+                ? rawTags.map(function(t) { return String(t); }).join(', ')
+                : String(rawTags || '');
+            _mountTagEditor(body, filePath || '', initialTagText);
         }).catch(function(err) {
             body.innerHTML = '<div class="inspector-empty">' +
                 (window.t ? window.t('inspector.loadFailed') : '加载失败') + ': ' + _escapeHtml(err.message || '') + '</div>';
+        });
+    }
+
+    function _mountTagEditor(bodyEl: HTMLElement, filePath: string, initialText: string) {
+        var slot = bodyEl.querySelector('#inspector-tag-edit-slot') as HTMLElement | null;
+        if (!slot || !filePath) return;
+        var row = document.createElement('div');
+        row.className = 'inspector-prop-row inspector-tag-edit-row';
+        var keyEl = document.createElement('span');
+        keyEl.className = 'inspector-prop-key';
+        keyEl.textContent = 'tags';
+        row.appendChild(keyEl);
+
+        var box = document.createElement('div');
+        box.className = 'inspector-tag-edit-controls';
+        box.style.cssText = 'flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;';
+
+        var input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'inspector-tag-edit-input form-input';
+        input.value = initialText;
+        input.placeholder = window.t ? window.t('inspector.tagEditPlaceholder') : '逗号分隔多个标签';
+        input.style.fontSize = '12px';
+        box.appendChild(input);
+
+        var btnLine = document.createElement('div');
+        btnLine.style.cssText = 'display:flex;align-items:center;gap:8px;';
+        var saveBtn = document.createElement('button');
+        saveBtn.type = 'button';
+        saveBtn.className = 'inspector-tag-save-btn btn btn-sm';
+        saveBtn.textContent = (window.t ? window.t('inspector.tagSaveBtn') : '保存') || '保存';
+        var statusEl = document.createElement('span');
+        statusEl.className = 'inspector-tag-edit-status settings-hint';
+        btnLine.appendChild(saveBtn);
+        btnLine.appendChild(statusEl);
+        box.appendChild(btnLine);
+        row.appendChild(box);
+        slot.appendChild(row);
+
+        saveBtn.addEventListener('click', async function() {
+            var list = input.value.split(/[,，、]/).map(function(s) { return s.trim(); }).filter(Boolean);
+            saveBtn.disabled = true;
+            try {
+                var res = await window.api.saveFileContent(filePath, '', { frontmatter_patch: { tags: list } });
+                if (res && res.success) {
+                    statusEl.textContent = (window.t ? window.t('inspector.tagSaved') : '已保存') || '已保存';
+                    loadProperties(filePath);
+                } else {
+                    statusEl.textContent = (res && res.message) || '保存失败';
+                }
+            } catch (err) {
+                statusEl.textContent = (err as Error).message || '保存失败';
+            } finally {
+                saveBtn.disabled = false;
+            }
         });
     }
 

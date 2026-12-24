@@ -1319,6 +1319,9 @@
     "daysAgo": "{count}d ago"
   },
   "inspector": {
+    "tagEditPlaceholder": "Comma-separated tags (#optional)",
+    "tagSaveBtn": "Save",
+    "tagSaved": "Tags saved",
     "ai": "Chat",
     "cli": "CLI",
     "properties": "Props",

@@ -113,8 +113,8 @@ class FilesHandler(BaseHandler):
         if not full_path:
             return {"success": False, "message": "路径无效"}
         content = params.get("content", "")
-        if len(content.encode("utf-8")) > _MAX_FILE_SIZE_BYTES:
-            return {"success": False, "message": "文件内容超过最大限制"}
+        fm_patch = params.get("frontmatter_patch")
+        applied_tags: list[str] | None = None
         try:
             full = Path(full_path)
             rel_path = ""
@@ -130,6 +130,41 @@ class FilesHandler(BaseHandler):
                 first_part = Path(rel_path).parts[0].lower()
                 if first_part in protected_roots:
                     return {"success": False, "message": "不能保存到系统或运行时目录"}
+
+            if fm_patch is not None:
+                # 仅允许 tags 列表补丁：读磁盘最新正文合并 frontmatter，防任意 YAML/正文注入与覆盖并发编辑
+                if not isinstance(fm_patch, dict) or set(fm_patch.keys()) != {"tags"}:
+                    return {"success": False, "message": "frontmatter_patch 当前仅支持 tags 字段"}
+                if not full.suffix.lower().endswith(".md"):
+                    return {"success": False, "message": "仅 Markdown 文件支持 tags 属性更新"}
+                raw_tags = fm_patch.get("tags")
+                if not isinstance(raw_tags, list):
+                    return {"success": False, "message": "tags 必须是字符串列表"}
+                clean_tags: list[str] = []
+                for item in raw_tags:
+                    if not isinstance(item, str):
+                        return {"success": False, "message": "tags 必须是字符串列表"}
+                    t = item.strip().lstrip("#").strip()
+                    if not t:
+                        continue
+                    if len(t) > 40 or "\n" in t or "\r" in t:
+                        return {"success": False, "message": "单个标签需在 1–40 字之间且不含换行"}
+                    if t not in clean_tags:
+                        clean_tags.append(t)
+                clean_tags = clean_tags[:20]
+
+                from utils.text_utils import parse_frontmatter, write_frontmatter
+
+                existing_text = full.read_text(encoding="utf-8") if full.exists() else ""
+                meta, body = parse_frontmatter(existing_text)
+                meta_dict = dict(meta) if isinstance(meta, dict) else {}
+                meta_dict["tags"] = clean_tags
+                content = write_frontmatter(meta_dict, body)
+                applied_tags = clean_tags
+
+            if len(content.encode("utf-8")) > _MAX_FILE_SIZE_BYTES:
+                return {"success": False, "message": "文件内容超过最大限制"}
+
             atomic_write_text(full, content)
             if rel_path.lower().endswith(".md"):
                 self._start_task(
@@ -137,7 +172,10 @@ class FilesHandler(BaseHandler):
                     self._do_suggest_links_for_file,
                     args=(rel_path,),
                 )
-            return {"success": True, "message": "文件已保存"}
+            result: dict = {"success": True, "message": "文件已保存"}
+            if applied_tags is not None:
+                result["tags"] = applied_tags
+            return result
         except Exception as e:
             return {"success": False, "message": str(e)}
 

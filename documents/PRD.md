@@ -1,6 +1,6 @@
 # NoteAI PRD — AI 原生个人知识库
 
-**版本**：v4.4.19（I2 K2 语义星云图前端四模块拆分落地）
+**版本**：v4.4.20（H 包瘦身与 identifier 修正落地；明确短期不对外分发）
 **日期**：2026-12-24
 **状态**：当前产品定义（唯一有效 PRD）
 
@@ -35,6 +35,8 @@
 > **2026-12-24 提案落地修订说明（v4.4.14）**：并入 G6 L-A（§7）：确认维持「链接后台自动确认、不进统一 Inbox」弱打扰方向，删除 `pending_items._PRIORITY` 的 `link`/`link_batch` 死键、`pending.ts` 不可达的链接卡片渲染/按钮/摘要分支与相关样式及 locale 键、`home.ts` 死 `links` 计数与 `tree.ts` 无调用方的 `togglePendingLinksPanel`；保留后台自动确认与语义工作台「双向链接」查看/确认/驳回入口。
 >
 > **2026-12-24 提案落地修订说明（v4.4.15）**：并入 I1 阶段 1（§3）：新增 `python/sidecar/rpc_schemas.py` 与 `RpcRouter` `params_model` 入参闸门，首批覆盖 `save_file_content`（含 `frontmatter_patch` 兼容）、`move_file`、`rag_chat`、`book_get`、`book_chapter`、`book_outline_save`、`book_generate_chapter`、`save_ui_config` 共 8 个高故障面方法；缺必填/空白串/错误类型在 handler 执行前返回 `INVALID_PARAMS`（零文件/任务副作用），`save_ui_config` 空 `{}` 正常通过且保留原有 `_coerce_*` 容错语义。I1 阶段 2 全量 IDL 代码生成暂缓；`scripts/sync_rpc_whitelist.py` 保持纯 stdlib。
+>
+> **2026-12-24 打包与分发边界修订说明（v4.4.20）**：按负责人拍板「短期内不对外分发，但可以做瘦身」落地 H 的部分项：① 明确不做 Apple Developer ID 签名/公证、公开 Release 下载引导、Windows/Linux 跨平台；② `tauri.conf.json` `identifier` 改为 `app.noteai.desktop`（消除 `.app` 后缀冲突警告；后端数据目录与凭据路径不随 identifier 变化）；③ `bundle_sidecar_python.sh` 安全裁剪孤儿 `py.py`/`ast_serialize`、按被删开发包与保留包 `RECORD` 顶层条目差集清理 mypy 残留 `<hash>__mypyc.so`（保留 `charset_normalizer`/`chardet` 的 mypyc 运行时 `.so`，严禁按文件名一刀切）、包内 `tests/` 与 `*.pyi`（保留 `*.dist-info`/`py.typed`/`numpy/testing`）及 `jieba/lac_small`；④ 冒烟脚本改用 `-B` + `PYTHONDONTWRITEBYTECODE=1` 防把 `.pyc` 烤进包内并在末尾复清，冒烟新增 `pdfplumber`/`pdfminer`/cmap/jieba 分词断言。实测同代码受控对比：`.app` 353.02→279.54 MiB（-20.8%）、DMG 137.59→106.53 MiB（-22.6%），`codesign --verify --deep --strict`、`hdiutil verify`、包内冒烟与包内 PDF 转换实测全通过。`strip` 符号剥离与换 standalone Python 未做。
 >
 > **2026-12-24 前端结构修订说明（v4.4.19）**：并入 I2 K2（纯重构不改视图与交互）：`webui/js/semantic-graph.ts`（2,381 行）拆为 `semantic-graph-renderer.ts`（模型 interface、`_sg` 共享状态袋、D3 绘制与 tooltip/图例 DOM）、`semantic-graph-interactions.ts`（缩放/拖拽/点选/邻居展开/最短路径模式）、`semantic-graph-toolbar.ts`（scope/类型筛选/图例面板/布局控件/导出/待确认面板）与 154 行薄协调器 `semantic-graph.ts`（保留 `window.SemanticGraphModule` 15 个方法与 9 个全局入口、DOM id/class、i18n 键与 `semantic-graph-layout.ts` localStorage 键不变）。跨经典图 `G3.ts` 拖拽辅助合并与 K1 合一画布未做（超出纯重构边界）。
 >
@@ -155,7 +157,7 @@ RAG 定位为知识问答的检索层；图谱可视化已实现，语义邻域�
 | 相似主题整合 | LLM 提议 3 个新主题名，预览冲突后迁移并写主题别名 | P1（已实现） |
 | 全局视觉整理 | 目录/列表/正文三栏 + 顶部「笔记/图形/对话」切换与可展开检查器 | P1（进行中） |
 | 整理巡检与主题错位阈值处理 | 非破坏巡检；高阈值错位自动移动、低阈值进 Inbox | P1（已实现） |
-| 打包为独立桌面 App（macOS） | 自包含 sidecar、ad-hoc 资源封印签名、headless DMG、包内隔离冒烟均已本机通过 | P1（**打包与冒烟已实现**；Developer ID 公证与 Windows/Linux 未完成，见提案 H） |
+| 打包为独立桌面 App（macOS） | 自包含 sidecar（瘦身裁剪）、ad-hoc 资源封印签名、headless DMG、包内隔离冒烟均本机通过；`identifier=app.noteai.desktop`；短期不对外分发 | P1（**本机打包与冒烟已实现**；用户拍板短期不做 Developer ID 公证、公开分发与 Windows/Linux，见提案 H 与 v4.4.20 修订说明） |
 | 全量实体语义知识库 | Entity/Concept 规范化、聚合页、增量失效与语义工作台（不含已下线 Claim 层） | P0（已实现） |
 | 语义自动物化 | 抽取或合并后刷新实体/概念聚合页及受影响主题语义页，失败保留旧版 | P0（已实现；物化失败进 Inbox 未接线，见提案附录 7） |
 | 采集导入闭环 | 网页剪藏、PDF（文字层）/DOCX/DOC/PPTX/PPT/HTML/TXT、来源 URL/哈希去重、Raw 归档 | P0（已实现；不做 OCR） |

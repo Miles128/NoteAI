@@ -34,6 +34,15 @@ import pydantic
 import jieba
 import zvec
 import onnxruntime
+import pdfplumber
+import pdfminer
+from modules.pdf_markdown import ScannedPdfError, pdf_to_markdown
+
+jieba_tokens = jieba.lcut("知识库混合检索测试")
+assert isinstance(jieba_tokens, list) and jieba_tokens and "".join(jieba_tokens) == "知识库混合检索测试"
+cmap_dir = Path(pdfminer.__file__).resolve().parent / "cmap"
+cmap_count = len(list(cmap_dir.glob("*.gz"))) if cmap_dir.is_dir() else 0
+assert cmap_count >= 100, f"pdfminer cmap resources missing: {cmap_count}"
 
 root = Path(sys.argv[1]).resolve()
 paths = {
@@ -45,11 +54,12 @@ paths = {
         ("utils", utils.llm_utils),
         ("prompts", prompts),
         ("openai", openai),
+        ("pdfplumber", pdfplumber),
     ]
 }
 outside = {k: p for k, p in paths.items() if not Path(p).is_relative_to(root)}
 cfg_target = config.constants.PROJECT_CONFIG_PATH
-print("SMOKE_JSON=" + json.dumps({"paths": paths, "outside": outside, "cfg_target": cfg_target}))
+print("SMOKE_JSON=" + json.dumps({"paths": paths, "outside": outside, "cfg_target": cfg_target, "cmap_count": cmap_count}))
 assert not outside, f"modules resolved outside bundle: {outside}"
 assert str(cfg_target).startswith(sys.argv[2]), f"PROJECT_CONFIG_PATH not under temp HOME: {cfg_target}"
 """
@@ -64,6 +74,7 @@ def _clean_env(runtime: Path, home: Path) -> dict[str, str]:
         "PYTHONIOENCODING": "utf-8",
         "PYTHONUTF8": "1",
         "PYTHONUNBUFFERED": "1",
+        "PYTHONDONTWRITEBYTECODE": "1",
         "NOTEAI_BUNDLED_RUNTIME": "1",
         "HF_HOME": str(home / "hf"),
         "NOTEAI_LOG_DIR": str(home / "logs"),
@@ -93,7 +104,7 @@ def smoke(runtime_arg: str) -> None:
         env = _clean_env(runtime, home)
 
         imp = subprocess.run(
-            [str(python_bin), "-c", IMPORT_CHECK_CODE, str(runtime), str(home)],
+            [str(python_bin), "-B", "-c", IMPORT_CHECK_CODE, str(runtime), str(home)],
             cwd=str(workdir),
             env=env,
             capture_output=True,
@@ -107,7 +118,7 @@ def smoke(runtime_arg: str) -> None:
             raise SystemExit(f"Import check produced no result JSON:\n{imp.stdout}\n{imp.stderr[-2000:]}")
 
         proc = subprocess.Popen(
-            [str(python_bin), str(main_py)],
+            [str(python_bin), "-B", str(main_py)],
             cwd=str(workdir),
             env=env,
             stdin=subprocess.PIPE,

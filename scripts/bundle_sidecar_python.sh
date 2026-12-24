@@ -123,10 +123,11 @@ for d in sidecar config modules prompts utils; do
 done
 
 python3 - "$DEST" <<'PYPRUNE'
+import csv
 import os
 import shutil
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 dest = Path(sys.argv[1])
 py_ver_dirs = list((dest / "lib").glob("python3.*"))
@@ -139,17 +140,78 @@ for py_lib in py_ver_dirs:
             target.unlink()
     sp = py_lib / "site-packages"
     if sp.is_dir():
+        dev_exact = {"pip", "_pytest", "pytest", "ruff", "mypy", "mypyc", "py.py", "ast_serialize"}
+        dev_prefixes = ("pip-", "pytest-", "_pytest-", "mypy-", "mypyc-", "ruff-", "ast_serialize-")
+
+        def is_dev_name(n: str) -> bool:
+            return n in dev_exact or n.startswith(dev_prefixes)
+
+        def top_components_from_record(record_path: Path) -> set[str]:
+            tops: set[str] = set()
+            if not record_path.is_file():
+                return tops
+            try:
+                with record_path.open(encoding="utf-8", newline="") as fh:
+                    for row in csv.reader(fh):
+                        if not row or not row[0] or row[0].startswith("/"):
+                            continue
+                        parts = PurePosixPath(row[0]).parts
+                        if parts and parts[0] not in {".", ".."}:
+                            tops.add(parts[0])
+            except Exception:
+                return set()
+            return tops
+
+        dev_tops: set[str] = set()
+        for di in sp.glob("*.dist-info"):
+            stem = di.name[: -len(".dist-info")]
+            if is_dev_name(stem) or stem.startswith(dev_prefixes):
+                dev_tops |= top_components_from_record(di / "RECORD")
+
         for child in sp.iterdir():
-            name = child.name
-            if (
-                name in {"pip", "_pytest", "pytest", "ruff", "mypy", "mypyc"}
-                or name.startswith(("pip-", "pytest-", "_pytest-", "mypy-", "mypyc-"))
-                or name.startswith("ruff-")
-            ):
+            if is_dev_name(child.name):
                 if child.is_dir() and not child.is_symlink():
                     shutil.rmtree(child)
                 elif child.exists() or child.is_symlink():
                     child.unlink()
+
+        kept_tops: set[str] = set()
+        for di in sp.glob("*.dist-info"):
+            kept_tops |= top_components_from_record(di / "RECORD")
+
+        for orphan_top in sorted(dev_tops - kept_tops):
+            if orphan_top in dev_exact or orphan_top.startswith(dev_prefixes):
+                continue
+            target = sp / orphan_top
+            if target.is_dir() and not target.is_symlink():
+                shutil.rmtree(target)
+            elif target.exists() or target.is_symlink():
+                target.unlink()
+
+        jieba_lac = sp / "jieba" / "lac_small"
+        if jieba_lac.is_dir() and not jieba_lac.is_symlink():
+            shutil.rmtree(jieba_lac)
+
+        for root_dir, dirs, files in os.walk(sp, topdown=True, followlinks=False):
+            base = Path(root_dir)
+            kept_dirs = []
+            for d in dirs:
+                if d.endswith(".dist-info"):
+                    continue
+                if d in {"tests", "__pycache__"}:
+                    target = base / d
+                    if target.is_dir() and not target.is_symlink():
+                        shutil.rmtree(target)
+                    elif target.exists() or target.is_symlink():
+                        target.unlink()
+                    continue
+                kept_dirs.append(d)
+            dirs[:] = kept_dirs
+            for f in files:
+                if f.endswith((".pyi", ".pyc", ".pyo")):
+                    target = base / f
+                    if target.is_file() or target.is_symlink():
+                        target.unlink()
 
 include_dir = dest / "include"
 if include_dir.exists():
@@ -184,4 +246,8 @@ EOF
 if [[ "${NOTEAI_SKIP_BUNDLE_SMOKE:-0}" != "1" ]]; then
   python3 "$ROOT/scripts/smoke_sidecar_bundle.py" --runtime "$DEST"
 fi
+
+find "$DEST" -name '__pycache__' -type d -prune -exec rm -rf {} + 2>/dev/null || true
+find "$DEST" \( -name '*.pyc' -o -name '*.pyo' \) -type f -delete
+
 echo "Done. Bundled sidecar runtime staged at $DEST"

@@ -374,7 +374,7 @@
 
 ---
 
-## 提案 H：安装包对外分发、体积与跨平台（P1/P2）
+## 提案 H：安装包对外分发、体积与跨平台（P1/P2；用户拍板短期内不对外分发，已落地包瘦身与 identifier）
 
 ### 本分支已完成的打包修复与实测结果（可信基线）
 
@@ -405,16 +405,29 @@
      - 在 release CI 中把签名身份做成「Secret 存在用正式签名公证，不存在退回 ad-hoc 仅产内部测试 artifact 且**跳过 Publish GitHub Release 步骤**」，防止无证书时误发「公网下载即拦截」的安装包。可以在 workflow 里给 `Publish GitHub Release` 加 `if: startsWith(github.ref, 'refs/tags/v') && env.HAS_APPLE_CERT == 'true'`。
    - 如果不想买 Apple 开发者证书，也可以短期在 README 明确写「本包未公证，首次请右键 → 打开」并引导用户核对 SHA-256 校验值（提供 `.sha256` 文件一并上传 Release），但用户体验和转化率较差。
 
-2. **包体积优化（当前 `.app` 339MB / DMG 122MB）**
-   - 大头在 `.venv` 的第三方库：fastembed/onnxruntime 原生动态库、zvec 原生库、numpy 及 stdlib（把 Homebrew framework 的 stdlib 整棵拷了进来，还包含大量 `idlelib`/`ensurepip` 已裁但仍有 `test` 子目录嵌套在部分子包里、`site-packages` 内各包的 `tests/` 测试目录与 `.dist-info/RECORD` 之外文档）。
+2. **包体积优化（安全纯文件裁剪已落地并实测；进一步压缩手段未做）**
+   - **用户范围决策**：短期内不对外分发，但可以做瘦身。本轮只做零依赖/零签名风险的安全文件裁剪与冒烟防 `.pyc` 污染，**不做** `strip -S -x` 原生符号剥离（避免 ONNX/zvec 动态库不稳定）和 uv standalone Python 更换（Homebrew framework 解释器硬编码路径属未来独立里程碑）。
+   - **发现并修复的真实问题**：
+     - 冒烟脚本此前不带 `-B` 运行，会把 **1,157 个 `.pyc`（11.04 MiB）+ 91 个 `__pycache__` 目录**写进暂存包并被打进 `.app`。现已加 `-B` 与 `PYTHONDONTWRITEBYTECODE=1`，并在 `bundle_sidecar_python.sh` 冒烟之后再清一次 `__pycache__`/`*.pyc`——最终 `.app` 内实测 `pyc=0`。
+     - `mypy` 目录虽被删，但 mypyc 编译产生的顶层 `<hash>__mypyc.cpython-312-darwin.so`（40.73 MB 主库 + 两个较小的）与依赖 `ast_serialize`、pytest 孤儿 shim `py.py`（内部 `import _pytest`，包内已删 `_pytest`）残留。**关键教训**：第一版按 `*__mypyc*.so` 文件名匹配被冒烟当场抓住——`charset_normalizer` 与 `chardet` 也是 mypyc 编译，其 `.so` 运行时直接被 `pdfminer`/`requests` import，误删后 `pdfplumber` 无法导入！最终改为**被删开发包 `RECORD` 顶层条目与保留包 `RECORD` 顶层条目求差集**（有保留包引用的文件一律不删），并由单元测试构造双 `RECORD` 场景锁定 + 真实暂存冒烟（含 `pdfplumber`/`pdfminer`/`cmap≥100`/`jieba.lcut` 断言）双重验证。
+     - 包内 `tests/` 目录（6.59 MB，保留 `numpy/testing` 等运行模块、跳过所有 `*.dist-info`）、`*.pyi`（1.84 MB，保留 `py.typed`）与 `jieba/lac_small`（12 MB，paddle 神经模型未装、项目从不调用 `enable_paddle`）。
+   - **实测体积（macOS arm64 本机真实 `cargo tauri build` + `scripts/build_macos_dmg.sh`）**：
+     - 暂存 `sidecar-python`：**340.78 MiB → 267.95 MiB**（357,330,602 → 280,964,311 字节，**省 72.83 MiB / -21.37%**，文件数 7,983 → 6,064）。
+     - 同代码受控 `.app`（非 sidecar 部分完全相同、同样 ad-hoc 资源封印）：**353.02 MiB → 279.54 MiB**（370,166,796 → 293,120,909 文件字节，**省 73.48 MiB / -20.81%**；`du -sh` 372M → 294M）。
+     - 同参数受控 DMG（同一 `hdiutil create -format UDZO -fs HFS+` 流程）：**137.59 MiB → 106.53 MiB**（144,257,781 → 111,699,168 字节，**省 31.06 MiB / -22.58%**）。
+     - 与更早磁盘上旧 DMG（05:21 构建、未含 PDF 依赖，128,618,994 字节 ≈ 122.66 MiB）对比，新 DMG **111,699,168 字节（106.53 MiB）** 仍净小 **15.99 MiB（-13.0%）**——即在新增 `pdfplumber`/`pdfminer`/`pypdfium2` 的情况下包反而更小。
+     - 新 DMG **106.53 MiB**，略高于提案参考目标 80–100MB 的上限（大头是 onnxruntime 61MB、zvec 原生库 26MB、jieba 主词典 25MB、numpy/lxml/PIL 及 Homebrew framework 解释器；要再压到 100MB 以下需评估 `strip` 或 standalone Python，本轮按风险边界未做）。
+     - 验证：`.app` `codesign --verify --deep --strict` 通过，`Info.plist` `CFBundleIdentifier = app.noteai.desktop`；`smoke_sidecar_bundle.py` 在暂存目录与 `.app` 内运行均 `SMOKE OK`；隔离临时 HOME + `NOTEAI_BUNDLED_RUNTIME=1` 下用包内解释器实测 3 页合成 PDF → Markdown（`##` 标题、GFM 表格、`> 第 1..3 页` 锚点完整，路径断言全部来自包内，零 `.pyc` 生成）；全量 `pytest` **1130 passed**，`ruff`/`mypy`/Rust `fmt`/`clippy`/`cargo test --lib`（14 passed）全绿。
+   - 历史分析快照（评审时）：大头在 `.venv` 的第三方库：fastembed/onnxruntime 原生动态库、zvec 原生库、numpy 及 stdlib。
    - 优化选项：
      - 用 **uv standalone Python**（python-build-standalone）作为基础解释器而非 Homebrew framework Python（自带可重定位设计、无 framework 绝对路径包袱，体积更小）。
      - 在 `bundle_sidecar_python.sh` 中裁剪第三方包内的 `tests`/`test` 子目录、`*.pyi`（运行时不需要 type stub，保留 `py.typed` 空标记即可，`*.pyi` 通常占好几 MB）、`examples`/`docs` 目录、`site-packages` 顶层无引用的 `bin` 残留与 `__pycache__`。裁完必须跑 `smoke_sidecar_bundle.py` 做回归（已有脚本自动兜底）。
      - 原生 `.so`/`.dylib` 在签名**之前**做 `strip -S -x`（去符号表）——macOS `codesign` 在 strip 之后执行则签名仍有效，但务必测试 `zvec` 与 `onnxruntime` 动态加载不退化，不稳定则不做。
      - 目标参考：不牺牲功能下 DMG 压到 **80–100MB**、`.app` **220–260MB** 是可期的区间（需实测，不作为拍脑袋承诺）。
 
-3. **bundle identifier 与 Tauri 警告**
-   - 当前 `identifier: "com.noteai.app"`，`cargo tauri build` 警告 `ends with .app ... conflicts with the application bundle extension`。由于 `config/constants.py` 的应用数据目录是硬编码 `~/Library/Application Support/NoteAI`（不随 identifier 走），改成如 `com.noteai.kb` 或 `app.noteai.desktop` **不会影响已有用户配置与凭据位置**（实施前再用 grep 确认 `identifier`/`bundleIdentifier` 没有在 `SYSTEM_APP_DATA_DIR` 之外被用于 Keychain 服务名或持久化键——本仓 Keychain 迁移服务名固定 `"NoteAI"` 字符串，不读 bundle identifier，安全）。建议改成 `app.noteai.desktop` 消警告。
+3. **bundle identifier 与 Tauri 警告（已落地 `app.noteai.desktop`）**
+   - `src-tauri/tauri.conf.json` 的 `identifier` 已从 `"com.noteai.app"` 改为 `"app.noteai.desktop"`；实测 `cargo tauri build` 日志中 `ends with .app ... conflicts with the application bundle extension` 警告**已消失**，产物 `Info.plist` `CFBundleIdentifier` 为 `app.noteai.desktop`。
+   - 路径影响核查：`config/constants.py` 的 `SYSTEM_APP_DATA_DIR` 固定为 `~/Library/Application Support/NoteAI`（硬编码 `"NoteAI"`，不读 identifier）；Rust `src-tauri/src` 无任何 `app_data_dir()`/`config_dir()` 调用；Keychain 旧迁移服务名为固定字符串 `"NoteAI"`。因此后端 `config.json`、`api_config.json`、`credentials/`、`workspace_state.json` 位置均不变。补充如实说明：WebKit 的 `localStorage` 按应用 bundle 标识隔离，本机改用新 identifier 后首次打开时，前端纯本地外观缓存（如 localStorage 字号/布局偏好键）会从默认值重新初始化，后端配置不受影响。
 
 4. **跨平台 Windows / Linux 支持**
    - 当前明确仅适配 macOS：
@@ -427,11 +440,11 @@
      - Windows sidecar Python 用 python-build-standalone 解压版（Windows 不支持 symlink 权限受限，避免 symlink 改复制）；打包格式 NSIS/MSI，CI 增加 `windows-latest` 构建矩阵。
      - Linux 用 AppImage/deb，处理 glibc 版本兼容与 WebKitGTK 依赖分发说明。
 
-**决策栏（提案 H）**
-- [ ] 近期只做 macOS 公开分发，愿意配置 Apple Developer ID + 公证 Secrets（然后我来写 CI 条件签名分支与 entitlements）
-- [ ] 暂不买证书，公开 Release 提供 ad-hoc 包 + 右键打开说明 + `.sha256` 校验文件（需先实现 CI 无证书时不走错误签名假设）
-- [ ] 排期做包体积裁剪（目标 DMG <100MB）与 bundle identifier 修正为 `app.noteai.desktop`
-- [ ] Windows / Linux 立项（选平台：☐ Windows ☐ Linux）
+**决策栏（提案 H）**（负责人 2026-12-24 拍板：短期内不对外分发，但可以做瘦身）
+- [ ] 近期只做 macOS 公开分发，愿意配置 Apple Developer ID + 公证 Secrets —— **不做**（短期内不对外分发）
+- [ ] 暂不买证书，公开 Release 提供 ad-hoc 包 + 右键打开说明 + `.sha256` 校验文件 —— **不做**（短期内不对外分发）
+- [x] 包体积安全裁剪与 bundle identifier 修正：已落地并实测（`.app` 受控对比 353.02→279.54 MiB、DMG 137.59→106.53 MiB，identifier=`app.noteai.desktop`；DMG 未压到 100MB 以下因放弃有风险的 `strip`/换解释器，已如实说明）
+- [ ] Windows / Linux 立项 —— **暂缓**（短期内不对外分发）
 
 ---
 

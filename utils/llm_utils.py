@@ -689,8 +689,8 @@ def test_api_connection(
         return False, "API Key 格式无效，请检查配置"
 
     api_key = api_key.strip()
-    api_base = api_base.strip() if api_base else "https://api.openai.com/v1"
-    model_name = model_name.strip() if model_name else "gpt-4"
+    api_base = api_base.strip() if api_base else "https://api.deepseek.com"
+    model_name = model_name.strip() if model_name else "deepseek-flash"
 
     url_pattern = re.compile(
         r"^https?://"

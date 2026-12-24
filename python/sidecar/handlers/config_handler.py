@@ -47,8 +47,8 @@ class ConfigHandler(BaseHandler):
 
     def _save_api_config(self, params):
         api_key = params.get("api_key", "")
-        api_base = params.get("api_base", "https://api.openai.com/v1")
-        model_name = params.get("model_name", "gpt-4")
+        api_base = str(params.get("api_base") or "").strip() or "https://api.deepseek.com"
+        model_name = str(params.get("model_name") or "").strip() or "deepseek-flash"
 
         if "■■■■" in api_key:
             api_key = self.config.api_key
@@ -78,8 +78,8 @@ class ConfigHandler(BaseHandler):
     def _test_api_config(self, params):
         """仅测试 API 连通性，不落盘（首启引导 wizard / 设置页预校验用）。"""
         api_key = str(params.get("api_key") or "").strip()
-        api_base = str(params.get("api_base") or "").strip() or "https://api.openai.com/v1"
-        model_name = str(params.get("model_name") or "").strip() or "gpt-4"
+        api_base = str(params.get("api_base") or "").strip() or "https://api.deepseek.com"
+        model_name = str(params.get("model_name") or "").strip() or "deepseek-flash"
         if not api_key:
             return {"success": False, "connected": False, "message": "请先填写 API Key"}
         if "■■■■" in api_key:

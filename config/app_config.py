@@ -36,8 +36,8 @@ class AppConfig:
     RAG_INDEX_FOLDER: str = RAG_INDEX_FOLDER
 
     api_key: str = ""
-    api_base: str = "https://api.openai.com/v1"
-    model_name: str = "gpt-4o"
+    api_base: str = "https://api.deepseek.com"
+    model_name: str = "deepseek-flash"
     temperature: float = 0.7
     max_tokens: int = 32000
     disable_thinking: bool = True
@@ -176,7 +176,7 @@ class AppConfig:
             except Exception as e:
                 _logger.warning("加载API配置时发生未知错误: %s", e)
 
-        # Load the API key from NoteAI's encrypted application-data directory.
+        # Load the API key from NoteAI's local application-data credentials directory.
         # NOTEAI_API_KEY remains a read-only, higher-priority override below.
         try:
             from utils.keyring_store import load_api_key
@@ -203,9 +203,12 @@ class AppConfig:
             "api_key": ("NOTEAI_API_KEY", api_data.get("api_key", file_data.get("api_key", ""))),
             "api_base": (
                 "NOTEAI_API_BASE",
-                api_data.get("api_base", file_data.get("api_base", "https://api.openai.com/v1")),
+                api_data.get("api_base", file_data.get("api_base", "https://api.deepseek.com")),
             ),
-            "model_name": ("NOTEAI_MODEL_NAME", api_data.get("model_name", file_data.get("model_name", "gpt-4"))),
+            "model_name": (
+                "NOTEAI_MODEL_NAME",
+                api_data.get("model_name", file_data.get("model_name", "deepseek-flash")),
+            ),
             "temperature": ("NOTEAI_TEMPERATURE", api_data.get("temperature", file_data.get("temperature", 0.7))),
             "max_tokens": ("NOTEAI_MAX_TOKENS", api_data.get("max_tokens", file_data.get("max_tokens", 32000))),
             "max_context_tokens": (

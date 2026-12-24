@@ -261,6 +261,31 @@ def test_history_restore_populates_prompt_context_buffer() -> None:
     assert "addedHistory.concat(_chatHistory)" in fn_body
 
 
+def test_deepseek_flash_frontend_defaults_and_onboarding_prefill() -> None:
+    html = (WEBUI / "index.html").read_text(encoding="utf-8")
+    base_inputs = re.findall(r"<input\b[^>]*id=[\"']api-base[\"'][^>]*>", html)
+    model_inputs = re.findall(r"<input\b[^>]*id=[\"']model-name[\"'][^>]*>", html)
+    assert len(base_inputs) == 1 and 'placeholder="https://api.deepseek.com"' in base_inputs[0]
+    assert len(model_inputs) == 1 and 'placeholder="deepseek-flash"' in model_inputs[0]
+
+    settings_ts = (WEBUI / "js" / "settings-general.ts").read_text(encoding="utf-8")
+    assert "https://api.deepseek.com" in settings_ts and "'deepseek-flash'" in settings_ts
+    assert "api.openai.com" not in settings_ts
+    assert "'gpt-4'" not in settings_ts and "'gpt-4o'" not in settings_ts
+
+    onb_ts = (WEBUI / "js" / "onboarding.ts").read_text(encoding="utf-8")
+    read_form = onb_ts[onb_ts.index("function _readApiForm(") :]
+    read_form = read_form[: read_form.index("\nasync function ")]
+    assert "https://api.deepseek.com" in read_form and "'deepseek-flash'" in read_form
+    assert "api.openai.com" not in read_form and "gpt-4" not in read_form
+
+    step1 = onb_ts[onb_ts.index("function renderStep1(") :]
+    step1 = step1[: step1.index("\nfunction _field(")]
+    assert "defaultBaseEl.value = 'https://api.deepseek.com'" in step1
+    assert "defaultModelEl.value = 'deepseek-flash'" in step1
+    assert "本地加密存储" not in onb_ts
+
+
 def test_design_doc_matches_css_tokens() -> None:
     css = (WEBUI / "css" / "variables.css").read_text(encoding="utf-8")
     doc = (ROOT / "docs" / "DESIGN.md").read_text(encoding="utf-8")

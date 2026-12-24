@@ -58,6 +58,40 @@ def test_default_max_context_tokens() -> None:
     assert AppConfig().max_context_tokens == 128000
 
 
+def test_default_model_config_is_deepseek_flash(monkeypatch, tmp_path) -> None:
+    from config.app_config import AppConfig
+
+    default_cfg = AppConfig()
+    assert default_cfg.api_base == "https://api.deepseek.com"
+    assert default_cfg.model_name == "deepseek-flash"
+    assert default_cfg.disable_thinking is True
+
+    for env_key in ("NOTEAI_API_KEY", "NOTEAI_API_BASE", "NOTEAI_MODEL_NAME"):
+        monkeypatch.delenv(env_key, raising=False)
+    monkeypatch.setattr("config.app_config.API_CONFIG_FILE", tmp_path / "no_api.json")
+    monkeypatch.setattr("config.app_config.WORKSPACE_STATE_FILE", tmp_path / "no_ws.json")
+    monkeypatch.setattr("utils.keyring_store.load_api_key", lambda: "")
+
+    fresh = AppConfig.load_from_file(str(tmp_path / "no_config.json"))
+    assert fresh.api_base == "https://api.deepseek.com"
+    assert fresh.model_name == "deepseek-flash"
+
+    custom_path = tmp_path / "custom.json"
+    custom_path.write_text('{"api_base": "https://api.openai.com/v1", "model_name": "gpt-4o"}', encoding="utf-8")
+    custom = AppConfig.load_from_file(str(custom_path))
+    assert custom.api_base == "https://api.openai.com/v1"
+    assert custom.model_name == "gpt-4o"
+
+    from sidecar.rag import rag_config
+
+    from config import config
+
+    monkeypatch.setattr(config, "api_key", "sk-test-123456", raising=False)
+    monkeypatch.setattr(config, "api_base", fresh.api_base, raising=False)
+    monkeypatch.setattr(config, "model_name", fresh.model_name, raising=False)
+    assert rag_config.deepseek_web_search_available() is True
+
+
 def test_process_content_within_limit() -> None:
     from utils.llm_utils import process_content_with_llm
 

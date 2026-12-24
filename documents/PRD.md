@@ -141,6 +141,7 @@ RAG 定位为知识问答的检索层；图谱可视化已实现，语义邻域�
 - RSS 订阅、手动拉取、导入与相关定时器已全部移除；Sidecar 启动后不创建任何 RSS 任务。
 - 已安装并选中的 CLI Agent 显示为可直接执行，不再出现“执行通道尚未接入”。
 - API Key 和 Token 不写入系统钥匙串或工作区明文配置；持久化文件位于 NoteAI 应用环境目录，使用明文内容 + 0600 最小文件权限。
+- **默认模型配置**：`AppConfig` 默认 `api_base = "https://api.deepseek.com"`、`model_name = "deepseek-flash"`、`disable_thinking = True`（与 DeepSeek 官方 `deepseek_web_search` 推荐模型及非思考搜索模式对齐，配置 Key 并开启「联网 AI 搜索」即走原生服务端联网工具，无需手改模型名）。首启引导默认预填该组合的输入框 `value` 与选中态（修复原先只填 placeholder、留空提交回退 `api.openai.com`/`gpt-4` 的 bug），`_save_api_config` / `_test_api_config` / `test_api_connection` 缺省值同步为 `deepseek-flash`。已显式保存过的用户 `api_base`/`model_name` 与 `NOTEAI_API_BASE`/`NOTEAI_MODEL_NAME` 环境变量覆盖优先，不被默认值覆盖；首启仍保留 OpenAI 兼容与本地 Ollama 预设供手动切换。
 
 ### 5.2 P0.5 WIKI 与增量索引一致性
 

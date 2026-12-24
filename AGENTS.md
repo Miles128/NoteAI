@@ -97,7 +97,7 @@ Tauri v2 shell (src-tauri/)
 
 ## 4. 关键约定
 
-- **Config**：单例 `config` 在 `config/app_config.py` 导入时加载。不要直接实例化 `AppConfig`，使用 `from config import config` 或 `from config.settings import config`。工作区路径通过 `config/workspace_state.py` 持久化；运行时值是 `config.workspace_path`。
+- **Config**：单例 `config` 在 `config/app_config.py` 导入时加载。不要直接实例化 `AppConfig`，使用 `from config import config` 或 `from config.settings import config`。工作区路径通过 `config/workspace_state.py` 持久化；运行时值是 `config.workspace_path`。默认 LLM 配置为 `api_base="https://api.deepseek.com"`、`model_name="deepseek-flash"`（首启预填与 `config_handler`/`llm_utils` 缺省值一致），用户已保存配置或 `NOTEAI_*` 环境变量优先。
 - **Frontmatter**：规范解析器是 `utils/text_utils.parse_frontmatter(text)` → `(meta_dict, body_str)`。handler 中应使用 `self._parse_frontmatter()` 或直接导入，避免手写正则。
 - **LLM 调用**：统一走 `utils/llm_utils`。`_LLM_SEMAPHORE = Semaphore(4)` 限制并发；`call_llm_raw()` 使用 `_retry_with_backoff()` 对限流指数退避。同步与流式变体都遵守信号量。输入 prompt 通过 `_clamp_prompt_text()` 截断到 `config.max_context_tokens`。
 - **LLM 槽位归属**：`Semaphore` 不可重入，**一次逻辑调用只能取一个槽位**。`_retry_with_backoff()` 是流式路径的槽位持有者，`_run_stream_with_timeout()` 因此必须传 `slot_held=True`（历史上漏传，导致一次流式调用占两个槽位、有效并发减半）。自行调用 `_run_stream_with_timeout()` 的路径（如 `rewrite_with_llm_stream`）用默认的 `slot_held=False` 自行取还。超时分支由调用线程兜底 `slot.return_slot()`，`_LLMSlot` 保证旧线程的 `finally` 不会重复归还——**不要**改回「只由后台线程归还」。

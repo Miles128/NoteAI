@@ -73,7 +73,7 @@ uv run python run.py
 **Four steps**
 
 1. 📂 **Open a workspace** — any local folder
-2. ⚙️ **Settings → Model** — LLM API key (OpenAI-compatible)
+2. ⚙️ **Settings → Model** — LLM API key (OpenAI-compatible; defaults to DeepSeek `https://api.deepseek.com` + `deepseek-flash` out of the box, matching the first-run wizard's default preset)
 3. 📄 **Import sources** — DOCX, web download, or file import
 4. 💬 **Open RAG Assistant** — ask questions or browse notes & graph
 
@@ -349,7 +349,7 @@ uv run python run.py
 **四步上手**
 
 1. 📂 **打开工作区** — 任意本地文件夹
-2. ⚙️ **设置 → 模型** — 配置 LLM API Key（OpenAI 兼容接口）
+2. ⚙️ **设置 → 模型** — 配置 LLM API Key（OpenAI 兼容接口；默认配置即 DeepSeek `https://api.deepseek.com` + `deepseek-flash`，首启引导默认预填同一组合，填入 Key 测连保存即可）
 3. 📄 **导入资料** — 拖入 DOCX，或用网页下载、导入文件
 4. 💬 **打开RAG助手** — 侧栏提问，或浏览笔记与知识图谱
 

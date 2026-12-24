@@ -157,3 +157,29 @@ def test_test_api_config_does_not_persist(monkeypatch: pytest.MonkeyPatch) -> No
         assert config.model_name == prev_model
     finally:
         config.api_key, config.api_base, config.model_name = prev_key, prev_base, prev_model
+
+
+def test_api_config_handler_defaults_to_deepseek_flash(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: list[tuple[str, str, str]] = []
+
+    def fake_test(k, b, m, *args, **kwargs):
+        captured.append((k, b, m))
+        return True, "ok"
+
+    monkeypatch.setattr("sidecar.handlers.config_handler.test_api_connection", fake_test)
+    monkeypatch.setattr(config, "save", lambda *args, **kwargs: (True, "ok"))
+    handler = _config_handler()
+
+    prev_key, prev_base, prev_model = config.api_key, config.api_base, config.model_name
+    try:
+        test_res = handler._test_api_config({"api_key": "sk-test-123456"})
+        save_res = handler._save_api_config({"api_key": "sk-test-123456"})
+    finally:
+        config.api_key, config.api_base, config.model_name = prev_key, prev_base, prev_model
+
+    assert test_res["success"] is True
+    assert save_res["success"] is True
+    assert captured == [
+        ("sk-test-123456", "https://api.deepseek.com", "deepseek-flash"),
+        ("sk-test-123456", "https://api.deepseek.com", "deepseek-flash"),
+    ]

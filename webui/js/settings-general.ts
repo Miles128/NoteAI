@@ -20,8 +20,8 @@ async function saveApiConfig() {
 
     const config = {
         api_key: apiKeyEl ? apiKeyEl.value : '',
-        api_base: apiBaseEl ? apiBaseEl.value : 'https://api.openai.com/v1',
-        model_name: modelNameEl ? modelNameEl.value : 'gpt-4',
+        api_base: apiBaseEl ? apiBaseEl.value : 'https://api.deepseek.com',
+        model_name: modelNameEl ? modelNameEl.value : 'deepseek-flash',
         temperature: temperatureEl ? parseFloat(temperatureEl.value) : 0.7,
         max_tokens: maxTokensEl ? parseInt(maxTokensEl.value) : 32000,
         max_context_tokens: maxContextEl ? parseInt(maxContextEl.value) : 128000,
@@ -64,8 +64,8 @@ async function loadApiConfigToForm() {
             const maxContextEl = document.getElementById('max-context') as HTMLInputElement | null;
 
             if (apiKeyEl) apiKeyEl.value = apiConfig.api_key || '';
-            if (apiBaseEl) apiBaseEl.value = apiConfig.api_base || 'https://api.openai.com/v1';
-            if (modelNameEl) modelNameEl.value = apiConfig.model_name || 'gpt-4';
+            if (apiBaseEl) apiBaseEl.value = apiConfig.api_base || 'https://api.deepseek.com';
+            if (modelNameEl) modelNameEl.value = apiConfig.model_name || 'deepseek-flash';
             if (tempEl) tempEl.value = apiConfig.temperature || 0.7;
             if (maxTokensEl) maxTokensEl.value = apiConfig.max_tokens || 32000;
             if (maxContextEl) maxContextEl.value = apiConfig.max_context_tokens || 128000;
@@ -105,8 +105,8 @@ function resetApiConfig() {
     const maxTokensEl = document.getElementById('max-tokens') as HTMLInputElement | null;
     const maxContextEl = document.getElementById('max-context') as HTMLInputElement | null;
 
-    if (apiBaseEl) apiBaseEl.value = 'https://api.openai.com/v1';
-    if (modelNameEl) modelNameEl.value = 'gpt-4';
+    if (apiBaseEl) apiBaseEl.value = 'https://api.deepseek.com';
+    if (modelNameEl) modelNameEl.value = 'deepseek-flash';
     if (tempEl) tempEl.value = String(0.7);
     if (maxTokensEl) maxTokensEl.value = String(32000);
     if (maxContextEl) maxContextEl.value = String(128000);

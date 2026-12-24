@@ -364,6 +364,7 @@ declare global {
         citations?: RagCitation[];
         citation_quality?: RagCitationQuality;
         message?: string;
+        cooldown?: boolean;
         data?: RagRetrievalData & RagIndexEventPayload;
         success?: boolean;
         chunk_count?: number;
@@ -376,6 +377,7 @@ declare global {
         selectionLookup?: boolean;
         selectionRoute?: string;
         selectionContext?: string;
+        forceRetry?: boolean;
     }
 
     interface ChatConversationMessage {

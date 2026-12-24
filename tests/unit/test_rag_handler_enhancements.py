@@ -1,6 +1,7 @@
 """单元测试：rag_handler 的 P4/P9 增强（哨兵剥离、主题锚定、模板追问、流式攒批）。"""
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -286,3 +287,110 @@ def test_chat_gate_cleans_up_idle_entries():
         assert "session-tmp" not in RagHandler._session_gates
     with RagHandler._session_gates_guard:
         RagHandler._session_gates.clear()
+
+
+def _setup_cooldown_env(tmp_path, monkeypatch):
+    ws = tmp_path / "ws"
+    ws.mkdir(exist_ok=True)
+    monkeypatch.setattr(config, "workspace_path", str(ws), raising=False)
+    monkeypatch.setattr(config, "api_key", "sk-cooldown-secret-123", raising=False)
+    monkeypatch.setattr(config, "api_base", "https://api.deepseek.com", raising=False)
+    monkeypatch.setattr(config, "model_name", "deepseek-flash", raising=False)
+    monkeypatch.setattr(config, "rag_error_cooldown_seconds", 180, raising=False)
+    RagHandler._clear_error_reset()
+    return ws
+
+
+def test_cooldown_only_for_auth_quota_and_60s_expiry(tmp_path, monkeypatch) -> None:
+    import json as _json
+    import time
+
+    ws = _setup_cooldown_env(tmp_path, monkeypatch)
+
+    for msg in (
+        "LLM错误: Connection reset by peer",
+        "LLM调用失败: Read timed out",
+        "检索失败: zvec collection lock busy",
+        "LLM错误: Error code: 503 Service Unavailable",
+        "LLM错误: 429 rate limit exceeded, retry later",
+        "Error code: 1401 or timeout 4010ms",
+    ):
+        RagHandler._record_error(msg)
+        _msg, active = RagHandler._check_error_reset()
+        assert active is False, f"non-auth error must not lock cooldown: {msg}"
+
+    for msg in (
+        "LLM错误: Error code: 401 - Invalid API key",
+        "LLM错误: Error code: 403 - Forbidden",
+        "LLM错误: insufficient_quota, please top up",
+        "API 错误：余额不足",
+    ):
+        RagHandler._clear_error_reset()
+        RagHandler._record_error(msg)
+        got_msg, active = RagHandler._check_error_reset()
+        assert active is True, f"auth/quota error should cool down: {msg}"
+        assert got_msg
+
+        state_path = Path(config.workspace_path) / ".noteai" / "rag_index" / "error_state.json"
+        raw = state_path.read_text(encoding="utf-8")
+        assert "sk-cooldown-secret-123" not in raw
+        data = _json.loads(raw)
+        assert data.get("fp") or data.get("fingerprint")
+        data["ts"] = time.time() - 61
+        state_path.write_text(_json.dumps(data), encoding="utf-8")
+        _m, still_active = RagHandler._check_error_reset()
+        assert still_active is False, "auth cooldown must expire after 60s even if legacy config says 180s"
+
+
+def test_cooldown_invalidated_on_key_base_or_model_change(tmp_path, monkeypatch) -> None:
+    _setup_cooldown_env(tmp_path, monkeypatch)
+
+    for field, new_value in (
+        ("api_key", "sk-rotated-key-999"),
+        ("api_base", "https://api.openai.com/v1"),
+        ("model_name", "other-model"),
+    ):
+        monkeypatch.setattr(config, "api_key", "sk-original-key", raising=False)
+        monkeypatch.setattr(config, "api_base", "https://api.deepseek.com", raising=False)
+        monkeypatch.setattr(config, "model_name", "deepseek-flash", raising=False)
+        RagHandler._clear_error_reset()
+        RagHandler._record_error("401 invalid_api_key")
+        assert RagHandler._check_error_reset()[1] is True
+
+        monkeypatch.setattr(config, field, new_value, raising=False)
+        assert RagHandler._check_error_reset()[1] is False, f"changing {field} must invalidate cooldown"
+
+
+def test_force_retry_bypasses_and_clears_cooldown(tmp_path, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    _setup_cooldown_env(tmp_path, monkeypatch)
+    monkeypatch.setattr("sidecar.rag.model_preload.ModelWarmupManager.ensure_preload", lambda: None)
+    RagHandler._record_error("401 unauthorized")
+
+    handler = RagHandler(
+        SimpleNamespace(_ctx=SimpleNamespace(config=config, logger=None), _send_response=lambda _r: None)
+    )
+    normal = handler._do_rag_chat_inner({"question": "测试问题"})
+    assert normal["success"] is False and normal.get("cooldown") is True
+    assert normal["message"].startswith("[冷却]")
+
+    monkeypatch.setattr("utils.llm_utils.check_api_config", lambda: (True, ""))
+    called: list[str] = []
+    monkeypatch.setattr(
+        handler,
+        "_answer_with_rag",
+        lambda _p, q, _h, **_kw: called.append(q) or {"success": True, "answer": "恢复回答"},
+    )
+    forced = handler._do_rag_chat_inner({"question": "测试问题", "force_retry": True})
+    assert forced["success"] is True
+    assert called == ["测试问题"]
+    assert RagHandler._check_error_reset()[1] is False
+
+    events: list = []
+    handler2 = RagHandler(
+        SimpleNamespace(_ctx=SimpleNamespace(config=config, logger=None), _send_response=lambda r: events.append(r))
+    )
+    handler2._emit_rag_error("[冷却] test", cooldown=True)
+    assert events[-1]["result"]["type"] == "rag_error"
+    assert events[-1]["result"]["cooldown"] is True

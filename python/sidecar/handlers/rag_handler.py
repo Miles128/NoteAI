@@ -1,4 +1,5 @@
 import contextlib
+import hashlib
 import json
 import re
 import threading
@@ -159,47 +160,103 @@ class RagHandler(BaseHandler):
         t.start()
         return {"success": True, "status": "started"}
 
+    _AUTH_COOLDOWN_SECONDS = 60
+
     @staticmethod
     def _error_state_path():
         ws = config.workspace_path or ""
         p = Path(ws) / WORKSPACE_APP_FOLDER / RAG_INDEX_FOLDER / "error_state.json"
-        p.parent.mkdir(parents=True, exist_ok=True)
+        if ws:
+            p.parent.mkdir(parents=True, exist_ok=True)
         return str(p)
+
+    @staticmethod
+    def _is_auth_or_quota_error(msg: str) -> bool:
+        """仅 HTTP 401/403、配额/余额或明确鉴权失败属于可冷却错误（排除 1401/4010ms 误匹配与本地权限错误）。"""
+        text = str(msg or "")
+        if re.search(r"(?<!\d)(401|403)(?!\d)", text):
+            return True
+        low = text.lower()
+        markers = (
+            "insufficient_quota",
+            "insufficient balance",
+            "余额不足",
+            "配额不足",
+            "invalid_api_key",
+            "invalid api key",
+            "incorrect api key",
+            "api key 无效",
+            "api key 错误",
+            "api key 不正确",
+            "unauthorized",
+            "authentication failed",
+            "鉴权失败",
+            "认证失败",
+        )
+        return any(m in low for m in markers)
+
+    @staticmethod
+    def _cooldown_fingerprint() -> str:
+        """绑定 api_base + model_name + api_key 摘要（不落明文 Key 或完整 Key 哈希）。"""
+        key_digest = hashlib.sha256(str(config.api_key or "").encode("utf-8")).hexdigest()[:8]
+        raw = f"{config.api_base or ''}|{config.model_name or ''}|{key_digest}"
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
     @staticmethod
     def _check_error_reset():
         import time
 
+        if not config.workspace_path:
+            return None, False
         try:
             ep = RagHandler._error_state_path()
             data = json.loads(Path(ep).read_text(encoding="utf-8"))
-            ts = data.get("ts", 0)
-            if time.time() - ts < config.rag_error_cooldown_seconds:
+            ts = float(data.get("ts", 0) or 0)
+            fp = str(data.get("fp") or data.get("fingerprint") or "")
+            if fp != RagHandler._cooldown_fingerprint():
+                Path(ep).unlink(missing_ok=True)
+                return None, False
+            if time.time() - ts < RagHandler._AUTH_COOLDOWN_SECONDS:
                 return data.get("msg", ""), True
             Path(ep).unlink(missing_ok=True)
-        except (OSError, json.JSONDecodeError, ValueError):
+        except (OSError, json.JSONDecodeError, ValueError, TypeError):
             pass
         return None, False
 
     @staticmethod
     def _clear_error_reset():
+        if not config.workspace_path:
+            return
         with contextlib.suppress(OSError):
             Path(RagHandler._error_state_path()).unlink(missing_ok=True)
 
     @staticmethod
     def _record_error(msg):
+        """E1：网络抖动/超时/5xx/限流/检索失败不冷却；仅鉴权与配额类错误写 60s 冷却。"""
+        if not config.workspace_path:
+            return
+        if not RagHandler._is_auth_or_quota_error(str(msg)):
+            RagHandler._clear_error_reset()
+            return
+
         import time
 
         with contextlib.suppress(OSError):
-            Path(RagHandler._error_state_path()).write_text(
-                json.dumps({"ts": time.time(), "msg": msg}, ensure_ascii=False), encoding="utf-8"
+            payload = json.dumps(
+                {
+                    "ts": time.time(),
+                    "msg": str(msg),
+                    "fp": RagHandler._cooldown_fingerprint(),
+                },
+                ensure_ascii=False,
             )
+            atomic_write_text(RagHandler._error_state_path(), payload)
 
-    def _emit_rag_error(self, message: str) -> None:
+    def _emit_rag_error(self, message: str, *, cooldown: bool = False) -> None:
         self._send_response(
             {
                 "id": "event",
-                "result": {"type": "rag_error", "message": message},
+                "result": {"type": "rag_error", "message": message, "cooldown": bool(cooldown)},
             }
         )
 
@@ -229,7 +286,10 @@ class RagHandler(BaseHandler):
                 result = self._do_rag_chat_inner(params)
                 if isinstance(result, dict) and not result.get("success", True):
                     if not result.get("error_emitted"):
-                        self._emit_rag_error(result.get("message", "请求失败"))
+                        self._emit_rag_error(
+                            result.get("message", "请求失败"),
+                            cooldown=bool(result.get("cooldown")),
+                        )
             except Exception as e:
                 RagHandler._record_error(str(e))
                 self._emit_rag_error(str(e))
@@ -276,9 +336,12 @@ class RagHandler(BaseHandler):
         if err:
             return err
 
-        err_msg, has_recent_error = RagHandler._check_error_reset()
-        if has_recent_error:
-            return {"success": False, "message": f"[冷却] {err_msg}"}
+        if params.get("force_retry"):
+            RagHandler._clear_error_reset()
+        else:
+            err_msg, has_recent_error = RagHandler._check_error_reset()
+            if has_recent_error:
+                return {"success": False, "message": f"[冷却] {err_msg}", "cooldown": True}
 
         try:
             is_valid, error_msg = check_api_config()

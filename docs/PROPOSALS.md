@@ -224,7 +224,7 @@
 
 ## 提案 E：RAG 冷却策略、API 配置保存体验与对话输出能力（P1）
 
-### E1. RAG 错误冷却误伤过重（代码事实）
+### E1. RAG 错误冷却误伤过重（已采纳推荐方案落地）
 
 - `RagHandler._do_rag_chat_inner` 在任何检索/LLM 异常（`chat_answer.py` 中对 `APIConfigError` 和其他 `Exception` 都调用 `cls._record_error(...)`，以及 `rag_handler.py` worker 未捕获异常）后，把 `{ts, msg}` 写入工作区级 `.noteai/rag_index/error_state.json`。
 - 之后 `rag_error_cooldown_seconds`（默认 **180 秒**）内，`_check_error_reset()` 对所有会话的新问题直接返回 `[冷却] ...` 拒绝回答。一次偶发 TCP 抖动或服务端一次 500，会让整个知识库全部对话锁死 3 分钟；且冷却文件不带模型/provider 标识，改完 API Key 立刻提问也会先撞冷却（除非手动触发索引构建清掉它）。
@@ -260,7 +260,7 @@
   - 会话标题目前取首条用户消息前 40 字（`_derive_title`），是否加可选的「首次回答后用一次小模型调用起标题」（增加一次轻量 LLM 请求，可默认关）。
 
 **决策栏（提案 E）**
-- [ ] E1（冷却分级与改 Key 失效）采纳
+- [x] E1（冷却分级与改 Key 失效）采纳 —— 已落地（60s 仅鉴权/配额冷却 + `fp` 绑定改 Key 失效 + 立即重试 `force_retry` 按钮）
 - [ ] E2（保存与测连解耦 + 显式清除 Key）采纳
 - [ ] E3a（回答存为 Notes 笔记，默认不回灌 RAG）采纳
 - [ ] E4（对话容量与标题策略）：容量改为 ____；自动起标题 ☐要 / ☐不要

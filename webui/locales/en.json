@@ -523,6 +523,7 @@
       "placeholder": "Send to {agent}..."
     },
     "requestFailed": "Request failed",
+    "retryNow": "Retry now",
     "timeout": "Request timed out. Check API settings or try again.",
     "requestFailedMsg": "Request failed: {message}",
     "newChat": "New chat",

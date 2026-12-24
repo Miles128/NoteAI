@@ -125,7 +125,7 @@ Tauri v2 shell (src-tauri/)
 - **凭据存储**：环境变量为只读覆盖；持久化的 API key、云密码与 token 以**明文**文件（0600）存放于 `SYSTEM_APP_DATA_DIR/credentials/`。不要使用 macOS Keychain 或其他系统钥匙串。此前 Fernet 加密密钥绑定 hostname，hostname 变更后凭据静默失效，已改为明文（2026-09-20，用户决策）。
 - **命题层**：已随 C2b 彻底下线（不写 Claim/Evidence 表，SQLite 也不再有这两张表）。语义工作台当前只有 3 个真实分类：`objects`（实体与概念，列表栏内可切实体/概念二级）、`quality`（实体质量）、`links`（双向链接）；旧 localStorage 里的 `claims`/`conflicts`/`brief` 等已下线分类值会被前端过滤。
 - **归档目录**（`docs/archive/`）：一次性迁移脚本（`docs/archive/scripts/`）与过期的分析文档统一归档于此，ruff/mypy 已排除该目录。
-- **RAG 端点**除 LLM 信号量外无额外速率限制。注意全局错误冷却文件 `.noteai/rag_index/error_state.json` 当前默认冷却 `rag_error_cooldown_seconds=180s`（按工作区全局锁，分级改进见 `docs/PROPOSALS.md` 提案 E1）。
+- **RAG 端点**除 LLM 信号量外无额外速率限制。错误冷却文件 `.noteai/rag_index/error_state.json` 已按 E1 分级（提案 E1 已落地）：**仅 HTTP 401/403、配额/余额或明确鉴权失败写 60s 冷却**（`RagHandler._AUTH_COOLDOWN_SECONDS = 60`）；网络超时、连接重置、5xx、429 限流与本地检索异常不写全局冷却；冷却带 `fp`（`api_base + model_name + api_key 摘要` 哈希），改 Key/Base/模型或 60s 到期立即失效（旧无 `fp` 文件自动清理）；前端冷却错误带「立即重试」按钮（`force_retry: true` 跳过并删除冷却）。`rag_error_cooldown_seconds` 字段仅为配置兼容保留。
 - **i18n 键门禁**：`window.t` / `_tr` 调用找不到键时原样返回键字符串（`i18n.ts`）。新增 `window.t('a.b')` / `_tr('a.b', ...)` 字面量键或 `data-i18n*` 属性键，必须同时写进 `webui/locales/zh-CN.json` 和 `en.json`（中英文扁平键集合必须相等），`tests/unit/test_i18n_keys.py` 在 CI 强制；禁止把 HTML 片段当文案交给自动 i18n 替换（曾把 `<div class="tiptap-deferred-mount">` 替换成截断伪键）。`set -e` 脚本里做信息型 `grep` 检查记得加 `|| true`，避免无匹配返回码 1 中断构建/测试链。
 
 ## 6. 项目记忆

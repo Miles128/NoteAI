@@ -98,6 +98,7 @@ class AppConfig:
     # 主题全景：全局性提问时注入「主题 / 文档数 / 代表对象 / 已有综述」聚合段，
     # 确定性查询、无额外 LLM 调用；语义库缺失时自动跳过。
     rag_topic_overview: bool = True
+    # 兼容保留的旧字段；E1 起仅鉴权/配额类错误固定冷却 60s，网络/5xx/限流不再写全局冷却。
     rag_error_cooldown_seconds: int = 180
     # ONNX 推理线程上限：0=自动（min(4, CPU 核数)），可设 2/4/8 省电优先。
     rag_onnx_threads: int = 0

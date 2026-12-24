@@ -439,3 +439,20 @@ def test_user_profile_editor_ui_and_rpc_wired() -> None:
         "profileCleared",
     ):
         assert zh.get(key) and en.get(key)
+
+
+def test_cooldown_retry_now_button_and_force_retry_param_wired() -> None:
+    import json
+
+    assistant_ts = (WEBUI / "js" / "assistant.ts").read_text(encoding="utf-8")
+    assert "ai-cooldown-retry-btn" in assistant_ts
+    assert "forceRetry" in assistant_ts
+    assert "cooldown" in assistant_ts
+
+    api_ts = (WEBUI / "js" / "api.ts").read_text(encoding="utf-8")
+    rag_chat_line = next(ln for ln in api_ts.splitlines() if "method: 'rag_chat'" in ln)
+    assert "force_retry" in rag_chat_line
+
+    zh = json.loads((WEBUI / "locales" / "zh-CN.json").read_text(encoding="utf-8"))["assistant"]
+    en = json.loads((WEBUI / "locales" / "en.json").read_text(encoding="utf-8"))["assistant"]
+    assert zh.get("retryNow") and en.get("retryNow")

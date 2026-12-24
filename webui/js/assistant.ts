@@ -25,6 +25,7 @@ window.AssistantModule = (function() {
     }
 
     var _chatHistory: Array<{ role: string; content: string }> = [];
+    var _lastSentPayload: { question: string; options: any } | null = null;
     var _isStreaming = false;
     var _indexBuilt = false;
     var _panelVisible = false;
@@ -560,6 +561,26 @@ window.AssistantModule = (function() {
         });
     }
 
+    function _appendCooldownRetryButton(containerEl: HTMLElement) {
+        if (!containerEl) return;
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-sm ai-cooldown-retry-btn';
+        btn.textContent = (window.t && window.t('assistant.retryNow')) || '立即重试';
+        btn.style.marginTop = '8px';
+        btn.addEventListener('click', function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            btn.disabled = true;
+            btn.remove();
+            if (_lastSentPayload) {
+                var retryOptions = Object.assign({}, _lastSentPayload.options || {}, { forceRetry: true });
+                sendMessage(_lastSentPayload.question, retryOptions as RagChatRequestOptions);
+            }
+        });
+        containerEl.appendChild(btn);
+    }
+
     function sendMessage(questionOverride?: string, options?: RagChatRequestOptions) {
         if (_isStreaming) return;
         options = options || {};
@@ -603,6 +624,7 @@ window.AssistantModule = (function() {
 
         options.history = requestHistory;
         if (conversationId) options.sessionId = conversationId;
+        _lastSentPayload = { question: question, options: Object.assign({}, options) };
         window.api.ragChat(question, topics, null, currentFile, options).then(function(result) {
             if (result && result.started) {
                 setTimeout(function() {
@@ -894,8 +916,13 @@ window.AssistantModule = (function() {
         } else if (eventData.type === 'rag_error') {
             _isStreaming = false;
             if (_currentStreamEl) {
-                _setPlainText(_currentStreamEl, eventData.message || window.t('assistant.requestFailed'));
+                var errMsg = eventData.message || window.t('assistant.requestFailed');
+                _setPlainText(_currentStreamEl, errMsg);
                 _currentStreamEl.classList.remove('ai-typing');
+                var isCooldown = !!eventData.cooldown || /^(\[冷却\]|\[Cooldown\])/.test(errMsg);
+                if (isCooldown) {
+                    _appendCooldownRetryButton(_currentStreamEl);
+                }
             }
             _streamRawText = '';
             _currentStreamEl = null;

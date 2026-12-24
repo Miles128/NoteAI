@@ -523,6 +523,7 @@
       "placeholder": "发送给 {agent}..."
     },
     "requestFailed": "请求失败",
+    "retryNow": "立即重试",
     "timeout": "响应超时，请检查 API 配置或稍后重试",
     "requestFailedMsg": "请求失败: {message}",
     "newChat": "新对话",

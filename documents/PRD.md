@@ -1,6 +1,6 @@
 # NoteAI PRD — AI 原生个人知识库
 
-**版本**：v4.4.6（L1 用户画像闭环 B1 落地）
+**版本**：v4.4.7（E1 错误冷却分级与立即重试落地）
 **日期**：2026-12-24
 **状态**：当前产品定义（唯一有效 PRD）
 
@@ -651,6 +651,8 @@ Scan → Normalize → Parse → Semantic Extract → Resolve → Link
 - 联网补充受 `rag_web_search_enabled`（默认 False）与 A2 按需触发条件共同控制，联网网页证据放【联网搜索】独立块；隐私冲突由设置「联网 AI 搜索」开关治理（默认关闭、显式开启，且开启后本地命中良好仍零外发，开关旁常驻说明）。
 - 对话回答的专用「保存为笔记」UI 当前未接线；产品推荐的回流方向是存为 `Notes/` 下的笔记后走正常索引与综述级联，而不是手拼进会被重算覆盖的 `wiki/*_综述.md`（方案与自引用回音壁防护见提案 E3）。
 
+
+- **E1 错误冷却分级（已落地）**：仅 HTTP 401/403、配额/余额（`insufficient_quota`/余额不足）与明确鉴权失败写入 `.noteai/rag_index/error_state.json` 并固定冷却 60s；网络超时、连接重置、502/503、429 限流退避与检索异常交由 `_retry_with_backoff`/本次降级处理，不再写全局冷却锁全库 3 分钟。冷却记录 `fp`（绑定 `api_base`/`model_name`/Key 摘要哈希，不存明文 Key），更换 Key、API Base 或模型后冷却立即失效；冷却响应在界面提供「立即重试」按钮，发送 `force_retry: true` 跳过 `_check_error_reset` 并删除冷却文件。`rag_error_cooldown_seconds` 仅为配置兼容保留。
 
 ### 11.3 自动整理、Inbox 与回顾（P1）
 

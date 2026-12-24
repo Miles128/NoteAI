@@ -649,7 +649,7 @@ Scan → Normalize → Parse → Semantic Extract → Resolve → Link
 - 知识问答先判题型（定义 / 讲解 / 对比 / 缺口），用主题综述做讲解骨架，用 `Notes` 原文块做可点击 `[n]` 证据；`wiki/semantic/` 语义页与结构化对象不能成为唯一事实来源。
 - L2 会话上下文每次请求最多携带最近 6 条消息（预算见 §5.1/§12.6）。对话记录持久化在工作区 `.noteai/chat/chat.db`（最多 100 个对话）供列表查看、重开恢复界面与继续追问；重开恢复的是消息记录本身，送入模型时仍截取最近 6 条且不提炼长期人格记忆（本分支已修复重开对话后前端 `_chatHistory` 未回填导致追问丢上下文的 bug）。
 - 联网补充受 `rag_web_search_enabled`（默认 False）与 A2 按需触发条件共同控制，联网网页证据放【联网搜索】独立块；隐私冲突由设置「联网 AI 搜索」开关治理（默认关闭、显式开启，且开启后本地命中良好仍零外发，开关旁常驻说明）。
-- 对话回答的专用「保存为笔记」UI 当前未接线；产品推荐的回流方向是存为 `Notes/` 下的笔记后走正常索引与综述级联，而不是手拼进会被重算覆盖的 `wiki/*_综述.md`（方案与自引用回音壁防护见提案 E3）。
+- **E3a 问答回流（已落地）**：回答气泡工具栏提供「存为笔记」按钮，点击后调用 `createNoteFromDraft`（传 `archive_qa: true` 与 `qa_citations`）保存到 `Notes/知识问答/<标题>.md`（重名自动加 `_2` 序号）；`build_qa_archive_markdown` 生成 frontmatter `type: qa_archive` 与 `origin: assistant`、去掉追问哨兵的正文和文末「参考来源」列表（本地来源含路径/小节/行号，网页来源为 HTTP(S) 链接），保存后不额外触发 LLM 链接建议任务（普通文件监听索引照常），保存成功后按钮变为「已保存 · 打开笔记」可点击查看。**防回音壁**：`chunker._annotate_doc_kind` 把 `type: qa_archive` 标为独立 `doc_kind = "qa_archive"`；`retriever.retrieve` 默认 `include_qa_archive=False` 在初检、HyDE 后与最终扩展结果多层调用 `filter_qa_archive` 排除（缓存键也含 `include_qa_archive` 区分，`Notes/知识问答/` 路径同时兜底），书稿 `doc_kinds=["note", "survey"]` 取材也天然排除它；只有显式传 RPC 参数 `include_qa_archive: true` 才允许包含。明确不采用手拼进会被重算覆盖的 `wiki/*_综述.md`（E3b 不采纳）。
 
 
 - **E1 错误冷却分级（已落地）**：仅 HTTP 401/403、配额/余额（`insufficient_quota`/余额不足）与明确鉴权失败写入 `.noteai/rag_index/error_state.json` 并固定冷却 60s；网络超时、连接重置、502/503、429 限流退避与检索异常交由 `_retry_with_backoff`/本次降级处理，不再写全局冷却锁全库 3 分钟。冷却记录 `fp`（绑定 `api_base`/`model_name`/Key 摘要哈希，不存明文 Key），更换 Key、API Base 或模型后冷却立即失效；冷却响应在界面提供「立即重试」按钮，发送 `force_retry: true` 跳过 `_check_error_reset` 并删除冷却文件。`rag_error_cooldown_seconds` 仅为配置兼容保留。

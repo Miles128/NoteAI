@@ -59,7 +59,14 @@ def _get_reranker():
     return get_reranker()
 
 
-def _cache_key(query: str, topics, tags, current_file: str = "", doc_kinds: list[str] | None = None) -> str:
+def _cache_key(
+    query: str,
+    topics,
+    tags,
+    current_file: str = "",
+    doc_kinds: list[str] | None = None,
+    include_qa_archive: bool = False,
+) -> str:
     key = make_cache_key(
         config.workspace_path or "",
         query,
@@ -72,16 +79,32 @@ def _cache_key(query: str, topics, tags, current_file: str = "", doc_kinds: list
     # 否则切换后 5 分钟内仍命中旧结果。
     mode = lightrag_mode()
     key = key if mode == "off" else f"{key}::lr={mode}"
-    return key if not graph_expand_enabled() else f"{key}::gx=1"
+    base = key if not graph_expand_enabled() else f"{key}::gx=1"
+    return f"{base}::qa=1" if include_qa_archive else base
 
 
-def _get_cached(query: str, topics, tags, current_file: str = "", doc_kinds: list[str] | None = None):
-    key = _cache_key(query, topics, tags, current_file, doc_kinds)
+def _get_cached(
+    query: str,
+    topics,
+    tags,
+    current_file: str = "",
+    doc_kinds: list[str] | None = None,
+    include_qa_archive: bool = False,
+):
+    key = _cache_key(query, topics, tags, current_file, doc_kinds, include_qa_archive)
     return _query_cache.get(key)
 
 
-def _set_cached(query: str, topics, tags, current_file: str, value, doc_kinds: list[str] | None = None):
-    key = _cache_key(query, topics, tags, current_file, doc_kinds)
+def _set_cached(
+    query: str,
+    topics,
+    tags,
+    current_file: str,
+    value,
+    doc_kinds: list[str] | None = None,
+    include_qa_archive: bool = False,
+):
+    key = _cache_key(query, topics, tags, current_file, doc_kinds, include_qa_archive)
     _query_cache.set(key, value)
 
 
@@ -99,6 +122,7 @@ def retrieve(
     current_file: str = "",
     progress_callback=None,
     doc_kinds: list[str] | None = None,
+    include_qa_archive: bool = False,
 ) -> dict[str, Any]:
     """Run the hybrid retrieval pipeline.
 
@@ -121,7 +145,9 @@ def retrieve(
     if not workspace:
         return {"results": [], "retrieval_debug": debug}
 
-    cached = _get_cached(query, topics, tags, current_file, doc_kinds)
+    from sidecar.rag.qa_archive import filter_qa_archive
+
+    cached = _get_cached(query, topics, tags, current_file, doc_kinds, include_qa_archive)
     if cached is not None:
         cached_results, cached_debug = cached
         if isinstance(cached_debug, dict) and cached_debug:
@@ -150,6 +176,7 @@ def retrieve(
         topics=topics,
         tags=tags,
     )
+    results = filter_qa_archive(results, include_qa_archive=include_qa_archive)
 
     # The open note is not privileged evidence.  Retrieve its best chunks with
     # the same query vector, then let normal ranking/MMR/reranking decide
@@ -224,6 +251,7 @@ def retrieve(
             degrade_stats.record("hyde", e)
             log_exception("[rag/retriever] HyDE search failed", e, level="debug", logger=logger)
 
+    results = filter_qa_archive(results, include_qa_archive=include_qa_archive)
     if len(results) > _MMR_CANDIDATE_CAP:
         results = results[:_MMR_CANDIDATE_CAP]
 
@@ -247,10 +275,11 @@ def retrieve(
     expanded = expand_retrieval_context(results, topics=topics, workspace=workspace)
     expanded = [item for item in expanded if _matches_doc_kinds(item, doc_kinds)]
     expanded = filter_usable_chunks(expanded)
+    expanded = filter_qa_archive(expanded, include_qa_archive=include_qa_archive)
     expanded = limit_unique_sources(expanded, dynamic_top_k)
 
     debug["final"] = len(expanded)
-    _set_cached(query, topics, tags, current_file, (expanded, debug), doc_kinds)
+    _set_cached(query, topics, tags, current_file, (expanded, debug), doc_kinds, include_qa_archive)
     return {"results": expanded, "retrieval_debug": debug}
 
 

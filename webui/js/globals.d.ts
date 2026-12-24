@@ -31,7 +31,7 @@ declare global {
         getTopicTree(): Promise<any>;
         topicMeta(topic: string): Promise<any>;
         createTopic(name: string, parent?: string): Promise<any>;
-        createNoteFromDraft(title: string, topic?: string, content?: string): Promise<any>;
+        createNoteFromDraft(title: string, topic?: string, content?: string, extra?: { archive_qa?: boolean; qa_citations?: RagCitation[] }): Promise<any>;
         getAllPending(): Promise<any>;
         retryCascadeTopic(topic: string): Promise<any>;
         retryAllCascadeFailures(): Promise<any>;

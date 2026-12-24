@@ -244,12 +244,12 @@
   - 增加清除 Key 能力：前端在输入框留空并确认后发送显式 `clear_api_key: true`（避免用户误清空掩码框时意外删 Key），后端删除 `credentials/api_key.dat`（给 `keyring_store.py` 补一个简洁 `delete_api_key()`）并把 `config.api_key` 置空保存；保留 `store_api_key` 0600 原子写。
   - 配置校验区间写清楚：`max_tokens`（默认 32000）与 `max_context_tokens`（默认 128000）关系校验（输出 `max_tokens` 不应超过上下文窗口扣除 prompt 后的余量，超出时给出提示或自动夹取说明）；环境变量 `NOTEAI_API_KEY` 只读覆盖时 UI 显示「当前由环境变量提供 Key」并禁用覆盖提示（`app_config.py` 已有环境变量优先逻辑，核对 `_get_api_config` 是否提示来源）。
 
-### E3. 对话回答的保存/导出与周报一致性
+### E3. 对话回答的保存/导出与周报一致性（E3a 已采纳落地，E3b 不采纳）
 
-- 现状：README 旧文案声称「存为笔记到 `Notes/RAG对话/` 或 `wiki/`、追加到主题综述」。经代码核查，当前 `assistant.ts` **没有「存为笔记」按钮**，后端也没有保存到综述的 RPC（`create_note_from_draft` 只被「周报保存为笔记」（`home.ts:487`）与笔记草稿（`note-draft.ts`）使用）。本次文档漂移修复已把 README 改为真实描述；如果你希望保留产品上的「问答回流知识库」闭环，需单独立项：
+- 现状：README 旧文案声称「存为笔记到 `Notes/RAG对话/` 或 `wiki/`、追加到主题综述」。经代码核查，改造前 `assistant.ts` 没有「存为笔记」按钮（现已按 E3a 落地），后端也没有保存到综述的 RPC（`create_note_from_draft` 只被「周报保存为笔记」（`home.ts:487`）与笔记草稿（`note-draft.ts`）使用）。本次文档漂移修复已把 README 改为真实描述；如果你希望保留产品上的「问答回流知识库」闭环，需单独立项：
   - **方案 E3a（轻量）**：回答气泡工具栏加「存为笔记」→ 复用现有 `create_note_from_draft(title, topic, content)`，把正文（不含追问哨兵）与来源脚注（引用的 `Notes/` 路径和行号整理为文末「参考来源」列表）保存到 `Notes/知识问答/` 或用户选定主题目录；保存后提示「已保存到笔记」，是否立即重建该文件索引沿用现有 watcher 链路（避免重复手动索引）。
   - **方案 E3b（回流进综述，需慎重）**：「追加到主题综述」**不建议直接拼接进 `{topic}_综述.md`**——因为综述是由 `Notes/` 源笔记派生的物化视图，下次级联更新综述时手拼内容会被重算覆盖（违反 PRD §3「wiki 是可重建的物化视图」原则）。若希望洞见沉淀，正确方向是 E3a **先存成 `Notes/` 下的对话笔记，再正常参与综述级联与索引**，让知识闭环符合三层架构。
-  - 若选 E3a，需决定存进 `Notes/` 的回答是否会二次进入 RAG 素材库造成「AI 自己引用自己上一轮答案」的回音壁：建议给保存的笔记 frontmatter 加 `type: qa_archive` 或 `origin: assistant`，RAG 检索默认排除或降权此类笔记（产品决策点，默认建议**排除**自动检索以免自引用幻觉放大，只允许用户显式勾选包含）。
+  - **回音壁防护（E3a 已采纳默认排除）**：保存的笔记 frontmatter 带 `type: qa_archive` 和 `origin: assistant`，`chunker` 标 `doc_kind='qa_archive'`，RAG `retriever` 默认 `include_qa_archive=False` 多层过滤排除（缓存键区分），只有显式传 `include_qa_archive=True` 才包含；也不触发 `_do_suggest_links_for_file` LLM 任务。
 
 ### E4. 会话上下文与存储边界确认（文档已按现状对齐，确认是否改行为）
 
@@ -262,7 +262,7 @@
 **决策栏（提案 E）**
 - [x] E1（冷却分级与改 Key 失效）采纳 —— 已落地（60s 仅鉴权/配额冷却 + `fp` 绑定改 Key 失效 + 立即重试 `force_retry` 按钮）
 - [x] E2（保存与测连解耦 + 显式清除 Key）采纳 —— 已落地（含环境变量只读提示、max_tokens 窗口夹取与测试凭据全局隔离）
-- [ ] E3a（回答存为 Notes 笔记，默认不回灌 RAG）采纳
+- [x] E3a（回答存为 Notes 笔记，默认不回灌 RAG）采纳 —— 已落地
 - [ ] E4（对话容量与标题策略）：容量改为 ____；自动起标题 ☐要 / ☐不要
 
 ---

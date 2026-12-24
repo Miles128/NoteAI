@@ -484,3 +484,21 @@ def test_api_settings_decoupled_test_clear_and_env_hint_ui() -> None:
         "saveNoTestHint",
     ):
         assert zh.get(key) and en.get(key)
+
+
+def test_assistant_save_as_note_button_and_payload_wired() -> None:
+    import json
+
+    assistant_ts = (WEBUI / "js" / "assistant.ts").read_text(encoding="utf-8")
+    assert "ai-msg-save-note-btn" in assistant_ts
+    assert "archive_qa: true" in assistant_ts
+    assert "qa_citations" in assistant_ts
+
+    api_ts = (WEBUI / "js" / "api.ts").read_text(encoding="utf-8")
+    draft_line = next(ln for ln in api_ts.splitlines() if "method: 'create_note_from_draft'" in ln)
+    assert "archive_qa" in draft_line and "qa_citations" in draft_line
+
+    zh = json.loads((WEBUI / "locales" / "zh-CN.json").read_text(encoding="utf-8"))["assistant"]
+    en = json.loads((WEBUI / "locales" / "en.json").read_text(encoding="utf-8"))["assistant"]
+    for key in ("saveAsNote", "noteSaved", "saveNoteFailed", "qaArchiveDefaultTitle"):
+        assert zh.get(key) and en.get(key)

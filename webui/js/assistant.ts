@@ -511,6 +511,70 @@ window.AssistantModule = (function() {
         });
         toolbar.appendChild(btn);
         _updateModeToggleButton(contentEl);
+
+        var saveBtn = document.createElement('button');
+        saveBtn.type = 'button';
+        saveBtn.className = 'ai-msg-save-note-btn';
+        saveBtn.style.marginLeft = '6px';
+        saveBtn.textContent = (window.t && window.t('assistant.saveAsNote')) || '存为笔记';
+        var savedPath = '';
+        saveBtn.addEventListener('click', async function() {
+            if (savedPath) {
+                _openNoteFromPath(savedPath, '', '');
+                return;
+            }
+            var state = (contentEl as any).__aiChatState as AssistantContentState | undefined;
+            if (!state || !state.raw || !state.raw.trim()) return;
+            var defaultTitle = (window.t && window.t('assistant.qaArchiveDefaultTitle')) || '知识问答记录';
+            var title = _deriveArchiveNoteTitle(bubble as Element, defaultTitle);
+            saveBtn.disabled = true;
+            try {
+                var res = await window.api.createNoteFromDraft(title, '', state.raw, {
+                    archive_qa: true,
+                    qa_citations: state.citations || []
+                });
+                if (res && res.success && res.path) {
+                    savedPath = String(res.path);
+                    saveBtn.textContent = (window.t && window.t('assistant.noteSaved')) || '已保存 · 打开笔记';
+                    saveBtn.title = res.message || '';
+                } else {
+                    saveBtn.textContent = (window.t && window.t('assistant.saveNoteFailed')) || '保存失败';
+                    saveBtn.title = (res && res.message) || '';
+                }
+            } catch (err) {
+                saveBtn.textContent = (window.t && window.t('assistant.saveNoteFailed')) || '保存失败';
+                saveBtn.title = (err as Error).message || '';
+            } finally {
+                saveBtn.disabled = false;
+            }
+        });
+        toolbar.appendChild(saveBtn);
+    }
+
+    function _deriveArchiveNoteTitle(bubbleEl: Element | null, fallback: string): string {
+        var scope: Element | null = bubbleEl;
+        var found = '';
+        var hops = 0;
+        while (scope && hops < 4 && !found) {
+            var sib = scope.previousElementSibling;
+            while (sib) {
+                if (sib.classList && (sib.classList.contains('ai-user') || sib.querySelector('.ai-user'))) {
+                    found = (sib.textContent || '').trim();
+                    break;
+                }
+                sib = sib.previousElementSibling;
+            }
+            if (!found) {
+                scope = scope.parentElement;
+                hops += 1;
+            }
+        }
+        if (!found && bubbleEl && bubbleEl.parentElement) {
+            var users = bubbleEl.parentElement.querySelectorAll('.ai-user');
+            if (users.length) found = (users[users.length - 1].textContent || '').trim();
+        }
+        var clean = found.replace(/\s+/g, ' ').replace(/^(你|You|用户)[：:\s]+/, '').trim();
+        return (clean || fallback).slice(0, 30);
     }
 
     function _setAssistantMarkdown(contentEl: HTMLElement | null, text: string) {

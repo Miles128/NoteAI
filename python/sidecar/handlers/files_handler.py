@@ -361,6 +361,40 @@ class FilesHandler(BaseHandler):
         content = params.get("content")
         if content is None:
             return {"success": False, "message": "内容不能为空"}
+
+        if params.get("archive_qa"):
+            if not str(content).strip():
+                return {"success": False, "message": "内容不能为空"}
+            workspace, ws_err = self._require_workspace()
+            if ws_err:
+                return ws_err
+            from sidecar.rag.qa_archive import QA_ARCHIVE_FOLDER_NAME, build_qa_archive_markdown
+            from utils.helpers import sanitize_filename
+
+            target_dir = Path(workspace) / NOTES_FOLDER / QA_ARCHIVE_FOLDER_NAME
+            target_dir.mkdir(parents=True, exist_ok=True)
+            stem = sanitize_filename(title or "知识问答记录") or "知识问答记录"
+            candidate = target_dir / f"{stem}.md"
+            n = 2
+            while candidate.exists():
+                candidate = target_dir / f"{stem}_{n}.md"
+                n += 1
+            try:
+                atomic_write_text(candidate, build_qa_archive_markdown(str(content), params.get("qa_citations") or []))
+            except OSError as e:
+                return {"success": False, "message": f"保存问答笔记失败：{e}"}
+            rel = str(candidate.relative_to(Path(workspace)))
+            from sidecar.cascade import append_changelog
+
+            append_changelog(f"保存问答笔记: {rel}")
+            return {
+                "success": True,
+                "path": rel,
+                "title": title or stem,
+                "topic": "",
+                "message": f"已保存到笔记 {rel}",
+            }
+
         candidate, err = self._note_target_path(title, topic)
         if err:
             return err

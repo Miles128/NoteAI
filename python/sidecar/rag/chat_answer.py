@@ -12,6 +12,7 @@ from config import config
 from sidecar.rag import degrade_stats, rag_config
 from sidecar.rag.chat_stream import RagChatChunkBatcher
 from sidecar.rag.chat_support import _load_user_profile, renumber_cited_subset
+from sidecar.rag.qa_archive import filter_qa_archive
 from sidecar.rag.question_shape import classify_question_shape
 from sidecar.rag.web_augment import (
     apply_deepseek_web_annotations,
@@ -268,13 +269,12 @@ def answer_with_rag(
         # turns as extra retrieval keywords (original query kept intact).
         anchors = cls._session_topic_anchors(params.get("history"))
         retrieval_query = f"{question} {' '.join(anchors)}" if anchors else question
-        retrieval = vector_retrieve(
-            retrieval_query,
-            topics=topics,
-            tags=tags,
-            current_file=current_file,
-        )
-        search_results = retrieval.get("results") or []
+        include_qa = bool(params.get("include_qa_archive"))
+        retrieve_kwargs: dict = {"topics": topics, "tags": tags, "current_file": current_file}
+        if include_qa:
+            retrieve_kwargs["include_qa_archive"] = True
+        retrieval = vector_retrieve(retrieval_query, **retrieve_kwargs)
+        search_results = filter_qa_archive(retrieval.get("results") or [], include_qa_archive=include_qa)
         retrieval_debug = dict(retrieval.get("retrieval_debug") or {})
         if anchors:
             retrieval_debug["anchor_terms"] = anchors

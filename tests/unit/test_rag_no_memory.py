@@ -646,3 +646,173 @@ def test_profile_rendered_in_dedicated_prompt_section_outside_history_and_citati
     handler._answer_with_rag({}, "什么是儿科？", "")
     prompt2 = captured["prompt"]
     assert profile_text not in prompt2
+
+
+def test_chunker_marks_qa_archive_doc_kind_by_frontmatter() -> None:
+    from sidecar.rag.chunker import chunk_file
+
+    text = "---\ntype: qa_archive\norigin: assistant\n---\n\n# 问答记录\n\n这是一个足够长度的问答存档正文内容。"
+    for rel in ("Notes/知识问答/q.md", "Notes/其他主题/改名移动后.md"):
+        chunks = chunk_file(rel, text)
+        assert chunks and all(c["doc_kind"] == "qa_archive" for c in chunks)
+
+    normal = chunk_file("Notes/a.md", "# A\n\n普通笔记正文")
+    assert normal and all(c["doc_kind"] == "note" for c in normal)
+
+
+def test_retriever_excludes_qa_archive_by_default_and_explicit_include(tmp_path, monkeypatch) -> None:
+    from sidecar.rag import retriever as ret_mod
+
+    monkeypatch.setattr(config, "workspace_path", str(tmp_path), raising=False)
+    ret_mod._query_cache.clear()
+    rows = [
+        {
+            "id": "n1",
+            "file_path": "Notes/a.md",
+            "content": "正常笔记正文内容关于检索",
+            "doc_kind": "note",
+            "score": 0.8,
+        },
+        {
+            "id": "q1",
+            "file_path": "Notes/知识问答/q.md",
+            "content": "历史问答存档正文",
+            "doc_kind": "qa_archive",
+            "score": 0.95,
+        },
+    ]
+    monkeypatch.setattr("sidecar.rag.embedder.encode_query", lambda _q: {"dense_vec": [0.1]})
+    monkeypatch.setattr("sidecar.rag.index.hybrid_search", lambda *_a, **_kw: [dict(r) for r in rows])
+    monkeypatch.setattr("sidecar.rag.retriever.rerank_enabled", lambda: False, raising=False)
+    monkeypatch.setattr("sidecar.rag.context_expand.expand_retrieval_context", lambda results, **_kw: results)
+
+    try:
+        default_res = ret_mod.retrieve("检索主题问题")
+        paths = [r.get("file_path") for r in default_res["results"]]
+        assert paths == ["Notes/a.md"], f"qa_archive must be excluded by default, got {paths}"
+
+        included = ret_mod.retrieve("检索主题问题", include_qa_archive=True)
+        inc_paths = sorted(r.get("file_path") for r in included["results"])
+        assert inc_paths == ["Notes/a.md", "Notes/知识问答/q.md"], (
+            f"explicit include must return archive too: {inc_paths}"
+        )
+    finally:
+        ret_mod._query_cache.clear()
+
+
+def test_answer_with_rag_filters_qa_archive_defensively(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(config, "workspace_path", str(tmp_path), raising=False)
+    monkeypatch.setattr(config, "rag_web_search_enabled", False, raising=False)
+    events: list = []
+    handler = RagHandler(
+        SimpleNamespace(
+            _ctx=SimpleNamespace(config=config, logger=None),
+            _send_response=lambda r: events.append(r),
+        )
+    )
+    captured: dict = {}
+
+    rows = [
+        {
+            "content": "问答存档内容",
+            "file_path": "Notes/知识问答/q.md",
+            "file_name": "q.md",
+            "doc_kind": "qa_archive",
+            "score": 0.99,
+        },
+        {
+            "content": "真实笔记内容",
+            "file_path": "Notes/real.md",
+            "file_name": "real.md",
+            "doc_kind": "note",
+            "score": 0.9,
+        },
+    ]
+
+    def fake_retrieve(_q, **kwargs):
+        captured["include_kwarg"] = kwargs.get("include_qa_archive", False)
+        return {"results": [dict(r) for r in rows], "retrieval_debug": {}}
+
+    monkeypatch.setattr("sidecar.rag.retriever.retrieve", fake_retrieve)
+
+    def fake_stream(prompt, **_kw):
+        captured["prompt"] = prompt
+        return "回答[1]"
+
+    monkeypatch.setattr("utils.llm_utils.call_llm_raw_stream", fake_stream)
+
+    result = handler._answer_with_rag({}, "普通问题", "")
+    assert result["success"] is True
+    assert "Notes/知识问答/q.md" not in captured["prompt"] and "问答存档内容" not in captured["prompt"]
+    assert captured["include_kwarg"] is False
+
+    # 显式 include_qa_archive 时透传给 retriever 并允许进入上下文
+    def fake_stream2(prompt, **_kw):
+        captured["prompt2"] = prompt
+        return "含存档回答[1][2]"
+
+    monkeypatch.setattr("utils.llm_utils.call_llm_raw_stream", fake_stream2)
+    res2 = handler._answer_with_rag({"include_qa_archive": True}, "含存档问题", "")
+    assert res2["success"] is True
+    assert captured["include_kwarg"] is True
+    assert "问答存档内容" in captured["prompt2"]
+
+
+def test_create_note_from_draft_archive_qa_frontmatter_and_sources(tmp_path, monkeypatch) -> None:
+    from sidecar.handlers.files_handler import FilesHandler
+
+    from utils.text_utils import parse_frontmatter
+
+    monkeypatch.setattr(config, "workspace_path", str(tmp_path), raising=False)
+    monkeypatch.setattr("sidecar.cascade.append_changelog", lambda *_a, **_kw: None)
+    tasks: list = []
+
+    host = SimpleNamespace(
+        _ctx=SimpleNamespace(config=config, logger=None),
+        _send_response=lambda _r: None,
+        _start_task=lambda *a, **kw: tasks.append((a, kw)) or True,
+    )
+    handler = FilesHandler(host)
+    citations = [
+        {
+            "index": 1,
+            "file_path": "Notes/a.md",
+            "file_name": "a.md",
+            "source_label": "笔记A",
+            "section_title": "定义",
+            "start_line": 3,
+            "end_line": 9,
+        },
+        {
+            "index": 2,
+            "source_type": "web",
+            "source_label": "网页B",
+            "url": "https://example.com/b",
+        },
+    ]
+    res = handler._create_note_from_draft(
+        {
+            "title": "混合检索怎么选",
+            "archive_qa": True,
+            "content": '正文结论：优先混合检索[1][2]。\n\nSUGGESTIONS_JSON:["不该入库的追问"]',
+            "qa_citations": citations,
+        }
+    )
+    assert res["success"] is True, res
+    rel = res["path"]
+    assert rel.startswith("Notes/知识问答/")
+    assert tasks == [], "qa archive save must not spawn LLM link suggestion task"
+
+    saved_text = (tmp_path / rel).read_text(encoding="utf-8")
+    meta, body = parse_frontmatter(saved_text)
+    assert meta.get("type") == "qa_archive" and meta.get("origin") == "assistant"
+    assert "正文结论：优先混合检索[1][2]。" in body
+    assert "SUGGESTIONS_JSON" not in saved_text and "不该入库的追问" not in saved_text
+    assert "参考来源" in body
+    assert "Notes/a.md" in body and "定义" in body and "3" in body
+    assert "https://example.com/b" in body
+
+    # 原调用契约（3 参数）仍走原路径
+    normal = handler._create_note_from_draft({"title": "普通草稿", "topic": "", "content": "普通内容正文"})
+    assert normal["success"] is True
+    assert not str(normal["path"]).startswith("Notes/知识问答/")

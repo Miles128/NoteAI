@@ -304,7 +304,7 @@ var API_DEFS: ApiDef[] = [
     { name: 'getTopicTree', method: 'get_topic_tree' },
     { name: 'topicMeta', method: 'topic_meta', params: function(topic) { return { topic: topic }; } },
     { name: 'createTopic', method: 'create_topic', params: function(name, parent) { return { name: name, parent: parent || '' }; }, write: true },
-    { name: 'createNoteFromDraft', method: 'create_note_from_draft', params: function(title, topic, content) { return { title: title, topic: topic || '', content: content || '' }; }, write: true },
+    { name: 'createNoteFromDraft', method: 'create_note_from_draft', params: function(title, topic, content, extra) { var out: any = { title: title, topic: topic || '', content: content || '' }; if (extra && typeof extra === 'object') { if (extra.archive_qa) out.archive_qa = true; if (Array.isArray(extra.qa_citations)) out.qa_citations = extra.qa_citations; } return out; }, write: true },
     { name: 'getAllPending', method: 'get_all_pending' },
     { name: 'retryCascadeTopic', method: 'retry_cascade_topic', params: function(topic) { return { topic: topic }; }, write: true },
     { name: 'retryAllCascadeFailures', method: 'retry_all_cascade_failures', params: function() { return {}; }, write: true },

@@ -1,6 +1,7 @@
 import json
 from types import SimpleNamespace
 
+import pytest
 from sidecar.handlers.rag_handler import RagHandler
 
 from config import config
@@ -511,3 +512,137 @@ def test_renumber_cited_subset_handles_candidates_without_indexes() -> None:
     assert body == "无编号引用"
     assert final_cites == [{"file_path": "Notes/a.md"}]
     assert suggestions == []
+
+
+def _profile_handler():
+    return RagHandler(SimpleNamespace(_ctx=SimpleNamespace(config=config, logger=None), _send_response=lambda _r: None))
+
+
+def test_user_profile_rpc_permissions_clear_and_workspace_isolation(tmp_path, monkeypatch) -> None:
+    import stat as stat_mod
+
+    ws_a = tmp_path / "ws_a"
+    ws_b = tmp_path / "ws_b"
+    (ws_a / ".ai_memory").mkdir(parents=True)
+    (ws_b / ".ai_memory").mkdir(parents=True)
+    monkeypatch.setattr(config, "workspace_path", str(ws_a), raising=False)
+    monkeypatch.setattr(config, "ai_enabled", False, raising=False)
+
+    monkeypatch.setattr("utils.llm_utils.call_llm_raw", lambda *_a, **_kw: pytest.fail("profile RPC must not call LLM"))
+    monkeypatch.setattr(
+        "utils.llm_utils.call_llm_raw_stream", lambda *_a, **_kw: pytest.fail("profile RPC must not call LLM stream")
+    )
+
+    handler = _profile_handler()
+    profile_path = ws_a / ".ai_memory" / "user_profile.json"
+    profile_path.write_text('{"profile_md": "旧权限测试"}', encoding="utf-8")
+    profile_path.chmod(0o644)
+
+    text = "我是儿科医生，请少讲儿科基础常识"
+    saved = handler._save_user_profile({"profile_md": text})
+    assert saved["success"] is True
+    assert stat_mod.S_IMODE(profile_path.stat().st_mode) == 0o600
+    got = handler._get_user_profile({})
+    assert got["success"] is True and got["profile_md"] == text and got["max_chars"] == 4000
+
+    too_long = handler._save_user_profile({"profile_md": "长" * 4001})
+    assert too_long["success"] is False and "4000" in too_long["message"]
+    assert handler._get_user_profile({})["profile_md"] == text
+
+    non_str = handler._save_user_profile({"profile_md": 123})
+    assert non_str["success"] is False
+
+    monkeypatch.setattr(config, "workspace_path", str(ws_b), raising=False)
+    assert handler._get_user_profile({})["profile_md"] == ""
+
+    monkeypatch.setattr(config, "workspace_path", str(ws_a), raising=False)
+    cleared = handler._save_user_profile({"profile_md": "   "})
+    assert cleared["success"] is True and not profile_path.exists()
+    assert handler._get_user_profile({})["profile_md"] == ""
+
+    monkeypatch.setattr(config, "workspace_path", "", raising=False)
+    assert handler._save_user_profile({"profile_md": "x"})["success"] is False
+    assert handler._get_user_profile({})["profile_md"] == ""
+
+
+def test_profile_not_merged_into_history_in_inner_chat(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(config, "workspace_path", str(tmp_path), raising=False)
+    profile_dir = tmp_path / ".ai_memory"
+    profile_dir.mkdir()
+    (profile_dir / "user_profile.json").write_text(json.dumps({"profile_md": "我是儿科医生"}), encoding="utf-8")
+    handler = _profile_handler()
+    captured: dict = {}
+
+    monkeypatch.setattr("sidecar.rag.model_preload.ModelWarmupManager.ensure_preload", lambda: None)
+    monkeypatch.setattr("utils.llm_utils.check_api_config", lambda: (True, ""))
+    monkeypatch.setattr(RagHandler, "_check_error_reset", staticmethod(lambda: (None, False)))
+    monkeypatch.setattr(
+        handler,
+        "_answer_with_rag",
+        lambda _params, _q, history, **_kw: captured.update(history=history) or {"success": True},
+    )
+
+    res = handler._do_rag_chat_inner(
+        {"question": "什么是川崎病", "history": [{"role": "user", "content": "上次聊到感冒"}]}
+    )
+    assert res["success"] is True
+    assert "我是儿科医生" not in captured["history"]
+    assert "感冒" in captured["history"]
+
+
+def test_profile_rendered_in_dedicated_prompt_section_outside_history_and_citations(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(config, "workspace_path", str(tmp_path), raising=False)
+    monkeypatch.setattr(config, "rag_web_search_enabled", False, raising=False)
+    profile_dir = tmp_path / ".ai_memory"
+    profile_dir.mkdir()
+    profile_text = "我是儿科医生，请少讲儿科基础常识"
+    (profile_dir / "user_profile.json").write_text(json.dumps({"profile_md": profile_text}), encoding="utf-8")
+    events: list = []
+    handler = RagHandler(
+        SimpleNamespace(
+            _ctx=SimpleNamespace(config=config, logger=None),
+            _send_response=lambda resp: events.append(resp),
+        )
+    )
+    monkeypatch.setattr(
+        "sidecar.rag.retriever.retrieve",
+        lambda *_a, **_kw: {
+            "results": [
+                {
+                    "content": "儿科定义原文",
+                    "file_path": "Notes/peds.md",
+                    "file_name": "peds.md",
+                    "source_type": "vector",
+                    "score": 0.9,
+                }
+            ],
+            "retrieval_debug": {},
+        },
+    )
+    captured: dict = {}
+
+    def fake_stream(prompt, **_kw):
+        captured["prompt"] = prompt
+        return "儿科是医学分支[1]。"
+
+    monkeypatch.setattr("utils.llm_utils.call_llm_raw_stream", fake_stream)
+
+    result = handler._answer_with_rag({}, "什么是儿科？", "用户: 上次聊到感冒")
+    assert result["success"] is True
+    prompt = captured["prompt"]
+    assert profile_text in prompt
+    assert prompt.index(profile_text) < prompt.index("对话历史：")
+    history_section = prompt[prompt.index("对话历史：") :]
+    assert profile_text not in history_section
+    assert "感冒" in history_section
+    assert prompt.index(profile_text) < prompt.index("参考资料：")
+
+    done = [e["result"] for e in events if e.get("result", {}).get("type") == "rag_chat_done"][0]
+    assert len(done["citations"]) == 1
+    assert done["citations"][0]["file_path"] == "Notes/peds.md"
+
+    # 清空画像后，后续提问 prompt 不再包含画像段落
+    handler._save_user_profile({"profile_md": ""})
+    handler._answer_with_rag({}, "什么是儿科？", "")
+    prompt2 = captured["prompt"]
+    assert profile_text not in prompt2

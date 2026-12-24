@@ -1338,6 +1338,19 @@
                                     <p class="settings-hint" style="margin-top:10px" data-i18n="settings.qaSemanticHint"></p>
                                     <p class="settings-hint" data-i18n="settings.qaMaintenanceHint"></p>
                                 </div>
+                                <div class="card" id="settings-user-profile-card">
+                                    <div class="card-title" data-i18n="settings.profileTitle"></div>
+                                    <p class="settings-hint" data-i18n="settings.profileHint"></p>
+                                    <textarea id="settings-user-profile-md" class="form-input form-textarea" rows="5" maxlength="4000" style="margin-top:8px;width:100%;resize:vertical" data-i18n-placeholder="settings.profilePlaceholder"></textarea>
+                                    <div style="display:flex;align-items:center;justify-content:space-between;margin-top:8px;gap:8px">
+                                        <span class="settings-hint" id="settings-user-profile-count">0 / 4000</span>
+                                        <div style="display:flex;gap:8px">
+                                            <button type="button" class="btn" id="settings-user-profile-clear" data-i18n="settings.profileClearBtn"></button>
+                                            <button type="button" class="btn btn-primary" id="settings-user-profile-save" data-i18n="settings.profileSaveBtn"></button>
+                                        </div>
+                                    </div>
+                                    <p class="settings-hint" id="settings-user-profile-status" style="margin-top:6px"></p>
+                                </div>
                                 <div class="card" id="settings-rag-advanced-card" style="display:none">
                                     <div class="card-title" data-i18n="settings.ragAdvancedTitle"></div>
                                     <p class="settings-hint" data-i18n="settings.ragAdvancedHint"></p>

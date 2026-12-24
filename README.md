@@ -151,7 +151,7 @@ Q&A mode notes:
 - 🌐 **Web AI search** — `rag_web_search_enabled` is **off by default** (privacy opt-in): enable **Web AI search** in Settings → Knowledge Q&A to use DeepSeek's server-side `deepseek_web_search` tool on `api.deepseek.com` with verified model names (`deepseek-flash` and supported aliases like `deepseek-chat`/`deepseek-reasoner`, not `deepseek-v4-pro`), or client-side Bing → DuckDuckGo → Baidu fetching (capped by a 3.5s total deadline budget with background cancellation and graceful local-only fallback on other models/providers). Full local note bodies are never sent as search queries (see [proposal A](./docs/PROPOSALS.md) for the decision record)
 - 📎 **Sentence-level citation boundary** — factual sentences carry `[n]` at sentence end (multi-source `[1][3]`, local and web aspects split into separate sentences); model general-knowledge supplements are labeled `(通用知识补充)` without `[n]`. Web citations render in a distinct violet accent with a "Web" badge vs local "Note" badges, so external info is visually separable from vault evidence
 - 💾 **Saving output** — weekly briefs can be saved as notes; answers can be copied manually. A dedicated "save chat answer as note / append to survey" button is **not** wired in the current UI
-- 🧠 **User profile (read-only reserved)** — if `<workspace>/.ai_memory/user_profile.json` exists, its `profile_md` is loaded read-only as background context; a settings editor is **not** wired yet (see [proposal B](./docs/PROPOSALS.md))
+- 🧠 **User profile (L1)** — edit or clear it in Settings → Knowledge Q&A → **User profile** (saved per workspace to `.ai_memory/user_profile.json` with 0600 permission, max 4000 chars, never calls the LLM to distill). Injected in its own prompt section outside dialogue history and evidence, so it is never treated as an `[n]` source (proposal B1, landed)
 
 **Retrieval**: query → zvec hybrid (dense 0.7 + built-in FTS 0.3, plus current-file candidates and optional LightRAG / graph expansion) → HyDE only on weak initial hits → MMR → ONNX cross-encoder rerank → context expansion → question-shape prompt (survey skeleton + cited Notes) → optional web augmentation → streaming LLM
 
@@ -429,7 +429,7 @@ uv run python run.py
 - 🌐 **联网 AI 搜索** — `rag_web_search_enabled` **默认关闭**（隐私优先、显式授权）：在 设置 → 知识问答 开启「联网 AI 搜索」后，提问文本作为搜索词外发——仅 DeepSeek 官方 API + 实测白名单模型（`deepseek-flash` 及 `deepseek-chat`/`deepseek-reasoner` 等兼容别名，`deepseek-v4-pro` 除外）走服务端 `deepseek_web_search` 工具；其他模型/服务商回退客户端抓取 Bing → DuckDuckGo → Baidu 网页（客户端抓取共享 3.5s 绝对总预算、超时取消后台请求并降级本地证据）。本地笔记正文不会整篇作为搜索词外发（决策与工程配套记录见 [提案 A](./docs/PROPOSALS.md)）
 - 📎 **句级引用与来源边界** — 事实/观点句句末紧跟 `[n]`（多源 `[1][3]`、本地与网页不同方面分句标注）；模型通用知识补充句注明「（通用知识补充）」且不挂编号。正文角标与来源卡片对最终引用子集统一连续重编号为 `[1..K]`（角标与卡片编号严格一一对应、无跳号），并用「笔记 / 网页 / 对象」徽标与分节区分来源（网页引用为独立紫色系，点击打开网页；笔记点击定位原文小节/行号），一眼分清哪句话来自哪里
 - 💾 **输出保存现状** — 知识库周报可一键保存为笔记；对话回答可手动复制。「存回答为笔记 / 追加到综述」按钮**当前未接线**（旧的 `survey_append.py` 已删除）
-- 🧠 **用户画像（只读预留）** — 若 `<工作区>/.ai_memory/user_profile.json` 存在则只读读取 `profile_md` 作背景理解；设置页编辑入口**尚未接入**（见 [提案 B](./docs/PROPOSALS.md)）
+- 🧠 **用户画像（L1）** — 在 设置 → 知识问答 →「用户画像（可选）」编辑或清空，按工作区存入 `.ai_memory/user_profile.json`（0600 权限、上限 4000 字、保存不调 LLM 提炼）。通过独立 `{profile_section}` 段落注入，与对话历史和证据分离，不作为 `[n]` 引用来源（提案 B1 已落地）
 
 **检索链路**：提问 → zvec 混合检索（稠密 0.7 + 内置 FTS 0.3，附当前文件候选；可选 LightRAG / 图谱扩展补候选）→ 初检弱时才 HyDE → MMR 去重 → ONNX cross-encoder 精排 → 上下文扩展 → 题型分流组装（综述骨架 + 可引用 Notes）→ 可选联网证据 → LLM 流式输出
 

@@ -11,7 +11,7 @@ from pathlib import Path
 from config import config
 from sidecar.rag import degrade_stats, rag_config
 from sidecar.rag.chat_stream import RagChatChunkBatcher
-from sidecar.rag.chat_support import renumber_cited_subset
+from sidecar.rag.chat_support import _load_user_profile, renumber_cited_subset
 from sidecar.rag.question_shape import classify_question_shape
 from sidecar.rag.web_augment import (
     apply_deepseek_web_annotations,
@@ -242,7 +242,12 @@ def answer_with_rag(
     answer_prefix: str = "",
 ) -> dict:
     cls = type(handler)
-    from prompts import RAG_CHAT_PROMPT, RAG_CHAT_WEB_RULE_CLIENT, RAG_CHAT_WEB_RULE_NATIVE
+    from prompts import (
+        RAG_CHAT_PROFILE_SECTION,
+        RAG_CHAT_PROMPT,
+        RAG_CHAT_WEB_RULE_CLIENT,
+        RAG_CHAT_WEB_RULE_NATIVE,
+    )
     from sidecar.rag.retriever import retrieve as vector_retrieve
     from utils.llm_utils import APIConfigError, call_llm_raw_stream
 
@@ -600,9 +605,12 @@ def answer_with_rag(
         )
     else:
         local_context = context.strip() or "（知识库中未检索到直接相关的原文）"
+        profile = _load_user_profile(config.workspace_path) if config.workspace_path else ""
+        profile_section = RAG_CHAT_PROFILE_SECTION.format(profile=profile) if profile else ""
         prompt = RAG_CHAT_PROMPT.format(
             context=local_context,
             web_section=web_section,
+            profile_section=profile_section,
             history=compressed_history if compressed_history else "无历史对话",
             question=question,
             shape_instructions=_shape_instructions(question_shape),

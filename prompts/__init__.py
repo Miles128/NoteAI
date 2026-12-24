@@ -26,6 +26,7 @@ RAG_ASSISTANT_NO_EVIDENCE_PROMPT = get_prompt("rag_assistant", "RAG_ASSISTANT_NO
 RAG_CHAT_PROMPT = get_prompt("rag_assistant", "RAG_CHAT_PROMPT")
 RAG_CHAT_WEB_RULE_CLIENT = get_prompt("rag_assistant", "RAG_CHAT_WEB_RULE_CLIENT")
 RAG_CHAT_WEB_RULE_NATIVE = get_prompt("rag_assistant", "RAG_CHAT_WEB_RULE_NATIVE")
+RAG_CHAT_PROFILE_SECTION = get_prompt("rag_assistant", "RAG_CHAT_PROFILE_SECTION")
 RAG_CHAT_SHAPE_DEFAULT = get_prompt("rag_assistant", "RAG_CHAT_SHAPE_DEFAULT")
 RAG_CHAT_SHAPE_DEFINE = get_prompt("rag_assistant", "RAG_CHAT_SHAPE_DEFINE")
 RAG_CHAT_SHAPE_TEACH = get_prompt("rag_assistant", "RAG_CHAT_SHAPE_TEACH")
@@ -81,6 +82,7 @@ __all__ = [
     "RAG_CHAT_PROMPT",
     "RAG_CHAT_WEB_RULE_CLIENT",
     "RAG_CHAT_WEB_RULE_NATIVE",
+    "RAG_CHAT_PROFILE_SECTION",
     "RAG_CHAT_SHAPE_DEFAULT",
     "RAG_CHAT_SHAPE_DEFINE",
     "RAG_CHAT_SHAPE_TEACH",

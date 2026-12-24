@@ -24,6 +24,7 @@ from sidecar.rag.chat_support import (
     _strip_suggestions_sentinel,
     _template_suggestions,
 )
+from utils.atomic_write import atomic_write_text
 from utils.logger import logger
 
 
@@ -287,8 +288,8 @@ class RagHandler(BaseHandler):
             return {"success": False, "message": str(e)}
 
         history = self._limited_history(params.get("history"))
-        profile = self._load_user_profile(workspace)
-        context = self._personal_context(profile, history)
+        # 画像不再混进 history，由 answer_with_rag 经独立 {profile_section} 槽位注入。
+        context = self._personal_context("", history)
         if params.get("selection_lookup"):
             return self._answer_selection_lookup(params, question)
 
@@ -332,6 +333,35 @@ class RagHandler(BaseHandler):
         self._send_chat_chunk(divider)
         answer_prefix = f"{prefix}{divider}" if prefix else ""
         return self._answer_with_rag(params, selection, "", answer_prefix=answer_prefix)
+
+    def _get_user_profile(self, params):
+        workspace = self.config.workspace_path
+        profile_md = self._load_user_profile(workspace) if workspace else ""
+        return {"success": True, "profile_md": profile_md, "max_chars": 4000}
+
+    def _save_user_profile(self, params):
+        workspace, err = self._require_workspace()
+        if err:
+            return err
+        raw = params.get("profile_md", "")
+        if raw is None:
+            raw = ""
+        if not isinstance(raw, str):
+            return {"success": False, "message": "profile_md 必须是字符串"}
+        text = raw.strip()
+        if len(text) > 4000:
+            return {"success": False, "message": f"用户画像最多 4000 字（当前 {len(text)} 字）"}
+
+        profile_path = Path(workspace) / ".ai_memory" / "user_profile.json"
+        try:
+            if not text:
+                profile_path.unlink(missing_ok=True)
+                return {"success": True, "profile_md": "", "cleared": True}
+            payload = json.dumps({"profile_md": text}, ensure_ascii=False, indent=2) + "\n"
+            atomic_write_text(profile_path, payload, mode=0o600, mkdir_parents=True)
+        except OSError as e:
+            return {"success": False, "message": f"保存用户画像失败：{e}"}
+        return {"success": True, "profile_md": text, "max_chars": 4000}
 
     def _send_chat_chunk(self, token: str) -> None:
         self._send_response(
@@ -533,3 +563,5 @@ class RagHandler(BaseHandler):
         router.register("chat_conversation_rename", self._chat_conversation_rename)
         router.register("chat_conversation_delete", self._chat_conversation_delete)
         router.register("chat_message_append", self._chat_message_append)
+        router.register("get_user_profile", self._get_user_profile)
+        router.register("save_user_profile", self._save_user_profile)

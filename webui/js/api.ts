@@ -343,6 +343,8 @@ var API_DEFS: ApiDef[] = [
     { name: 'markOnboardingDone', method: 'mark_onboarding_done', params: function() { return {}; }, write: true },
     { name: 'getUiConfig', method: 'get_ui_config' },
     { name: 'saveUiConfig', method: 'save_ui_config', params: function(cfg) { return cfg; }, write: true },
+    { name: 'getUserProfile', method: 'get_user_profile' },
+    { name: 'saveUserProfile', method: 'save_user_profile', params: function(p) { return p || {}; }, write: true },
     { name: 'getComponentsStatus', method: 'get_components_status' },
     { name: 'installComponent', method: 'install_component', params: function(p) { return p; }, write: true },
     { name: 'uninstallComponent', method: 'uninstall_component', params: function(p) { return p; }, write: true },

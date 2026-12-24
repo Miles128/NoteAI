@@ -22,6 +22,8 @@ declare global {
         getThemePreference(): Promise<string>;
         saveApiConfig(config: Partial<ApiConfig>): Promise<any>;
         saveUiConfig(config: Partial<UiConfig>): Promise<any>;
+        getUserProfile(): Promise<any>;
+        saveUserProfile(payload: { profile_md: string }): Promise<any>;
         saveThemePreference(theme: string): Promise<any>;
 
         // 工作区 / 主题 / 标签

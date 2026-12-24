@@ -410,3 +410,32 @@ console.log(JSON.stringify({
     assert "shouldShowCitationGroupHeaders" in assistant_ts
     layout_css = (WEBUI / "css" / "layout.css").read_text(encoding="utf-8")
     assert ".ai-citation-group-header" in layout_css
+
+
+def test_user_profile_editor_ui_and_rpc_wired() -> None:
+    import json
+
+    html = (WEBUI / "index.html").read_text(encoding="utf-8")
+    areas = re.findall(r"<textarea\b[^>]*id=[\"']settings-user-profile-md[\"'][^>]*>", html)
+    assert len(areas) == 1
+    assert 'maxlength="4000"' in areas[0]
+
+    rag_ts = (WEBUI / "js" / "settings-components" / "rag.ts").read_text(encoding="utf-8")
+    assert "window.api.getUserProfile" in rag_ts
+    assert "window.api.saveUserProfile" in rag_ts
+
+    api_ts = (WEBUI / "js" / "api.ts").read_text(encoding="utf-8")
+    assert "method: 'get_user_profile'" in api_ts and "method: 'save_user_profile'" in api_ts
+
+    zh = json.loads((WEBUI / "locales" / "zh-CN.json").read_text(encoding="utf-8"))["settings"]
+    en = json.loads((WEBUI / "locales" / "en.json").read_text(encoding="utf-8"))["settings"]
+    for key in (
+        "profileTitle",
+        "profileHint",
+        "profilePlaceholder",
+        "profileSaveBtn",
+        "profileClearBtn",
+        "profileSaved",
+        "profileCleared",
+    ):
+        assert zh.get(key) and en.get(key)

@@ -60,6 +60,85 @@ export function applyRagSettingsToForm(uiConfig: any) {
     refreshRagIndexStatus();
     refreshComponentsStatus();
     refreshStorageUsage();
+    void loadUserProfileToForm();
+}
+
+function _updateProfileCount() {
+    var area = document.getElementById('settings-user-profile-md') as HTMLTextAreaElement | null;
+    var countEl = document.getElementById('settings-user-profile-count');
+    if (area && countEl) countEl.textContent = (area.value || '').length + ' / 4000';
+}
+
+function _setProfileStatus(text: string) {
+    var statusEl = document.getElementById('settings-user-profile-status');
+    if (statusEl) statusEl.textContent = text;
+}
+
+async function loadUserProfileToForm() {
+    var area = document.getElementById('settings-user-profile-md') as HTMLTextAreaElement | null;
+    if (!area || !window.api || typeof window.api.getUserProfile !== 'function') return;
+    try {
+        var res = await window.api.getUserProfile();
+        if (res && res.success) {
+            area.value = res.profile_md || '';
+            _updateProfileCount();
+        }
+    } catch (e) {
+        _setProfileStatus(window.t('settings.profileLoadFailed', { message: (e as Error).message || String(e) }));
+    }
+}
+
+function bindUserProfileEditor() {
+    var area = document.getElementById('settings-user-profile-md') as HTMLTextAreaElement | null;
+    if (area && !area.dataset.bound) {
+        area.dataset.bound = '1';
+        area.addEventListener('input', _updateProfileCount);
+    }
+    var saveBtn = document.getElementById('settings-user-profile-save') as HTMLButtonElement | null;
+    if (saveBtn && !saveBtn.dataset.bound) {
+        const btn: HTMLButtonElement = saveBtn;
+        btn.dataset.bound = '1';
+        btn.addEventListener('click', async function() {
+            if (!area) return;
+            btn.disabled = true;
+            try {
+                var res = await window.api.saveUserProfile({ profile_md: area.value || '' });
+                if (res && res.success) {
+                    area.value = res.profile_md || '';
+                    _updateProfileCount();
+                    _setProfileStatus(window.t('settings.profileSaved'));
+                } else {
+                    _setProfileStatus(window.t('settings.profileSaveFailed', { message: (res && res.message) || '' }));
+                }
+            } catch (e) {
+                _setProfileStatus(window.t('settings.profileSaveFailed', { message: (e as Error).message || String(e) }));
+            } finally {
+                btn.disabled = false;
+            }
+        });
+    }
+    var clearBtn = document.getElementById('settings-user-profile-clear') as HTMLButtonElement | null;
+    if (clearBtn && !clearBtn.dataset.bound) {
+        const btnClear: HTMLButtonElement = clearBtn;
+        btnClear.dataset.bound = '1';
+        btnClear.addEventListener('click', async function() {
+            btnClear.disabled = true;
+            try {
+                var res = await window.api.saveUserProfile({ profile_md: '' });
+                if (res && res.success) {
+                    if (area) area.value = '';
+                    _updateProfileCount();
+                    _setProfileStatus(window.t('settings.profileCleared'));
+                } else {
+                    _setProfileStatus(window.t('settings.profileSaveFailed', { message: (res && res.message) || '' }));
+                }
+            } catch (e) {
+                _setProfileStatus(window.t('settings.profileSaveFailed', { message: (e as Error).message || String(e) }));
+            } finally {
+                btnClear.disabled = false;
+            }
+        });
+    }
 }
 
 function _updateDenseWeightHint() {
@@ -481,6 +560,8 @@ export function initRagSettings() {
             saveAssistantUiConfig({ rag_web_search_enabled: webSearchEl.checked });
         });
     }
+
+    bindUserProfileEditor();
 
     if (!window.__componentInstallBound) {
         window.__componentInstallBound = true;

@@ -554,6 +554,7 @@ def test_rag_chat_prompt_web_rules_and_sentence_citation_contract() -> None:
         "history": "无历史对话",
         "question": "问题",
         "shape_instructions": "直接回答",
+        "profile_section": "",
     }
     client_prompt = RAG_CHAT_PROMPT.format(
         **common,

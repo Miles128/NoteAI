@@ -754,3 +754,9 @@ def test_book_chat_normalizes_and_filters_citations(ctx, monkeypatch) -> None:
     done = done_list[0]
     assert done["answer"] == "要点一[1]，要点二[1][3]。"
     assert [c["index"] for c in done["citations"]] == [1, 3]
+
+
+def test_book_outline_save_rejected_while_running(ctx, monkeypatch) -> None:
+    monkeypatch.setattr(pipeline, "is_running", lambda _bid: True)
+    res = ctx.handler._book_outline_save({"book_id": ctx.book_id, "toc": [{"title": "章一"}]})
+    assert res["success"] is False and "生成中" in res["message"]

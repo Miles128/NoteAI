@@ -502,3 +502,46 @@ def test_assistant_save_as_note_button_and_payload_wired() -> None:
     en = json.loads((WEBUI / "locales" / "en.json").read_text(encoding="utf-8"))["assistant"]
     for key in ("saveAsNote", "noteSaved", "saveNoteFailed", "qaArchiveDefaultTitle"):
         assert zh.get(key) and en.get(key)
+
+
+def test_books_regenerate_and_outline_editor_ui_wired() -> None:
+    import json
+
+    html = (WEBUI / "index.html").read_text(encoding="utf-8")
+    assert 'id="book-edit-outline-btn"' in html
+    assert 'id="book-regen-chapter-btn"' in html
+    assert 'id="books-outline-overlay"' in html
+    assert 'id="books-outline-editor-list"' in html
+    assert 'id="books-outline-save-btn"' in html
+
+    books_ts = (WEBUI / "js" / "books.ts").read_text(encoding="utf-8")
+    for marker in (
+        "function regenerateChapter(",
+        "function openOutlineEditor(",
+        "function saveOutlineEditor(",
+        "window.api.bookGenerateChapter(",
+        "window.api.bookOutlineSave(",
+        "books-review-rewrite-btn",
+        "book-toc-regen-btn",
+        "entry.status === 'failed'",
+    ):
+        assert marker in books_ts, marker
+
+    zh = json.loads((WEBUI / "locales" / "zh-CN.json").read_text(encoding="utf-8"))["books"]
+    en = json.loads((WEBUI / "locales" / "en.json").read_text(encoding="utf-8"))["books"]
+    for key in (
+        "editOutline",
+        "regenerateChapterBtn",
+        "regenChapter",
+        "failedBadge",
+        "rewriteThisChapter",
+        "confirmRegenChapter",
+        "addChapter",
+        "saveOutline",
+        "regenOutlineAi",
+        "confirmRegenOutline",
+        "outlineSaved",
+        "outlineSaveFailed",
+        "emptyTitleError",
+    ):
+        assert zh.get(key) and en.get(key)

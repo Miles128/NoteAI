@@ -140,6 +140,8 @@ class BookHandler(BaseHandler):
         toc = params.get("toc")
         if not book_id:
             return {"success": False, "message": "缺少 book_id"}
+        if pipeline.is_running(book_id):
+            return {"success": False, "message": "该书正在生成中，请稍后再保存大纲"}
         try:
             normalized = pipeline.save_outline(workspace, book_id, toc)
         except (ValueError, OSError, FileNotFoundError) as exc:

@@ -447,6 +447,7 @@ declare global {
     interface BookReviewItem {
         level?: 'error' | 'warning' | string;
         message?: string;
+        chapter_id?: string;
     }
 
     interface BookReviewSummary {
@@ -976,6 +977,13 @@ declare global {
             nextChapter(): Promise<any>;
             generateOutline(): Promise<any>;
             generateAll(): Promise<any>;
+            regenerateChapter(chapterId: string): Promise<any>;
+            regenerateCurrentChapter(): Promise<any>;
+            openOutlineEditor(): void;
+            closeOutlineEditor(): void;
+            addOutlineChapter(): void;
+            saveOutlineEditor(): Promise<any>;
+            regenerateOutlineFromEditor(): Promise<any>;
             cancelGeneration(): Promise<any>;
             createBookPrompt(): void;
             createFromTopic(topic: string): Promise<any>;

@@ -525,6 +525,8 @@
                                 <span id="book-reader-progress"></span>
                             </div>
                             <button class="book-nav-btn book-action-btn" id="book-outline-btn" type="button" style="display: none;" onclick="BooksModule.generateOutline()" data-i18n="books.generateOutline">生成大纲</button>
+                            <button class="book-nav-btn book-action-btn" id="book-edit-outline-btn" type="button" style="display: none;" onclick="BooksModule.openOutlineEditor()" data-i18n="books.editOutline">编辑大纲</button>
+                            <button class="book-nav-btn book-action-btn" id="book-regen-chapter-btn" type="button" style="display: none;" onclick="BooksModule.regenerateCurrentChapter()" data-i18n="books.regenerateChapterBtn">重新生成本章</button>
                             <button class="book-nav-btn book-action-btn" id="book-generate-btn" type="button" style="display: none;" onclick="BooksModule.generateAll()" data-i18n="books.writeBook">开始写书</button>
                             <button class="book-nav-btn book-action-btn" id="book-cancel-btn" type="button" style="display: none;" onclick="BooksModule.cancelGeneration()" data-i18n="books.stopGeneration">停止生成</button>
                             <button class="book-nav-btn" id="book-review-btn" type="button" style="display: none;" onclick="BooksModule.openReview()" data-i18n="books.review">审校</button>
@@ -602,6 +604,23 @@
                     </div>
                 </div>
 
+                <div class="books-review-overlay books-outline-overlay" id="books-outline-overlay" style="display: none;">
+                    <div class="books-review-dialog books-outline-dialog" role="dialog" aria-modal="true">
+                        <div class="books-create-header">
+                            <span data-i18n="books.editOutline">编辑大纲</span>
+                            <button class="books-create-close" type="button" onclick="BooksModule.closeOutlineEditor()" title="关闭" data-i18n-title="books.close">×</button>
+                        </div>
+                        <p class="settings-hint" style="margin:0 14px 8px;" data-i18n="books.outlineEditorHint"></p>
+                        <div class="books-review-items books-outline-editor-list" id="books-outline-editor-list"></div>
+                        <div class="books-create-footer" style="flex-wrap:wrap;gap:6px;">
+                            <button class="book-nav-btn" type="button" onclick="BooksModule.addOutlineChapter()" data-i18n="books.addChapter">新增章节</button>
+                            <button class="book-nav-btn" type="button" onclick="BooksModule.regenerateOutlineFromEditor()" data-i18n="books.regenOutlineAi">AI 重新规划大纲</button>
+                            <span style="flex:1;"></span>
+                            <button class="book-nav-btn" type="button" onclick="BooksModule.closeOutlineEditor()" data-i18n="books.close">关闭</button>
+                            <button class="book-nav-btn books-create-submit" type="button" id="books-outline-save-btn" onclick="BooksModule.saveOutlineEditor()" data-i18n="books.saveOutline">保存大纲</button>
+                        </div>
+                    </div>
+                </div>
                 <div class="books-review-overlay" id="books-review-overlay" style="display: none;">
                     <div class="books-review-dialog" role="dialog" aria-modal="true" aria-label="审校报告">
                         <div class="books-create-header">

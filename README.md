@@ -135,7 +135,7 @@ uv run python run.py
 | 💬 Book Q&A | Ask within current chapter + neighbors (default), whole book, or source materials only; clickable source cards jump to chapters/notes |
 | 📤 Export | Export current book draft as a single Markdown file with TOC and globally renumbered footnotes (button appears once chapters exist; backend does not require `published` status) |
 
-> UI wiring note: `book_generate_chapter` (single-chapter regeneration) and `book_outline_save` RPCs exist in the backend, but the current UI only exposes outline generation + full-book write/resume (skips chapters with existing non-empty content) plus review/publish/export. Tracked in [proposal C](./docs/PROPOSALS.md).
+> Books loop (proposal C, landed): outline editor (titles/add/remove/reorder), single-chapter rewrite (toolbar, TOC ↻ button, and review-issue shortcut) with old-draft backups in `.noteai/book_backups/`, and resume/write that only skips chapters marked `done` with non-empty content (`failed` chapters with residual old files are rewritten; failed rewrites keep the previous draft and show a retry badge).
 
 #### 🤖 RAG Assistant
 
@@ -252,7 +252,7 @@ Aligned with the active [PRD](./documents/PRD.md) §5; non-active candidate dire
 | Priority | Focus |
 |----------|-------|
 | 🔥 P0 / decision | 20-query golden-set evaluation of topic-first learning loop; optional web-search weak-hit trigger policy (default-off privacy, sentence-level citations, and a 3.5s deadline/cancellable client-fetch budget already landed in [proposal A](./docs/PROPOSALS.md)) |
-| 🟡 P1 | Apple Developer ID signing & notarization for public DMG distribution (ad-hoc build/smoke already works); single-chapter rewrite & user-profile entry decisions ([proposals C/B/H](./docs/PROPOSALS.md)) |
+| 🟡 P1 | Apple Developer ID signing & notarization for public DMG distribution (ad-hoc build/smoke already works); public DMG signing ([proposal H](./docs/PROPOSALS.md)) |
 | 🟢 P2 | RPC params schema validation & codegen; relation types / citation renumbering cleanup; CSS and large-module slimming ([proposal I](./docs/PROPOSALS.md)) |
 
 ### 🤝 Contributing
@@ -413,7 +413,7 @@ uv run python run.py
 | 💬 书内问答 | 三档范围：当前章含相邻章（默认）/ 全书 / 仅素材；底部来源卡片点击跳转章节或原文 |
 | 📤 导出 | 将当前书稿导出为单个 Markdown 文件，含目录、脚注全局重编号（有章节即显示导出按钮，后端未限制必须 `published`） |
 
-> 接线说明：后端已有 `book_generate_chapter`（单章重生成）与 `book_outline_save` RPC，但当前 UI 尚未接对应按钮——界面只提供「生成大纲 + 开始写书/续写（跳过已有非空正文章节）+ 审校/发布/导出」。是否补齐入口见 [提案 C](./docs/PROPOSALS.md)。
+> 书库闭环说明（提案 C 已落地）：界面已接入大纲编辑（改标题/增删/排序）与单章重写（工具栏「重新生成本章」、目录 `↻` 与审校「重写此章」），重写前旧稿自动备份到 `.noteai/book_backups/`；写书/续写只跳过 `status == 'done'` 且正文非空的章节，`failed` 残留旧稿也会重跑，单章重写失败保留原稿并显示可重试标记。
 
 #### 🤖 RAG助手
 
@@ -532,7 +532,7 @@ python3 scripts/sync_rpc_whitelist.py
 | 优先级 | 方向 |
 |--------|------|
 | 🔥 P0 / 待决策 | 「10 分钟学懂主题」20 题黄金集实测验收；可选的联网触发策略（本地弱命中才联网——默认关闭隐私授权、句级引用标注与 3.5s 客户端抓取总预算已落地，见 [提案 A](./docs/PROPOSALS.md)） |
-| 🟡 P1 | macOS 对外分发 Developer ID 签名与公证（ad-hoc 打包与包内冒烟已通过）；单章重生成与画像入口取舍（[提案 C/B/H](./docs/PROPOSALS.md)） |
+| 🟡 P1 | macOS 对外分发 Developer ID 签名与公证（ad-hoc 打包与包内冒烟已通过）；对外 DMG 签名公证（[提案 H](./docs/PROPOSALS.md)） |
 | 🟢 P2 | RPC 参数 schema 校验与生成；关系类型/引用编号收口；CSS 与大模块瘦身（[提案 I](./docs/PROPOSALS.md)） |
 
 ### 🤝 贡献

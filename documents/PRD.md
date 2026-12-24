@@ -817,7 +817,7 @@ draft → generating → review（人工确认）→ published
 - 写书完成后 `manifest.status` 进入 `"review"`，任务状态文件在全部章节成功时 `status="done"`、有失败章时 `status="failed"`（`failed_items` 记录章节与原因）；发布必须由用户显式触发（发布前检查审校可发布性，`summary.publishable` 不满足时发布按钮禁用），不自动发布。
 - 当前 `generate_book` **单章失败不阻塞后续章节**：异常章节记 `entry["status"]="failed"` 并继续下一章；用户取消（`cancel_event`）时保存进度并把 `manifest.status` 与状态文件置为 `"paused"`，可点「开始写书/续写」重跑。
 - **重跑跳过规则（当前代码行为）**：`generate_book` 遇到某章已有**非空正文文件**（`_existing_chapter`）即标记 `done` 并跳过（不重写已有正文）。因此界面上的「开始写书」承担续写/补写未写章节，不承担重写已写好的章节。
-- **后端已有但 UI 未接线的接口**：`book_generate_chapter`（单章重生成，`pipeline.generate_chapter` 已实现并有测试）与 `book_outline_save`（大纲保存，`pipeline.save_outline` 已实现）已在 Python 路由、Rust 白名单与 `api.ts` 注册，但 `books.ts` 当前不调用它们——UI 只提供「生成大纲（无 `toc` 时显示）+ 开始写书（有 `toc` 时显示）+ 取消 + 审校 + 书内问答 + 书签 + 导出 + 确认发布」。补齐 UI、失败重写规则与重生成前旧稿备份的方案见提案 C；若决定不做则整链删除。
+- **书库闭环（提案 C 已落地）**：支持单章重生成（工具栏「重新生成本章」、目录行 `↻` 按钮、审校报告问题项「重写此章」），重写覆盖前旧稿自动复制备份到 `.noteai/book_backups/{book_id}/`（不进 `books/`、不入索引/素材），新稿非空校验后经 `atomic_write_text` 原子替换；重写失败时原章节文件保持不变、目录项标 `failed`（目录显示「失败·可重试」与 `↻` 重试按钮）且 `write_state` 记录 `status='failed'` 与 `failed_items`；批量「开始写书/续写」只在 `entry.status == 'done'` 且正文非空时跳过，`failed` 残留旧稿也会重跑；工具栏「编辑大纲」弹窗支持改标题、新增/删除章节、上下调序与 AI 重新规划（二次确认、不删已写文件），经 `bookOutlineSave` 落盘时保留已有章节 `status`、为新章分配不撞旧 id 的 id、同步新 `order`/标题到章节 frontmatter，移除章节的已写文件移入 `.noteai/book_backups/` 而非物理删除；生成运行中拒绝保存大纲。所有单章重写复用 `_generating` 轮询与进度条。
 - 写作只检索 `note` / `survey` 类型素材（`books/materials.py`），禁止检索书稿自身，避免自引用污染。
 
 

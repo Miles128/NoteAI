@@ -424,6 +424,9 @@ def test_generate_book_happy_path_and_source_map(workspace: Path, monkeypatch) -
 
 def test_generate_book_resumes_existing_chapters(workspace: Path, monkeypatch) -> None:
     book_id, book_dir = _create_book(workspace, toc=_toc_two())
+    stored = json.loads((book_dir / "book.json").read_text(encoding="utf-8"))
+    stored["toc"][0]["status"] = "done"
+    (book_dir / "book.json").write_text(json.dumps(stored, ensure_ascii=False), encoding="utf-8")
     chapters_dir = book_dir / "chapters"
     chapters_dir.mkdir(parents=True, exist_ok=True)
     (chapters_dir / "001-c01.md").write_text(
@@ -594,3 +597,153 @@ def test_mark_failed_and_get_status(workspace: Path) -> None:
     finally:
         pipeline.finish_run(book_id)
     assert pipeline.get_status(workspace, book_id)["running"] is False
+
+
+def test_generate_book_skips_only_done_and_regenerates_failed_with_old_file(workspace: Path, monkeypatch) -> None:
+    toc = _toc_two()
+    toc[0]["status"] = "done"
+    toc[1]["status"] = "failed"
+    book_id, book_dir = _create_book(workspace, toc=toc)
+    ch_dir = book_dir / "chapters"
+    ch_dir.mkdir(parents=True, exist_ok=True)
+    (ch_dir / "001-c01.md").write_text(
+        "---\nchapter_id: c01\norder: 1\ntitle: 第一章\nstatus: done\n---\n\n# 第一章\n\n已完成的第一章正文，绝不可重写。",
+        encoding="utf-8",
+    )
+    (ch_dir / "002-c02.md").write_text(
+        "---\nchapter_id: c02\norder: 2\ntitle: 第二章\nstatus: draft\n---\n\n# 第二章\n\n失败前残留的第二章旧正文。",
+        encoding="utf-8",
+    )
+    c01_mtime = (ch_dir / "001-c01.md").stat().st_mtime_ns
+    calls: list[str] = []
+
+    def fake_llm(prompt, **kwargs):
+        calls.append(prompt)
+        assert "第二章" in prompt, f"done chapter c01 must not be regenerated: {prompt[:80]}"
+        return "# 第二章\n\n第二章全新补写正文内容，字数充足。"
+
+    monkeypatch.setattr(pipeline, "call_llm_raw", fake_llm)
+    result = pipeline.generate_book(workspace, book_id)
+
+    assert result["status"] == "review"
+    assert len(calls) == 1
+    assert (ch_dir / "001-c01.md").stat().st_mtime_ns == c01_mtime
+    assert "已完成的第一章正文" in (ch_dir / "001-c01.md").read_text(encoding="utf-8")
+    c02_text = (ch_dir / "002-c02.md").read_text(encoding="utf-8")
+    assert "全新补写正文内容" in c02_text and "残留" not in c02_text
+
+
+def test_generate_chapter_backup_atomic_and_failure_keeps_old_draft(workspace: Path, monkeypatch) -> None:
+    import time
+
+    toc = _toc_two()
+    book_id, book_dir = _create_book(workspace, toc=toc)
+    ch_dir = book_dir / "chapters"
+    ch_dir.mkdir(parents=True, exist_ok=True)
+    (ch_dir / "001-c01.md").write_text(
+        "---\nchapter_id: c01\norder: 1\ntitle: 第一章\nstatus: draft\n---\n\n# 第一章\n\n旧版章节原稿内容，必须保留在备份里。",
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(pipeline, "call_llm_raw", lambda *_a, **_kw: "# 第一章\n\n第一版新正文内容，结构完整且非空。")
+    r1 = pipeline.generate_chapter(workspace, book_id, "c01")
+    assert r1["status"] == "done"
+    ch_file = ch_dir / "001-c01.md"
+    assert "第一版新正文内容" in ch_file.read_text(encoding="utf-8")
+
+    backup_dir = workspace / ".noteai" / "book_backups" / book_id
+    backups = sorted(backup_dir.glob("*.md"))
+    assert len(backups) == 1
+    assert "旧版章节原稿内容" in backups[0].read_text(encoding="utf-8")
+    assert "books/" not in str(backup_dir) and backup_dir.is_dir()
+
+    # 第二次成功重写：再产生一份新备份，且备份内容是第一版新正文
+    time.sleep(0.01)
+    monkeypatch.setattr(pipeline, "call_llm_raw", lambda *_a, **_kw: "# 第一章\n\n第二版新正文内容，更新迭代版本。")
+    pipeline.generate_chapter(workspace, book_id, "c01")
+    backups2 = sorted(backup_dir.glob("*.md"))
+    assert len(backups2) == 2
+
+    # 失败时：旧正文不被覆盖、manifest 标 failed、state 标 failed 且含 failed_items
+    def failing_llm(*_a, **_kw):
+        raise RuntimeError("LLM service timeout")
+
+    monkeypatch.setattr(pipeline, "call_llm_raw", failing_llm)
+    before_content = ch_file.read_text(encoding="utf-8")
+    with pytest.raises(RuntimeError, match="LLM service timeout"):
+        pipeline.generate_chapter(workspace, book_id, "c01")
+
+    assert ch_file.read_text(encoding="utf-8") == before_content
+    manifest = json.loads((book_dir / "book.json").read_text(encoding="utf-8"))
+    assert manifest["toc"][0]["status"] == "failed"
+    st = pipeline.read_state(book_dir)
+    assert st["status"] == "failed"
+    assert st.get("failed_items") and st["failed_items"][-1]["chapter_id"] == "c01"
+    assert store.get_book(workspace, book_id)["toc"][0]["status"] == "failed"
+    # 失败后生成数目录外备份目录也不进 RAG/素材目录
+    assert ".noteai" in backup_dir.relative_to(workspace).parts
+
+
+def test_generate_chapter_rejects_empty_body_without_touching_old_file(workspace: Path, monkeypatch) -> None:
+    book_id, book_dir = _create_book(workspace, toc=_toc_two())
+    ch_dir = book_dir / "chapters"
+    ch_dir.mkdir(parents=True, exist_ok=True)
+    old_text = "---\nchapter_id: c01\norder: 1\ntitle: 第一章\nstatus: done\n---\n\n# 第一章\n\n原有完整正文内容。"
+    (ch_dir / "001-c01.md").write_text(old_text, encoding="utf-8")
+    monkeypatch.setattr(pipeline, "_compose_chapter", lambda *_a, **_kw: ("   ", {}, {}))
+    with pytest.raises(ValueError, match="正文|为空"):
+        pipeline.generate_chapter(workspace, book_id, "c01")
+    assert (ch_dir / "001-c01.md").read_text(encoding="utf-8") == old_text
+
+
+def test_save_outline_preserves_status_order_and_backs_up_removed(workspace: Path) -> None:
+    toc = _toc_two()
+    toc[0]["status"] = "done"
+    toc[1]["status"] = "done"
+    toc.append(
+        {
+            "id": "c03",
+            "order": 3,
+            "title": "第三章",
+            "status": "done",
+            "summary": "",
+            "estimated_words": 1500,
+            "source_refs": [],
+        }
+    )
+    book_id, book_dir = _create_book(workspace, toc=toc)
+    ch_dir = book_dir / "chapters"
+    ch_dir.mkdir(parents=True, exist_ok=True)
+    for order, cid in ((1, "c01"), (2, "c02"), (3, "c03")):
+        (ch_dir / f"{order:03d}-{cid}.md").write_text(
+            f"---\nchapter_id: {cid}\norder: {order}\ntitle: 第{cid}章\nstatus: draft\n---\n\n# 标题\n\n第 {cid} 章的正文内容保留不动。",
+            encoding="utf-8",
+        )
+
+    edited = [
+        {"id": "c02", "title": "第二章改标题", "summary": "深入", "estimated_words": 2000, "source_refs": []},
+        {"id": "", "title": "全新插入章", "estimated_words": 1500},
+        {"id": "c01", "title": "第一章改标题", "summary": "引入", "estimated_words": 2000},
+        # 故意省略 c03 → 删除其目录项但旧文件应移入备份而非物理删除
+    ]
+    normalized = pipeline.save_outline(workspace, book_id, edited)
+
+    assert [e["order"] for e in normalized] == [1, 2, 3]
+    ids = [e["id"] for e in normalized]
+    assert len(set(ids)) == 3
+    assert ids[0] == "c02" and ids[2] == "c01" and ids[1] not in {"c01", "c02", "c03"}
+    assert normalized[0]["status"] == "done" and normalized[2]["status"] == "done"
+    assert normalized[1]["status"] == "pending"
+
+    got = store.get_book(workspace, book_id)
+    assert [e["id"] for e in got["toc"]] == ids
+    assert [e["title"] for e in got["toc"]][0] == "第二章改标题"
+
+    # c03 文件不再出现在目录与 chapters 目录，但被移动到备份目录可找回
+    assert not (ch_dir / "003-c03.md").exists()
+    backups_root = workspace / ".noteai" / "book_backups" / book_id
+    moved = list(backups_root.rglob("*.md"))
+    assert any(
+        "第 c03 章的正文" in p.read_text(encoding="utf-8") or "c03 的正文" in p.read_text(encoding="utf-8")
+        for p in moved
+    ), moved

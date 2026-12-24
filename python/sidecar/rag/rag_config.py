@@ -56,8 +56,18 @@ def web_search_timeout_seconds() -> float:
     return _clamp(raw, 1.0, 12.0)
 
 
-# DeepSeek 服务端联网工具文档要求使用 deepseek-flash；保留历史 flash 模型名兼容。
-_DEEPSEEK_SERVER_SEARCH_MODELS = frozenset({"deepseek-flash", "deepseek-v4-flash"})
+# 2026-12-24 对 api.deepseek.com 实测：以下模型名声明 deepseek_web_search 均返回 HTTP 200。
+# deepseek-chat / deepseek-reasoner / deepseek-v4-flash(-vision-exp) 为兼容别名，同样由 Flash 系列承接；
+# deepseek-v4-pro 实测 HTTP 400 明确拒绝（服务端报错要求改用 deepseek-flash），不在白名单、回退客户端抓取。
+_DEEPSEEK_SERVER_SEARCH_MODELS = frozenset(
+    {
+        "deepseek-flash",
+        "deepseek-v4-flash",
+        "deepseek-v4-flash-vision-exp",
+        "deepseek-chat",
+        "deepseek-reasoner",
+    }
+)
 
 
 def deepseek_web_search_available() -> bool:

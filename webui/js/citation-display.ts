@@ -42,3 +42,35 @@ export function shouldLinkifyCitationNode(ancestorTags: string[]): boolean {
     }
     return true;
 }
+
+export interface CitationGroup {
+    kind: CitationOriginKind;
+    labelKey: string;
+    items: any[];
+}
+
+/** 底部来源卡片按来源类型分节：只重排分组、不改组内顺序与 cite.index 原编号。 */
+export function groupCitationsByOrigin(citations: any[]): CitationGroup[] {
+    var groups: Record<CitationOriginKind, CitationGroup> = {
+        local: { kind: 'local', labelKey: 'assistant.citationGroupLocal', items: [] },
+        web: { kind: 'web', labelKey: 'assistant.citationGroupWeb', items: [] },
+        object: { kind: 'object', labelKey: 'assistant.citationGroupObject', items: [] }
+    };
+    var list = citations || [];
+    for (var i = 0; i < list.length; i++) {
+        var cite = list[i];
+        groups[citationOriginKind(cite)].items.push(cite);
+    }
+    var order: CitationOriginKind[] = ['local', 'web', 'object'];
+    var result: CitationGroup[] = [];
+    for (var j = 0; j < order.length; j++) {
+        var g = groups[order[j]];
+        if (g.items.length) result.push(g);
+    }
+    return result;
+}
+
+/** 只有存在多个来源分组时才显示分组小标题，单一来源类型不增加冗余标题。 */
+export function shouldShowCitationGroupHeaders(groups: CitationGroup[]): boolean {
+    return (groups || []).length > 1;
+}

@@ -89,3 +89,26 @@ def test_deepseek_web_search_available_requires_official_config(monkeypatch) -> 
     # 可用性只看 providers/凭据；是否在问答中自动启用由 rag_web_search_enabled 控制。
     monkeypatch.setattr(config, "rag_web_search_enabled", False)
     assert rag_config.deepseek_web_search_available() is True
+
+
+@pytest.mark.parametrize(
+    "model",
+    ["deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp", "deepseek-chat", "deepseek-reasoner"],
+)
+def test_deepseek_web_search_supported_aliases_empirically_verified(monkeypatch, model: str) -> None:
+    """2026-12-24 对 api.deepseek.com 实测：这些模型名声明 deepseek_web_search 均返回 HTTP 200。"""
+    monkeypatch.setattr(config, "api_key", "sk-test-123456")
+    monkeypatch.setattr(config, "api_base", "https://api.deepseek.com/v1")
+    monkeypatch.setattr(config, "model_name", model)
+    assert model in rag_config._DEEPSEEK_SERVER_SEARCH_MODELS
+    assert rag_config.deepseek_web_search_available() is True
+
+
+@pytest.mark.parametrize("model", ["deepseek-v4-pro", "gpt-4o"])
+def test_deepseek_web_search_rejects_unsupported_models(monkeypatch, model: str) -> None:
+    """deepseek-v4-pro 实测 HTTP 400 明确不支持服务端联网工具，必须回退客户端抓取。"""
+    monkeypatch.setattr(config, "api_key", "sk-test-123456")
+    monkeypatch.setattr(config, "api_base", "https://api.deepseek.com")
+    monkeypatch.setattr(config, "model_name", model)
+    assert model not in rag_config._DEEPSEEK_SERVER_SEARCH_MODELS
+    assert rag_config.deepseek_web_search_available() is False

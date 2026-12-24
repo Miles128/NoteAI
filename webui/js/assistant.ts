@@ -4,6 +4,8 @@ import {
     citationKindBadgeClass,
     citationBadgeKey,
     citationOriginLabelKey,
+    groupCitationsByOrigin,
+    shouldShowCitationGroupHeaders,
     shouldLinkifyCitationNode
 } from './citation-display';
 
@@ -1287,7 +1289,7 @@ window.AssistantModule = (function() {
         var list = document.createElement('div');
         list.className = 'ai-citations-list';
 
-        citations.forEach(function(cite: RagCitation) {
+        function _appendCitationItem(cite: RagCitation) {
             var item = document.createElement('div');
             item.className = 'ai-citation-item';
             item.setAttribute('data-file-path', cite.file_path || '');
@@ -1346,6 +1348,21 @@ window.AssistantModule = (function() {
             });
 
             list.appendChild(item);
+        }
+
+        var groups = groupCitationsByOrigin(citations);
+        var showGroupHeaders = shouldShowCitationGroupHeaders(groups);
+        groups.forEach(function(group) {
+            if (showGroupHeaders) {
+                var groupHeader = document.createElement('div');
+                groupHeader.className = 'ai-citation-group-header';
+                groupHeader.setAttribute('data-citation-kind', group.kind);
+                groupHeader.textContent = window.t ? window.t(group.labelKey) : '';
+                list.appendChild(groupHeader);
+            }
+            group.items.forEach(function(cite: RagCitation) {
+                _appendCitationItem(cite);
+            });
         });
 
         container.appendChild(list);

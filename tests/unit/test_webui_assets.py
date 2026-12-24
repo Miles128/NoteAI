@@ -316,3 +316,97 @@ def test_design_doc_matches_css_tokens() -> None:
     for accent in ("blue", "rust", "teal", "plum", "olive", "rose"):
         values = block_values(f'[data-accent="{accent}"]')
         assert values["primary"] in doc
+
+
+def test_web_search_desc_documents_native_vs_fallback_models() -> None:
+    import json
+
+    from sidecar.rag import rag_config
+
+    zh = json.loads((WEBUI / "locales" / "zh-CN.json").read_text(encoding="utf-8"))["settings"]
+    en = json.loads((WEBUI / "locales" / "en.json").read_text(encoding="utf-8"))["settings"]
+    for desc in (zh["ragWebSearchDesc"], en["ragWebSearchDesc"]):
+        assert "deepseek-flash" in desc
+        assert "deepseek-chat" in desc
+        assert "deepseek-v4-pro" in desc
+        assert "Bing" in desc and "DuckDuckGo" in desc
+    assert "deepseek-v4-pro" not in rag_config._DEEPSEEK_SERVER_SEARCH_MODELS
+    assert "deepseek-chat" in rag_config._DEEPSEEK_SERVER_SEARCH_MODELS
+
+
+def test_citation_groups_partition_without_reordering_or_renumbering() -> None:
+    import json
+    import shutil
+
+    node_bin = shutil.which("node")
+    if not node_bin or not (ROOT / "node_modules" / "esbuild").exists():
+        pytest.skip("node and esbuild required to execute pure TS citation helper")
+
+    driver = r"""
+const esbuild = require('esbuild');
+const out = esbuild.buildSync({
+    entryPoints: ['webui/js/citation-display.ts'],
+    bundle: true,
+    write: false,
+    format: 'cjs',
+    platform: 'node',
+});
+const mod = { exports: {} };
+new Function('module', 'exports', 'require', out.outputFiles[0].text)(mod, mod.exports, require);
+const m = mod.exports;
+const mixed = [
+    { index: 1, source_type: 'vector', file_path: 'Notes/a.md' },
+    { index: 5, source_type: 'web', url: 'https://w1.example.com' },
+    { index: 2, source_type: 'vector', file_path: 'Notes/b.md' },
+    { index: 'O1', source_type: 'object', object_id: 'o1' },
+    { index: 7, source_type: 'web', url: 'https://w2.example.com' },
+];
+const mixedGroups = m.groupCitationsByOrigin(mixed);
+const onlyLocal = m.groupCitationsByOrigin([{ index: 3, source_type: 'vector', file_path: 'Notes/c.md' }]);
+const onlyWeb = m.groupCitationsByOrigin([{ index: 9, source_type: 'web', url: 'https://w3.example.com' }]);
+console.log(JSON.stringify({
+    kinds: mixedGroups.map(g => g.kind),
+    labelKeys: mixedGroups.map(g => g.labelKey),
+    localIndexes: mixedGroups[0] ? mixedGroups[0].items.map(c => c.index) : [],
+    webIndexes: mixedGroups[1] ? mixedGroups[1].items.map(c => c.index) : [],
+    objectIndexes: mixedGroups[2] ? mixedGroups[2].items.map(c => c.index) : [],
+    showMixedHeaders: m.shouldShowCitationGroupHeaders(mixedGroups),
+    showOnlyLocalHeaders: m.shouldShowCitationGroupHeaders(onlyLocal),
+    onlyLocalLen: onlyLocal.length,
+    onlyWebLen: onlyWeb.length,
+}));
+"""
+    proc = subprocess.run([node_bin, "-e", driver], cwd=ROOT, capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stderr
+    result = json.loads(proc.stdout.strip())
+
+    assert result["kinds"] == ["local", "web", "object"]
+    assert result["localIndexes"] == [1, 2]
+    assert result["webIndexes"] == [5, 7]
+    assert result["objectIndexes"] == ["O1"]
+    assert result["showMixedHeaders"] is True
+    assert result["showOnlyLocalHeaders"] is False
+    assert result["onlyLocalLen"] == 1 and result["onlyWebLen"] == 1
+
+    zh = json.loads((WEBUI / "locales" / "zh-CN.json").read_text(encoding="utf-8"))
+    en = json.loads((WEBUI / "locales" / "en.json").read_text(encoding="utf-8"))
+
+    def _flatten(d: dict, prefix: str = "") -> set[str]:
+        out: set[str] = set()
+        for k, v in d.items():
+            full = f"{prefix}.{k}" if prefix else k
+            if isinstance(v, dict):
+                out |= _flatten(v, full)
+            else:
+                out.add(full)
+        return out
+
+    for key in result["labelKeys"]:
+        assert key in _flatten(zh)
+        assert key in _flatten(en)
+
+    assistant_ts = (WEBUI / "js" / "assistant.ts").read_text(encoding="utf-8")
+    assert "groupCitationsByOrigin" in assistant_ts
+    assert "shouldShowCitationGroupHeaders" in assistant_ts
+    layout_css = (WEBUI / "css" / "layout.css").read_text(encoding="utf-8")
+    assert ".ai-citation-group-header" in layout_css

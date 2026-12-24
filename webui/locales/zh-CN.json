@@ -587,6 +587,9 @@
     "citationOriginWeb": "网页来源",
     "citationOriginObject": "知识库对象",
     "citationOriginLocal": "知识库笔记",
+    "citationGroupLocal": "知识库笔记",
+    "citationGroupWeb": "联网网页（外部来源）",
+    "citationGroupObject": "知识库对象",
     "citationQuality": {
       "none": "无引用",
       "weak": "引用 {count} 篇 · 证据较弱",
@@ -885,7 +888,7 @@
     "ragModeLabel": "向量检索（RAG）",
     "ragModeDesc": "关闭时使用主题树、全文搜索（默认，依赖更少）；开启后使用向量索引做语义检索",
     "ragWebSearchLabel": "联网 AI 搜索",
-    "ragWebSearchDesc": "默认关闭。开启后，提问文本会作为搜索词发送至搜索引擎（Bing / DuckDuckGo / Baidu）或 DeepSeek 服务端联网工具（deepseek_web_search）以补充回答；本地笔记正文不会整篇作为搜索词外发。",
+    "ragWebSearchDesc": "默认关闭。开启后提问文本会作为搜索词外发：仅 DeepSeek 官方 API（api.deepseek.com）+ deepseek-flash（含 deepseek-chat、deepseek-reasoner 等别名，不含 deepseek-v4-pro）走服务端 deepseek_web_search 工具自动标句级引用；其余服务商/模型回退客户端抓取 Bing / DuckDuckGo / Baidu 网页正文。本地笔记正文不会整篇作为搜索词发送。",
     "ragAdvancedTitle": "召重回排",
     "ragAdvancedHint": "混合检索、HyDE、重排参数。修改后自动保存，并清空检索缓存。",
     "ragPresetLabel": "快速预设",

@@ -793,3 +793,33 @@ def test_answer_with_rag_real_engine_failures_record_single_degrade(monkeypatch,
     assert "web_search" in meta["degraded"]
     assert degrade_stats.snapshot()["web_search"]["count"] == 1
     degrade_stats.reset()
+
+
+@pytest.mark.parametrize("model_name", ["deepseek-flash", "deepseek-chat"])
+def test_deepseek_aliases_use_native_web_tool_not_scraping(monkeypatch, tmp_path, model_name: str) -> None:
+    """deepseek-chat 等官方别名实测支持原生工具，不应再回退客户端 Bing/DDG/Baidu 爬虫。"""
+    config.workspace_path = str(tmp_path)
+    monkeypatch.setattr(config, "rag_web_search_enabled", True, raising=False)
+    monkeypatch.setattr(config, "api_base", "https://api.deepseek.com", raising=False)
+    monkeypatch.setattr(config, "model_name", model_name, raising=False)
+    monkeypatch.setattr(config, "api_key", "sk-test-123456", raising=False)
+    events: list = []
+    handler = _handler(events)
+    captured: dict = {}
+
+    monkeypatch.setattr("sidecar.rag.retriever.retrieve", _empty_retrieval)
+    monkeypatch.setattr(
+        "sidecar.rag.chat_answer.fetch_web_sources",
+        lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("should not scrape when native tool available")),
+    )
+
+    def fake_stream(prompt, **kwargs):
+        captured["tools"] = kwargs.get("tools")
+        return "回答正文"
+
+    monkeypatch.setattr("utils.llm_utils.call_llm_raw_stream", fake_stream)
+
+    result = handler._answer_with_rag({}, "最新进展", "")
+
+    assert result["success"] is True
+    assert captured["tools"] == [{"type": "deepseek_web_search"}]

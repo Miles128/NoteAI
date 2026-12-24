@@ -2262,6 +2262,17 @@ body.ai-panel-page-open #note-list-resizer {
     border-color: var(--color-link-outgoing);
 }
 
+.ai-citation-group-header {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+    margin-top: 4px;
+}
+
+.ai-citation-group-header[data-citation-kind="web"] {
+    color: var(--color-link-outgoing);
+}
+
 /* 引用段落定位：打开笔记后高亮被引章节标题 */
 .ai-locate-flash {
     animation: ai-locate-flash 2.2s ease-out;

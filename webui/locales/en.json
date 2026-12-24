@@ -587,6 +587,9 @@
     "citationOriginWeb": "Web source",
     "citationOriginObject": "Knowledge base object",
     "citationOriginLocal": "Knowledge base note",
+    "citationGroupLocal": "Knowledge base notes",
+    "citationGroupWeb": "Web pages (external sources)",
+    "citationGroupObject": "Knowledge base objects",
     "citationQuality": {
       "none": "No sources",
       "weak": "{count} sources · weak evidence",
@@ -885,7 +888,7 @@
     "ragModeLabel": "Vector retrieval (RAG)",
     "ragModeDesc": "Off (default): topic tree + full-text search, fewer dependencies. On: semantic search via vector index.",
     "ragWebSearchLabel": "Web AI search",
-    "ragWebSearchDesc": "Off by default. When on, your question text is sent to search engines (Bing / DuckDuckGo / Baidu) or DeepSeek's server-side web tool (deepseek_web_search) to supplement answers; full local note bodies are never sent as search queries.",
+    "ragWebSearchDesc": "Off by default. When on, your question text is sent to web channels: only DeepSeek's official API (api.deepseek.com) with deepseek-flash (including aliases like deepseek-chat and deepseek-reasoner, excluding deepseek-v4-pro) uses the server-side deepseek_web_search tool with automatic sentence-level citations; all other providers/models fall back to client-side fetching of Bing / DuckDuckGo / Baidu pages. Full local note bodies are never sent as search queries.",
     "ragAdvancedTitle": "Recall & reranking",
     "ragAdvancedHint": "Hybrid search, HyDE, and rerank settings. Auto-saved; clears the retrieval cache.",
     "ragPresetLabel": "Quick presets",

@@ -451,13 +451,19 @@
   - 保留 `api.ts` 中特殊多步逻辑（原生对话框选文件后调 RPC、分页预览 `read_preview_raw_slice` 等约十几处直调 `pyCall` 的函数）作为手写薄适配层，不强求全部塞进声明表。
 - **验收**：改一处声明即可同步两侧方法名与类型；缺必填参数返回机器可读 `INVALID_PARAMS` 且前端有友好提示；CI `rpc-contract` job 保持 `--no-project` 纯 stdlib 秒级运行（若声明放 JSON/YAML，stdlib 读 JSON 不破坏此约束）。
 
-### I2. 前端双图谱体系收敛或明确分层
+### I2. 前端双图谱体系收敛或明确分层（K2 已落地）
 
 - **现状**：经典关系图 `G3.ts`（1,190 行）+ `G3-layout.ts`（595 行）+ `graph-layout-params.ts`（约 14KB）与语义星云图 `semantic-graph.ts`（**2,381 行**）+ `semantic-graph-layout.ts`（550 行）并存，图内可切「关系/语义」等模式；两套都基于 `window.d3` 力导向，各自实现了缩放、拖拽、标签防重叠/密度、节点选中、布局参数 localStorage 存取与恢复、图例面板。`semantic-graph.ts` 一个文件头注释就承担渲染、布局编排、控件、缩放交互、点击导航五项职责。
 - **选项**：
   - **K1（推荐 · 两视图合一画布，数据适配器分离）**：保留用户可见的「笔记关系 / 语义关系」两个数据视角（或顶部模式切换），底层共用一个 `GraphCanvas` 引擎（负责 SVG/canvas 挂载、zoom/pan、drag simulation tick、节点选中/hover 状态机、导出 SVG/PNG、主题色监听）和一套「通用布局配置 schema」（力参数、标签字号、显示密度合并存储，迁移旧 localStorage 键）。`semantic-graph-layout.ts` 里的纯几何/路径函数已有测试基础，可继续保留纯函数层。
-  - **K2（轻量 · 不动视图只拆大文件）**：保留两套视图入口，只把 `semantic-graph.ts` 拆成 `semantic-graph-renderer.ts`（D3 绘制与更新）、`semantic-graph-interactions.ts`（缩放/拖拽/点选/路径模式）、`semantic-graph-toolbar.ts`（scope/图例/布局控件/导出）和薄协调器 `semantic-graph.ts`（<300 行），并把两套共用的拖拽/缩放辅助抽到公共模块。风险比 K1 小得多。
-- **推荐路径**：先做 K2 降低单文件复杂度与回归风险；等产品确认用户更需要哪种图谱视角后，再决定是否做 K1 合并 UI。
+  - **K2（轻量 · 不动视图只拆大文件 —— 已落地）**：两套视图入口保持不变，`semantic-graph.ts` 已由 2,381 行拆为：
+    - `webui/js/semantic-graph-renderer.ts`：23 个导出 `interface` 模型、共享可变状态袋 `export const _sg`（34 个可变状态字段，带精确类型）、主题常量与 D3 绘制/SVG 更新/hull/label/tooltip/图例 DOM 渲染（46 个函数）；
+    - `webui/js/semantic-graph-interactions.ts`：缩放/平移/拖拽、点选与详情面板、邻居展开/跳转/高亮、最短路径模式、resize 观察（30 个函数）；
+    - `webui/js/semantic-graph-toolbar.ts`：scope/关系类型筛选/图例筛选面板、布局控件、导出 SVG/PNG、待确认关系面板（32 个函数）；
+    - `webui/js/semantic-graph.ts`：薄协调器（**154 行**，<300 目标）：数据加载/刷新/模式启停/请求参数构建 + `window.SemanticGraphModule`（15 个方法）与 9 个 `window.semanticGraph*` 内联入口挂载。
+    - 跨模块交互方式：可变状态统一读写 `_sg` 对象属性（避免 ES 模块导入绑定重绑定限制），跨模块函数用 `export function` 提升声明 + 命名导入，`interface` 用 `import type`；`window.*` 对外接口、DOM id/class/data-*、CSS 类、`window.t` 键与 localStorage 键（`semantic-graph-layout.ts` 未动）全部不变。
+    - 验证：`tsc --noEmit`（strict）、`npm run build:webui:min`、`npm run stage:webui` 全过（4 模块打入同一 chunk）；Node `vm` 运行时对等冒烟确认拆分前后 `SemanticGraphModule` 键集合（15）、全局入口集合（9）、`isActive` 与 `setModeActive(false)` DOM 状态完全一致；`test_webui_assets.py` 加模块结构防回归断言，全量 pytest 通过。
+    - **范围边界（如实说明）**：K2 括号中「把两套共用的拖拽/缩放辅助抽到公共模块」未强行实施——经典图 `G3.ts` 与语义图的 simulation/selection/状态封装结构不同，跨视图抽公共拖拽会改动经典图行为，超出 K2「不动视图纯拆文件」的安全边界；两视图真正共用画布引擎留待未来 K1 视口引擎合并再评估。K1 双视图合一 UI 未做（待产品确认）。
 
 ### I3. Python `answer_with_rag` 巨型函数拆分（已落地纯重构）
 
@@ -506,7 +512,7 @@
 
 **决策栏（提案 I）**
 - [x] I1 RPC 参数 pydantic 校验：已落地阶段 1（8 个高故障面方法 + `rpc_schemas.py` + `INVALID_PARAMS` 单测/集成测试）；阶段 2 全量声明表与 TS 代码生成暂缓
-- [ ] I2 双图谱：先做 K2 拆 `semantic-graph.ts` / 直接做 K1 合一画布 / 暂缓
+- [x] I2 双图谱：已做 K2 拆 `semantic-graph.ts` 为 renderer/interactions/toolbar/薄协调器四文件（154 行协调器，纯重构零行为变化）；跨经典图公共拖拽抽离与 K1 合一画布未做（见 K2 范围边界）
 - [x] I3 `answer_with_rag` 纯重构拆三块：已落地（`build_rag_context_blocks`/`augment_web_evidence`/`run_rag_llm_stream` + 薄编排 113 行，保留全部 monkeypatch 点；两轮全量 1126 passed）
 - [ ] I4 CSS 归位去重（带计算样式回归）/ 收紧 `api.ts` 与核心模块 `any`：选做 ______
 - [x] I5 优先补测模块：已补 `llm_rewrite_apply`（行覆盖 100%，并修复改写链路真实缺陷）、`package_manager`（86.03%）、`transfer_handler`（94.18%）、`workspace_state`（85.71%）、`cli_agent/env.py`（70.55%）与 `move_file` 安全集成用例；全库实测 74.07%（1123 passed，CI `fail_under=68` 通过）

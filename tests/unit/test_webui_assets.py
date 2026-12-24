@@ -545,3 +545,19 @@ def test_books_regenerate_and_outline_editor_ui_wired() -> None:
         "emptyTitleError",
     ):
         assert zh.get(key) and en.get(key)
+
+
+def test_semantic_graph_k2_split_module_contract() -> None:
+    js_dir = WEBUI / "js"
+    coordinator = (js_dir / "semantic-graph.ts").read_text(encoding="utf-8")
+    renderer = (js_dir / "semantic-graph-renderer.ts").read_text(encoding="utf-8")
+    interactions = (js_dir / "semantic-graph-interactions.ts").read_text(encoding="utf-8")
+    toolbar = (js_dir / "semantic-graph-toolbar.ts").read_text(encoding="utf-8")
+
+    assert len(coordinator.splitlines()) < 300
+    assert "window.SemanticGraphModule = {" in coordinator
+    assert "export function _render(" in renderer
+    assert "export const _sg:" in renderer
+    assert "export function togglePathMode(" in interactions
+    assert "export function exportSvg(" in toolbar
+    assert "semantic-graph-layout" in renderer

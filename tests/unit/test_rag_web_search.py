@@ -449,3 +449,147 @@ def test_selection_web_client_search_filters_uncited_citations(monkeypatch) -> N
     done = [e["result"] for e in events if e.get("result", {}).get("type") == "rag_chat_done"][0]
     assert len(done["citations"]) == 1
     assert done["citations"][0]["index"] == 1
+
+
+def test_cited_sources_ignore_suggestions_sentinel(monkeypatch, tmp_path) -> None:
+    """追问建议 JSON 里的 [2] 不应把正文未引用的来源 2 拉进底部来源列表。"""
+    config.workspace_path = str(tmp_path)
+    monkeypatch.setattr(config, "rag_web_search_enabled", True, raising=False)
+    events: list = []
+    handler = _handler(events)
+
+    monkeypatch.setattr("sidecar.rag.retriever.retrieve", _empty_retrieval)
+    monkeypatch.setattr(
+        "sidecar.rag.chat_answer.fetch_web_sources",
+        lambda _q: [
+            {"title": "网页一", "url": "https://example.com/1", "content": "内容一"},
+            {"title": "网页二", "url": "https://example.com/2", "content": "内容二"},
+        ],
+    )
+    raw_answer = '只有第二句引用了来源[2]。\nSUGGESTIONS_JSON:["来源 [1] 主要讲了什么？"]'
+    monkeypatch.setattr("utils.llm_utils.call_llm_raw_stream", lambda *_a, **_kw: raw_answer)
+
+    result = handler._answer_with_rag({}, "问题", "")
+
+    assert result["success"] is True
+    done = [e["result"] for e in events if e.get("result", {}).get("type") == "rag_chat_done"][0]
+    assert done["answer"] == "只有第二句引用了来源[2]。"
+    assert done["suggestions"] == ["来源 [1] 主要讲了什么？"]
+    assert [c["index"] for c in done["citations"]] == [2]
+    assert done["citations"][0]["url"] == "https://example.com/2"
+
+
+def test_native_web_annotations_pin_web_sentence_alongside_local_citation(monkeypatch, tmp_path) -> None:
+    """本地句手写 [1]、网页句由服务端 annotations 精确落在该句末尾 [2]，两类来源各自可点。"""
+    config.workspace_path = str(tmp_path)
+    monkeypatch.setattr(config, "rag_web_search_enabled", True, raising=False)
+    monkeypatch.setattr(config, "api_base", "https://api.deepseek.com", raising=False)
+    monkeypatch.setattr(config, "model_name", "deepseek-flash", raising=False)
+    monkeypatch.setattr(config, "api_key", "sk-test-123456", raising=False)
+    events: list = []
+    handler = _handler(events)
+    captured: dict = {}
+
+    monkeypatch.setattr(
+        "sidecar.rag.retriever.retrieve",
+        lambda *_args, **_kwargs: {
+            "results": [
+                {
+                    "content": "本地结论是甲的详细解释。",
+                    "file_path": "Notes/a.md",
+                    "file_name": "a.md",
+                    "source_type": "vector",
+                    "score": 0.8,
+                }
+            ],
+            "retrieval_debug": {},
+        },
+    )
+    raw_answer = "本地结论是甲[1]。外部报道是乙。\nSUGGESTIONS_JSON:[]"
+
+    def fake_stream(prompt, **kwargs):
+        captured["prompt"] = prompt
+        meta = kwargs.get("response_meta")
+        assert isinstance(meta, dict)
+        meta["annotations"] = [
+            {
+                "type": "url_citation",
+                "url_citation": {
+                    "url": "https://example.com/b",
+                    "title": "外部报道",
+                    "start_index": 10,
+                    "end_index": 16,
+                },
+            }
+        ]
+        return raw_answer
+
+    monkeypatch.setattr("utils.llm_utils.call_llm_raw_stream", fake_stream)
+
+    result = handler._answer_with_rag({}, "本地与外部分别怎么说？", "")
+
+    assert result["success"] is True
+    assert "若本次声明了联网搜索工具" in captured["prompt"]
+    assert "【可引用原文】" in captured["prompt"]
+    done = [e["result"] for e in events if e.get("result", {}).get("type") == "rag_chat_done"][0]
+    assert done["answer"] == "本地结论是甲[1]。外部报道是乙[2]。"
+    assert [c["index"] for c in done["citations"]] == [1, 2]
+    assert [c["source_type"] for c in done["citations"]] == ["vector", "web"]
+
+
+def test_rag_chat_prompt_web_rules_and_sentence_citation_contract() -> None:
+    from prompts import (
+        RAG_CHAT_PROMPT,
+        RAG_CHAT_WEB_RULE_CLIENT,
+        RAG_CHAT_WEB_RULE_NATIVE,
+    )
+
+    common = {
+        "context": "[1] a.md\n正文",
+        "history": "无历史对话",
+        "question": "问题",
+        "shape_instructions": "直接回答",
+    }
+    client_prompt = RAG_CHAT_PROMPT.format(
+        **common,
+        web_section="【联网搜索】\n[2] 网页\nhttps://example.com\n内容\n\n",
+        web_citation_rule=RAG_CHAT_WEB_RULE_CLIENT,
+    )
+    native_prompt = RAG_CHAT_PROMPT.format(
+        **common,
+        web_section="",
+        web_citation_rule=RAG_CHAT_WEB_RULE_NATIVE,
+    )
+
+    assert "{web_citation_rule}" not in client_prompt
+    for prompt in (client_prompt, native_prompt):
+        assert "【可引用原文】" in prompt
+        assert "通用知识补充" in prompt
+        assert "句末" in prompt
+        assert "分句" in prompt or "单独成句" in prompt
+
+    assert "【联网搜索】" in RAG_CHAT_WEB_RULE_CLIENT
+    assert "【联网搜索】" not in RAG_CHAT_WEB_RULE_NATIVE
+    assert "若本次声明了联网搜索工具" in RAG_CHAT_WEB_RULE_NATIVE
+
+
+def test_selection_web_prompts_use_bracket_citations_not_raw_urls() -> None:
+    from prompts import RAG_ASSISTANT_WEB_PROMPT, RAG_ASSISTANT_WEB_TOOL_PROMPT
+
+    client_prompt = RAG_ASSISTANT_WEB_PROMPT.format(
+        persona="人设",
+        memory_section="",
+        web_context="[1] 标题\nhttps://example.com\n正文",
+        question="问题",
+    )
+    native_prompt = RAG_ASSISTANT_WEB_TOOL_PROMPT.format(
+        persona="人设",
+        memory_section="",
+        question="问题",
+    )
+
+    assert "标注来源网址" not in client_prompt
+    assert "[1]" in client_prompt and "[n]" in client_prompt
+    assert "通用知识补充" in client_prompt
+    assert "请使用联网搜索工具回答用户问题" in native_prompt
+    assert "不要手写 [n]" in native_prompt

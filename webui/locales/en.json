@@ -581,6 +581,12 @@
     "retrievalSources": "Top snippets",
     "citationLine": "line {line}",
     "citationLineRange": "lines {start}–{end}",
+    "citationBadgeWeb": "Web",
+    "citationBadgeObject": "Object",
+    "citationBadgeLocal": "Note",
+    "citationOriginWeb": "Web source",
+    "citationOriginObject": "Knowledge base object",
+    "citationOriginLocal": "Knowledge base note",
     "citationQuality": {
       "none": "No sources",
       "weak": "{count} sources · weak evidence",

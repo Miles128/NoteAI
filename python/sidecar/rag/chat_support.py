@@ -10,7 +10,7 @@ from sidecar.rag import degrade_stats
 from utils.error_handler import log_exception
 from utils.logger import logger
 
-_SUGGESTIONS_SENTINEL_RE = re.compile(r"SUGGESTIONS_JSON:\s*(\[[^\]]*\])")
+_SUGGESTIONS_SENTINEL_RE = re.compile(r"(?:^|\n)[ \t]*SUGGESTIONS_JSON:")
 
 # 模型常把引用写成【1】或 [1,2]，前端只识别 [n]/[On] 才能挂跳转。
 # 这里只归一化这两种明确的引用写法，不碰 [2024] 这类普通方括号文本。
@@ -29,14 +29,20 @@ def _jieba_analyse_available():
 
 
 def _strip_suggestions_sentinel(answer: str) -> tuple[str, list[str]]:
-    """Split the trailing SUGGESTIONS_JSON sentinel; return (body, suggestions)."""
+    """Split the trailing SUGGESTIONS_JSON sentinel; return (body, suggestions).
+
+    用 raw_decode 解析完整 JSON 数组，避免追问文本里含 [n] 方括号时在首个 ] 处截断。
+    """
     raw = answer or ""
     m = _SUGGESTIONS_SENTINEL_RE.search(raw)
     if not m:
         return raw, []
     body = raw[: m.start()].rstrip()
+    start = raw.find("[", m.end())
+    if start == -1 or raw[m.end() : start].strip():
+        return body, []
     try:
-        data = json.loads(m.group(1))
+        data, _end = json.JSONDecoder().raw_decode(raw, start)
     except (json.JSONDecodeError, TypeError, ValueError):
         return body, []
     if not isinstance(data, list):

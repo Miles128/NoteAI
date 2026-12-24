@@ -1,5 +1,6 @@
 """LLM 调用相关的统一工具模块"""
 
+import json
 import re
 import threading
 import time
@@ -245,13 +246,44 @@ def _to_plain(value: Any) -> Any:
     return value
 
 
+def _annotation_identity(item: Any) -> str:
+    if isinstance(item, dict):
+        nested = item.get("url_citation")
+        payload = nested if isinstance(nested, dict) else item
+        url = payload.get("url")
+        start = payload.get("start_index")
+        end = payload.get("end_index")
+        if url is not None or start is not None or end is not None:
+            return f"{url}|{start}|{end}"
+    return json.dumps(_to_plain(item), sort_keys=True, ensure_ascii=False, default=str)
+
+
 def _capture_stream_metadata(delta: Any, sink: dict) -> None:
-    """收集流式响应里一次性下发的服务端工具扩展字段。"""
+    """收集流式响应里的服务端工具扩展字段。
+
+    DeepSeek 官方在最后一个带 finish_reason 的 chunk delta 一次性下发完整
+    annotations；对累计快照或分片增量下发的代理做幂等合并，避免丢引用或重复插入。
+    """
     for field in ("annotations", "server_tool_calls"):
         value = _read_extra_field(delta, field)
         if value:
             plain = _to_plain(value)
-            if plain:
+            if not plain:
+                continue
+            if field == "annotations" and isinstance(plain, list):
+                existing = sink.get("annotations")
+                combined = (existing if isinstance(existing, list) else []) + plain
+                merged: list = []
+                seen_keys: set[str] = set()
+                for item in combined:
+                    key = _annotation_identity(item)
+                    if key in seen_keys:
+                        continue
+                    seen_keys.add(key)
+                    merged.append(item)
+                if merged:
+                    sink[field] = merged
+            else:
                 sink[field] = plain
 
 

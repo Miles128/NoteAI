@@ -192,8 +192,9 @@ def answer_without_retrieval(
                 for i, result in enumerate(web_results, 1)
                 if result.get("url")
             ]
-            answer = handler._normalize_citations(answer, citations)
-            citations = handler._cited_sources(answer, citations)
+        answer = handler._normalize_citations(answer, citations)
+        body_text = handler._strip_suggestions_sentinel(answer)[0]
+        citations = handler._cited_sources(body_text, citations)
     return handler._finish_chat(question, answer, citations=citations, answer_prefix=answer_prefix)
 
 
@@ -224,7 +225,7 @@ def answer_with_rag(
     answer_prefix: str = "",
 ) -> dict:
     cls = type(handler)
-    from prompts import RAG_CHAT_PROMPT
+    from prompts import RAG_CHAT_PROMPT, RAG_CHAT_WEB_RULE_CLIENT, RAG_CHAT_WEB_RULE_NATIVE
     from sidecar.rag.retriever import retrieve as vector_retrieve
     from utils.llm_utils import APIConfigError, call_llm_raw_stream
 
@@ -232,8 +233,9 @@ def answer_with_rag(
     tags = params.get("tags") or None
     current_file = params.get("current_file") or ""
 
-    # 常规问答默认补充联网搜索：DeepSeek 官方 API 优先用服务端联网工具
-    # deepseek_web_search，其他 provider 回退客户端抓取。划词「问知识库」仍保持纯本地证据。
+    # 联网 AI 搜索开关开启时（默认关闭）为常规问答补充联网搜索：DeepSeek 官方 API
+    # 优先用服务端联网工具 deepseek_web_search，其他 provider 回退客户端抓取。
+    # 划词「问知识库」仍保持纯本地证据。
     web_future = None
     native_web = False
     if not params.get("selection_lookup") and rag_config.web_search_enabled():
@@ -570,6 +572,7 @@ def answer_with_rag(
             history=compressed_history if compressed_history else "无历史对话",
             question=question,
             shape_instructions=_shape_instructions(question_shape),
+            web_citation_rule=RAG_CHAT_WEB_RULE_NATIVE if native_web else RAG_CHAT_WEB_RULE_CLIENT,
         )
 
     native_meta: dict | None = {} if native_web else None
@@ -606,12 +609,13 @@ def answer_with_rag(
             if native_citations:
                 citations.extend(native_citations)
 
-    # 先归一化引用写法【1】/ [1,2] → [1][2]，再筛出真正被引用的来源；
-    # 否则 _cited_sources 识别不到全角引用，会把引用列表整段丢掉。
+    # 先归一化引用写法【1】/ [1,2] → [1][2]，再在去掉追问哨兵的正文里筛选实际被引来源；
+    # 否则全角引用会被漏掉，或哨兵追问里的 [n] 把未引用来源误拉进列表。
     answer = handler._normalize_citations(answer, citations)
+    body_text = handler._strip_suggestions_sentinel(answer)[0]
     return handler._finish_chat(
         question,
         answer,
-        citations=handler._cited_sources(answer, citations),
+        citations=handler._cited_sources(body_text, citations),
         answer_prefix=answer_prefix,
     )

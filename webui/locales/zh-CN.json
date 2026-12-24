@@ -581,6 +581,12 @@
     "retrievalSources": "Top 片段",
     "citationLine": "第 {line} 行",
     "citationLineRange": "第 {start}–{end} 行",
+    "citationBadgeWeb": "网页",
+    "citationBadgeObject": "对象",
+    "citationBadgeLocal": "笔记",
+    "citationOriginWeb": "网页来源",
+    "citationOriginObject": "知识库对象",
+    "citationOriginLocal": "知识库笔记",
     "citationQuality": {
       "none": "无引用",
       "weak": "引用 {count} 篇 · 证据较弱",

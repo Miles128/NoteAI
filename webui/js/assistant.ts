@@ -1,3 +1,12 @@
+import {
+    citationOriginKind,
+    citationRefClassName,
+    citationKindBadgeClass,
+    citationBadgeKey,
+    citationOriginLabelKey,
+    shouldLinkifyCitationNode
+} from './citation-display';
+
 (function() { 'use strict';
 
 window.AssistantModule = (function() {
@@ -1170,7 +1179,16 @@ window.AssistantModule = (function() {
         var walker = document.createTreeWalker(contentEl, NodeFilter.SHOW_TEXT, null);
         var textNodes = [];
         while (walker.nextNode()) {
-            textNodes.push(walker.currentNode);
+            var candidateNode = walker.currentNode;
+            var ancestorTags: string[] = [];
+            var parentEl = candidateNode.parentElement;
+            while (parentEl) {
+                ancestorTags.push(parentEl.tagName);
+                parentEl = parentEl.parentElement;
+            }
+            if (shouldLinkifyCitationNode(ancestorTags)) {
+                textNodes.push(candidateNode);
+            }
         }
 
         textNodes.forEach(function(node) {
@@ -1190,10 +1208,16 @@ window.AssistantModule = (function() {
                 if (cite) {
                     var ref = document.createElement('button');
                     ref.type = 'button';
-                    ref.className = 'ai-citation-ref';
+                    ref.className = citationRefClassName(cite);
+                    ref.setAttribute('data-citation-kind', citationOriginKind(cite));
                     ref.textContent = match[0];
                     var refHint = _citationLineHint(cite);
-                    ref.title = [cite.source_label || cite.file_name || cite.file_path, refHint]
+                    var originLabel = window.t ? window.t(citationOriginLabelKey(cite)) : '';
+                    ref.title = [
+                        originLabel,
+                        cite.source_label || cite.file_name || cite.file_path || cite.url,
+                        refHint
+                    ]
                         .filter(Boolean)
                         .join(' · ');
                     (function(c) {
@@ -1267,6 +1291,7 @@ window.AssistantModule = (function() {
             var item = document.createElement('div');
             item.className = 'ai-citation-item';
             item.setAttribute('data-file-path', cite.file_path || '');
+            item.setAttribute('data-citation-kind', citationOriginKind(cite));
 
             var index = document.createElement('span');
             index.className = 'ai-citation-index';
@@ -1276,10 +1301,19 @@ window.AssistantModule = (function() {
             var info = document.createElement('div');
             info.className = 'ai-citation-info';
 
+            var titleRow = document.createElement('div');
+            titleRow.className = 'ai-citation-title-row';
+
             var name = document.createElement('span');
             name.className = 'ai-citation-name';
             name.textContent = cite.source_label || cite.file_name || cite.file_path || ('[' + cite.index + ']');
-            info.appendChild(name);
+            titleRow.appendChild(name);
+
+            var kindBadge = document.createElement('span');
+            kindBadge.className = citationKindBadgeClass(cite);
+            kindBadge.textContent = window.t ? window.t(citationBadgeKey(cite)) : '';
+            titleRow.appendChild(kindBadge);
+            info.appendChild(titleRow);
 
             if (cite.topic) {
                 var topic = document.createElement('span');

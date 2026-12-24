@@ -44,7 +44,7 @@ class RagHandler(BaseHandler):
     _normalize_citations = staticmethod(_normalize_citations)
     _extractive_compress = staticmethod(_extractive_compress)
 
-    _SUGGESTIONS_SENTINEL_RE = re.compile(r"SUGGESTIONS_JSON:\s*(\[[^\]]*\])")
+    _SUGGESTIONS_SENTINEL_RE = re.compile(r"(?:^|\n)[ \t]*SUGGESTIONS_JSON:")
 
     @staticmethod
     def _ai_chat_disabled_message() -> str | None:

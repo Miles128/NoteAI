@@ -2219,6 +2219,49 @@ body.ai-panel-page-open #note-list-resizer {
     color: var(--surface);
 }
 
+/* 引用边界：网页引用用独立紫色系与本地主色区分，避免把外部网页误读成库内笔记 */
+.ai-citation-ref-web {
+    color: var(--color-link-outgoing);
+    background: rgba(124, 92, 189, 0.08);
+}
+
+.ai-citation-ref-web:hover {
+    background: var(--color-link-outgoing);
+    color: #ffffff;
+}
+
+.ai-citation-ref-object {
+    text-decoration: underline dotted;
+    text-underline-offset: 2px;
+}
+
+.ai-citation-title-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.ai-citation-title-row .ai-citation-name {
+    flex: 1;
+    min-width: 0;
+}
+
+.ai-citation-kind {
+    font-size: 11px;
+    line-height: 1.5;
+    padding: 0 5px;
+    border-radius: 4px;
+    flex-shrink: 0;
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+}
+
+.ai-citation-kind-web {
+    color: var(--color-link-outgoing);
+    border-color: var(--color-link-outgoing);
+}
+
 /* 引用段落定位：打开笔记后高亮被引章节标题 */
 .ai-locate-flash {
     animation: ai-locate-flash 2.2s ease-out;

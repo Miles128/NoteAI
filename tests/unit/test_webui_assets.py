@@ -160,6 +160,96 @@ def test_web_search_setting_switch_is_opt_in_and_privacy_labeled() -> None:
     assert "Off by default" in en["ragWebSearchDesc"] and "sent" in en["ragWebSearchDesc"]
 
 
+def test_citation_display_classifies_and_labels_sources() -> None:
+    import json
+    import shutil
+
+    node_bin = shutil.which("node")
+    if not node_bin or not (ROOT / "node_modules" / "esbuild").exists():
+        pytest.skip("node and esbuild required to execute pure TS citation helper")
+
+    driver = r"""
+const esbuild = require('esbuild');
+const out = esbuild.buildSync({
+    entryPoints: ['webui/js/citation-display.ts'],
+    bundle: true,
+    write: false,
+    format: 'cjs',
+    platform: 'node',
+});
+const mod = { exports: {} };
+new Function('module', 'exports', 'require', out.outputFiles[0].text)(mod, mod.exports, require);
+const m = mod.exports;
+const web = { source_type: 'web', url: 'https://example.com/a' };
+const local = { source_type: 'vector', file_path: 'Notes/a.md' };
+const objectCite = { source_type: 'object', object_id: 'obj-1' };
+console.log(JSON.stringify({
+    webKind: m.citationOriginKind(web),
+    urlOnlyKind: m.citationOriginKind({ url: 'https://example.com/b' }),
+    localKind: m.citationOriginKind(local),
+    objectKind: m.citationOriginKind(objectCite),
+    webRefClass: m.citationRefClassName(web),
+    localRefClass: m.citationRefClassName(local),
+    objectRefClass: m.citationRefClassName(objectCite),
+    webBadgeClass: m.citationKindBadgeClass(web),
+    localBadgeClass: m.citationKindBadgeClass(local),
+    keys: [
+        m.citationBadgeKey(web), m.citationBadgeKey(objectCite), m.citationBadgeKey(local),
+        m.citationOriginLabelKey(web), m.citationOriginLabelKey(objectCite), m.citationOriginLabelKey(local),
+    ],
+    allowParagraph: m.shouldLinkifyCitationNode(['SPAN', 'P', 'DIV']),
+    allowCode: m.shouldLinkifyCitationNode(['SPAN', 'CODE', 'PRE', 'DIV']),
+    allowInlineCode: m.shouldLinkifyCitationNode(['code', 'p']),
+    allowLink: m.shouldLinkifyCitationNode(['a', 'p']),
+}));
+"""
+    proc = subprocess.run([node_bin, "-e", driver], cwd=ROOT, capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stderr
+    result = json.loads(proc.stdout.strip())
+
+    assert result["webKind"] == "web"
+    assert result["urlOnlyKind"] == "web"
+    assert result["localKind"] == "local"
+    assert result["objectKind"] == "object"
+    assert "ai-citation-ref-web" in result["webRefClass"]
+    assert "ai-citation-ref-local" in result["localRefClass"]
+    assert "ai-citation-ref-object" in result["objectRefClass"]
+    assert "ai-citation-kind-web" in result["webBadgeClass"]
+    assert "ai-citation-kind-local" in result["localBadgeClass"]
+
+    assert result["allowParagraph"] is True
+    assert result["allowCode"] is False
+    assert result["allowInlineCode"] is False
+    assert result["allowLink"] is False
+
+    zh_flat: set[str] = set()
+    en_flat: set[str] = set()
+
+    def _walk(d: dict, out: set[str], prefix: str = "") -> None:
+        for k, v in d.items():
+            full = f"{prefix}.{k}" if prefix else k
+            if isinstance(v, dict):
+                _walk(v, out, full)
+            else:
+                out.add(full)
+
+    _walk(json.loads((WEBUI / "locales" / "zh-CN.json").read_text(encoding="utf-8")), zh_flat)
+    _walk(json.loads((WEBUI / "locales" / "en.json").read_text(encoding="utf-8")), en_flat)
+    assert len(result["keys"]) == 6 and len(set(result["keys"])) == 6
+    assert set(result["keys"]) <= zh_flat
+    assert set(result["keys"]) <= en_flat
+
+    assistant_ts = (WEBUI / "js" / "assistant.ts").read_text(encoding="utf-8")
+    for helper in (
+        "citationRefClassName",
+        "citationKindBadgeClass",
+        "citationOriginLabelKey",
+        "citationBadgeKey",
+        "shouldLinkifyCitationNode",
+    ):
+        assert helper in assistant_ts
+
+
 def test_history_restore_populates_prompt_context_buffer() -> None:
     ts = (WEBUI / "js" / "assistant.ts").read_text(encoding="utf-8")
     start = ts.index("function renderHistoryMessages(")

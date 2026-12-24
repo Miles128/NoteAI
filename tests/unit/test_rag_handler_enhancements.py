@@ -26,6 +26,11 @@ from config import config
         ("只有正文", "只有正文", []),
         ("正文\nSUGGESTIONS_JSON:[not json]", "正文", []),
         ('正文\nSUGGESTIONS_JSON:["a","b","c","d"]', "正文", ["a", "b", "c"]),
+        (
+            '正文\nSUGGESTIONS_JSON:["来源 [1] 讲了什么？","对比 [A] 与 [B]"]',
+            "正文",
+            ["来源 [1] 讲了什么？", "对比 [A] 与 [B]"],
+        ),
     ],
 )
 def test_strip_suggestions_sentinel(answer: str, expected_body: str, expected_suggestions: list[str]) -> None:

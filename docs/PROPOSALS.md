@@ -68,13 +68,13 @@
    - 据此 `_DEEPSEEK_SERVER_SEARCH_MODELS` 更新为上述 **5 个实测可用模型名**：解决了原提案指出的「`deepseek-chat` 用户静默回退爬虫」问题（有 `deepseek-chat` 走原生工具且不调用客户端抓取的集成单测）；`deepseek-v4-pro` 明确排除、自动回退客户端抓取（有单测守护）。`api_base` 带 `/v1` 后缀也按主机名 `api.deepseek.com` 正常命中。
    - 设置开关 `ragWebSearchDesc`（中英文）已写明：仅 DeepSeek 官方 API + `deepseek-flash`（含 `deepseek-chat` 等别名，不含 `deepseek-v4-pro`）走原生服务端工具，其余服务商/模型回退客户端抓取 Bing/DuckDuckGo/Baidu 网页正文；测试校验文案与代码白名单一致。
 4. **配套 4：联网引用与本地引用隔离标识（徽标 + 色调 + 分节全部齐备）**
-   - 底部来源卡片「网页」徽标与紫色角标/来源标题已在引用边界批次落地；本批补齐 `groupCitationsByOrigin` / `shouldShowCitationGroupHeaders`（纯函数，经 node+esbuild 在 pytest 中实测）：存在多类来源时按「知识库笔记 / 联网网页（外部来源）/ 知识库对象」分节渲染，**组内保持正文首次引用顺序且不改动 `cite.index` 原编号**；只有单一来源类型时不显示冗余分组小标题。
+   - 底部来源卡片「网页」徽标与紫色角标/来源标题已在引用边界批次落地；本批补齐 `groupCitationsByOrigin` / `shouldShowCitationGroupHeaders`（纯函数，经 node+esbuild 在 pytest 中实测）：存在多类来源时按「知识库笔记 / 联网网页（外部来源）/ 知识库对象」分节渲染，**组内保持正文首次引用顺序且不改写后端下发的 `cite.index` 编号（G2 落地后该编号已是重编后的连续展示编号）**；只有单一来源类型时不显示冗余分组小标题。
 
 ### 验收与验证状态
 
-- 全量测试当前 **1020 passed**（覆盖率门禁 ≥68% 实测通过）、mypy、全仓 ruff/format、前端 `tsc --noEmit` 与压缩构建全部通过。新增测试覆盖：3.5s 配置默认与夹取、绝对 deadline 不叠加等待与取消置位、预算耗尽/取消后不再发新 HTTP、socket 超时按剩余预算夹取、真实引擎失败单次降级计数、5 个实测白名单别名命中与 `deepseek-v4-pro` 排除、`deepseek-chat` 走原生工具、来源分组顺序与编号保持、分组 i18n 键中英齐全、设置文案与白名单一致。
+- 全量测试当前 **1029 passed**（覆盖率门禁 ≥68% 实测通过）、mypy、全仓 ruff/format、前端 `tsc --noEmit` 与压缩构建全部通过。新增测试覆盖：3.5s 配置默认与夹取、绝对 deadline 不叠加等待与取消置位、预算耗尽/取消后不再发新 HTTP、socket 超时按剩余预算夹取、真实引擎失败单次降级计数、5 个实测白名单别名命中与 `deepseek-v4-pro` 排除、`deepseek-chat` 走原生工具、来源分组顺序与编号保持、分组 i18n 键中英齐全、设置文案与白名单一致。
 
-### 本提案中仍未选做 / 留待后续单独决策的选项
+### 原未选项的最终处置（A2 与 G2 后续也已追加落地）
 
 - ~~A2（本地弱命中才联网 / 时效词触发）~~ **已落地（2026-12-24）**：联网开关开启后，常规问答先本地检索，`web_augment.should_supplement_web` 只在强时效词 / `gap` 题型 / 无本地可引原文 / 最高 `score` < `hyde_threshold` 时触发联网；本地命中良好时客户端零 HTTP 请求、DeepSeek 原生也不声明 `tools`（搜索词零外发）。客户端抓取改为判定后启动，3.5s 预算从抓取启动时计；原预取式绝对 deadline 测试相应调整为抓取预算测试。
 - **两段式异步追加联网段落（先流式本地答案再二次 LLM 拼接）**：被 3.5s 总预算 + 取消方案替代，未采纳（避免双倍 LLM 调用成本）。
@@ -484,7 +484,7 @@
 
 ### I5. 测试覆盖薄弱面补测（依据本分支 coverage 实测报告）
 
-- 全库覆盖率基线已纳入 CI（`fail_under = 68`，当前实测 **70.52%**，本分支新增单测与集成用例后全量 1020 通过）。
+- 全库覆盖率基线已纳入 CI（`fail_under = 68`，当前实测 **70.59%**，本分支新增单测与集成用例后全量 1029 通过）。
 - 覆盖率报告暴露出的低覆盖集中区（不是要求立刻全补到 100%，而是优先补**容易出数据损坏/静默失败**的路径）：
   - `handlers/intel_handler.py`（10%）：`llm_rewrite_apply` 写回文件的路径权限、备份/原子替换与并发保存保护值得优先补测（用户原文被改写覆盖是高风险区！）。
   - `handlers/transfer_handler.py`（17%）、`files_handler.py`（45%）、`topics_handler.py`（39%）：导入文件、`Raw/` 归档、移动冲突、删除进废纸篓等文件副作用接口。

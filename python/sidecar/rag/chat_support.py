@@ -16,6 +16,8 @@ _SUGGESTIONS_SENTINEL_RE = re.compile(r"(?:^|\n)[ \t]*SUGGESTIONS_JSON:")
 # 这里只归一化这两种明确的引用写法，不碰 [2024] 这类普通方括号文本。
 _FULLWIDTH_CITATION_RE = re.compile(r"【\s*([OR]?\d{1,2}(?:\s*[,，、]\s*[OR]?\d{1,2})*)\s*】")
 _MERGED_CITATION_RE = re.compile(r"\[\s*([OR]?\d{1,2}(?:\s*[,，、]\s*[OR]?\d{1,2})+)\s*\]")
+_NUMERIC_CITATION_RE = re.compile(r"\[(\d+)\]")
+_SOURCE_TOKEN_RE = re.compile(r"\[([OR]?)(\d+)\]")
 
 
 def _jieba_analyse_available():
@@ -230,6 +232,57 @@ def _cited_sources(answer: str, citations: list[dict]) -> list[dict]:
             used.append(by_index[index])
             seen.add(index)
     return used
+
+
+def _remap_suggestion_markers(text: str, mapping: dict[str, str]) -> str:
+    def _sub(m: re.Match) -> str:
+        return f"[{mapping[m.group(1)]}]" if m.group(1) in mapping else ""
+
+    remapped = _NUMERIC_CITATION_RE.sub(_sub, text or "")
+    return re.sub(r"[ \t]{2,}", " ", remapped).strip()
+
+
+def renumber_cited_subset(answer: str, citations: list[dict]) -> tuple[str, list[dict], list[str]]:
+    """把正文实际引用的数字来源按首现顺序连续重编为 [1..K]，返回 (正文, 最终来源, 追问建议)。
+
+    - 先用全量候选归一化（【1】/[1,2] → [1][2]、剔除越界编号）并剥离 SUGGESTIONS_JSON 哨兵；
+    - 数字编号用单次 re.sub pass 映射，避免循环 replace 在编号互换/重叠时二次替换串号；
+    - [O1]/[R1] 等结构化编号保持原形式；最终来源列表按正文首现顺序排列、复制 dict 不改入参；
+    - 追问建议里指向正文引用编号的 [n] 同步映射，未在正文出现的旧 [n] 去掉以防错指新编号来源。
+    """
+    raw_body, suggestions = _strip_suggestions_sentinel(answer)
+    all_cites = [c for c in (citations or []) if isinstance(c, dict)]
+    by_index = {str(c.get("index")): c for c in all_cites if c.get("index") is not None}
+
+    body_norm = _normalize_citations(raw_body, all_cites)
+    if not by_index:
+        return body_norm, list(citations or []), suggestions
+
+    num_mapping: dict[str, str] = {}
+    for m in _NUMERIC_CITATION_RE.finditer(body_norm):
+        old = m.group(1)
+        if old in by_index and old not in num_mapping:
+            num_mapping[old] = str(len(num_mapping) + 1)
+
+    new_body = _NUMERIC_CITATION_RE.sub(
+        lambda m: f"[{num_mapping[m.group(1)]}]" if m.group(1) in num_mapping else m.group(0),
+        body_norm,
+    )
+
+    final_cites: list[dict] = []
+    seen: set[str] = set()
+    for m in _SOURCE_TOKEN_RE.finditer(body_norm):
+        prefix, digits = m.group(1), m.group(2)
+        key = f"{prefix}{digits}"
+        if key in seen or key not in by_index:
+            continue
+        seen.add(key)
+        item = dict(by_index[key])
+        item["index"] = int(num_mapping[digits]) if not prefix else key
+        final_cites.append(item)
+
+    new_suggestions = [_remap_suggestion_markers(s, num_mapping) for s in suggestions]
+    return new_body, final_cites, [s for s in new_suggestions if s]
 
 
 def _extractive_compress(older_history):

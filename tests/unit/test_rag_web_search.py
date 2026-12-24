@@ -477,9 +477,10 @@ def test_cited_sources_ignore_suggestions_sentinel(monkeypatch, tmp_path) -> Non
 
     assert result["success"] is True
     done = [e["result"] for e in events if e.get("result", {}).get("type") == "rag_chat_done"][0]
-    assert done["answer"] == "只有第二句引用了来源[2]。"
-    assert done["suggestions"] == ["来源 [1] 主要讲了什么？"]
-    assert [c["index"] for c in done["citations"]] == [2]
+    # G2：正文唯一引用的原候选 [2] 连续重编为 [1]，URL 仍指向原网页二；哨兵里的 [1] 不把来源一拉进卡片
+    assert done["answer"] == "只有第二句引用了来源[1]。"
+    assert done["suggestions"] == ["来源 主要讲了什么？"]
+    assert [c["index"] for c in done["citations"]] == [1]
     assert done["citations"][0]["url"] == "https://example.com/2"
 
 
@@ -1000,3 +1001,113 @@ def test_a2_freshness_and_gap_questions_still_trigger_web(monkeypatch, tmp_path)
         result = handler._answer_with_rag({}, question, "")
         assert result["success"] is True, question
         assert "【联网搜索】" in captured["prompt"], question
+
+
+def test_answer_with_rag_renumbers_cited_subset_continuously(monkeypatch, tmp_path) -> None:
+    config.workspace_path = str(tmp_path)
+    monkeypatch.setattr(config, "rag_web_search_enabled", False, raising=False)
+    events: list = []
+    handler = _handler(events)
+
+    monkeypatch.setattr(
+        "sidecar.rag.retriever.retrieve",
+        lambda *_a, **_kw: {
+            "results": [
+                {
+                    "content": "甲原文",
+                    "file_path": "Notes/a.md",
+                    "file_name": "a.md",
+                    "source_type": "vector",
+                    "score": 0.9,
+                },
+                {
+                    "content": "乙原文",
+                    "file_path": "Notes/b.md",
+                    "file_name": "b.md",
+                    "source_type": "vector",
+                    "score": 0.85,
+                },
+                {
+                    "content": "丙原文",
+                    "file_path": "Notes/c.md",
+                    "file_name": "c.md",
+                    "source_type": "vector",
+                    "score": 0.8,
+                },
+            ],
+            "retrieval_debug": {},
+        },
+    )
+    monkeypatch.setattr(
+        "utils.llm_utils.call_llm_raw_stream",
+        lambda *_a, **_kw: "引用第三篇[3]和第一篇[1]，第二篇不提。\nSUGGESTIONS_JSON:[]",
+    )
+
+    result = handler._answer_with_rag({}, "问题", "")
+    assert result["success"] is True
+    done = [e["result"] for e in events if e.get("result", {}).get("type") == "rag_chat_done"][0]
+    assert done["answer"] == "引用第三篇[1]和第一篇[2]，第二篇不提。"
+    assert [c["index"] for c in done["citations"]] == [1, 2]
+    assert [c["file_path"] for c in done["citations"]] == ["Notes/c.md", "Notes/a.md"]
+    assert done["citation_quality"]["source_count"] == 2
+
+
+def test_native_web_and_skipped_local_indexes_renumber_together(monkeypatch, tmp_path) -> None:
+    """模型本地只写了 [2]，网页原生标注插入为候选 [3]：正文按首现顺序统一重编为本地 [1]、网页 [2]。"""
+    config.workspace_path = str(tmp_path)
+    monkeypatch.setattr(config, "rag_web_search_enabled", True, raising=False)
+    monkeypatch.setattr(config, "api_base", "https://api.deepseek.com", raising=False)
+    monkeypatch.setattr(config, "model_name", "deepseek-flash", raising=False)
+    monkeypatch.setattr(config, "api_key", "sk-test-123456", raising=False)
+    events: list = []
+    handler = _handler(events)
+
+    monkeypatch.setattr(
+        "sidecar.rag.retriever.retrieve",
+        lambda *_a, **_kw: {
+            "results": [
+                {
+                    "content": "甲",
+                    "file_path": "Notes/a.md",
+                    "file_name": "a.md",
+                    "source_type": "vector",
+                    "score": 0.9,
+                },
+                {
+                    "content": "乙",
+                    "file_path": "Notes/b.md",
+                    "file_name": "b.md",
+                    "source_type": "vector",
+                    "score": 0.85,
+                },
+            ],
+            "retrieval_debug": {},
+        },
+    )
+    raw_answer = "本地补充句[2]。外部首句。\nSUGGESTIONS_JSON:[]"
+
+    def fake_stream(prompt, **kwargs):
+        meta = kwargs.get("response_meta")
+        assert isinstance(meta, dict)
+        meta["annotations"] = [
+            {
+                "type": "url_citation",
+                "url_citation": {
+                    "url": "https://example.com/native",
+                    "title": "原生网页",
+                    "start_index": 9,
+                    "end_index": 13,
+                },
+            }
+        ]
+        return raw_answer
+
+    monkeypatch.setattr("utils.llm_utils.call_llm_raw_stream", fake_stream)
+
+    result = handler._answer_with_rag({}, "最新补充与本地结论", "")
+    assert result["success"] is True
+    done = [e["result"] for e in events if e.get("result", {}).get("type") == "rag_chat_done"][0]
+    assert done["answer"] == "本地补充句[1]。外部首句[2]。"
+    assert [c["index"] for c in done["citations"]] == [1, 2]
+    assert done["citations"][0]["file_path"] == "Notes/b.md"
+    assert done["citations"][1]["url"] == "https://example.com/native"

@@ -348,8 +348,13 @@ class RagHandler(BaseHandler):
         citations: list | None = None,
         *,
         answer_prefix: str = "",
+        suggestions: list[str] | None = None,
     ) -> dict:
-        display_answer, suggestions = RagHandler._strip_suggestions_sentinel(answer)
+        if suggestions is None:
+            display_answer, parsed_suggestions = RagHandler._strip_suggestions_sentinel(answer)
+            suggestions = parsed_suggestions
+        else:
+            display_answer = answer or ""
         display_answer = RagHandler._normalize_citations(display_answer, citations)
         if not suggestions and citations:
             # Model omitted the sentinel: fall back to template suggestions.

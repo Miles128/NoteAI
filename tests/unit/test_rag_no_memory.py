@@ -453,3 +453,61 @@ def test_rag_chat_refuses_when_disabled(monkeypatch, tmp_path) -> None:
     assert result["success"] is False
     assert "向量 RAG 未启用" in result["message"]
     assert events == []
+
+
+def test_renumber_cited_subset_swaps_without_collision_and_preserves_input() -> None:
+    from sidecar.rag.chat_support import renumber_cited_subset
+
+    candidates = [
+        {"index": 1, "file_path": "Notes/a.md", "source_label": "A"},
+        {"index": 2, "file_path": "Notes/b.md", "source_label": "B"},
+        {"index": 3, "file_path": "Notes/c.md", "source_label": "C"},
+        {"index": 7, "file_path": "", "url": "https://example.com/7", "source_type": "web", "source_label": "W7"},
+    ]
+    body, final_cites, suggestions = renumber_cited_subset(
+        '先引[2]，后引[1]，末引[7]，再引[3]。\nSUGGESTIONS_JSON:["展开 [7] 与 [1]"]',
+        candidates,
+    )
+
+    assert body == "先引[1]，后引[2]，末引[3]，再引[4]。"
+    assert [c["index"] for c in final_cites] == [1, 2, 3, 4]
+    assert [c.get("file_path") or c.get("url") for c in final_cites] == [
+        "Notes/b.md",
+        "Notes/a.md",
+        "https://example.com/7",
+        "Notes/c.md",
+    ]
+    assert suggestions == ["展开 [3] 与 [2]"]
+    # 不原地修改传入的候选 dict
+    assert candidates[0]["index"] == 1 and candidates[1]["index"] == 2 and candidates[3]["index"] == 7
+
+
+def test_renumber_cited_subset_keeps_object_refs_and_drops_out_of_range() -> None:
+    from sidecar.rag.chat_support import renumber_cited_subset
+
+    candidates = [
+        {"index": 1, "file_path": "Notes/a.md"},
+        {"index": "O1", "file_path": "Notes/obj.md", "source_type": "object", "object_id": "obj-1"},
+        {"index": 4, "file_path": "Notes/d.md"},
+        {"index": 6, "file_path": "", "url": "https://example.com/6", "source_type": "web"},
+    ]
+    body, final_cites, suggestions = renumber_cited_subset(
+        '对象[O1]结合原文[4]与网页[6]，幻觉【9】消失。\nSUGGESTIONS_JSON:["追问 [4] 细节"]',
+        candidates,
+    )
+
+    assert body == "对象[O1]结合原文[1]与网页[2]，幻觉消失。"
+    assert [c["index"] for c in final_cites] == ["O1", 1, 2]
+    assert final_cites[0]["object_id"] == "obj-1"
+    assert final_cites[1]["file_path"] == "Notes/d.md"
+    assert final_cites[2]["url"] == "https://example.com/6"
+    assert suggestions == ["追问 [1] 细节"]
+
+
+def test_renumber_cited_subset_handles_candidates_without_indexes() -> None:
+    from sidecar.rag.chat_support import renumber_cited_subset
+
+    body, final_cites, suggestions = renumber_cited_subset("无编号引用", [{"file_path": "Notes/a.md"}])
+    assert body == "无编号引用"
+    assert final_cites == [{"file_path": "Notes/a.md"}]
+    assert suggestions == []

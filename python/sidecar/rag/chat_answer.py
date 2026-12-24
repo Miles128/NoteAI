@@ -11,6 +11,7 @@ from pathlib import Path
 from config import config
 from sidecar.rag import degrade_stats, rag_config
 from sidecar.rag.chat_stream import RagChatChunkBatcher
+from sidecar.rag.chat_support import renumber_cited_subset
 from sidecar.rag.question_shape import classify_question_shape
 from sidecar.rag.web_augment import (
     apply_deepseek_web_annotations,
@@ -204,10 +205,14 @@ def answer_without_retrieval(
                 for i, result in enumerate(web_results, 1)
                 if result.get("url")
             ]
-        answer = handler._normalize_citations(answer, citations)
-        body_text = handler._strip_suggestions_sentinel(answer)[0]
-        citations = handler._cited_sources(body_text, citations)
-    return handler._finish_chat(question, answer, citations=citations, answer_prefix=answer_prefix)
+    body_text, final_cites, new_suggestions = renumber_cited_subset(answer, citations if intent == "web" else [])
+    return handler._finish_chat(
+        question,
+        body_text,
+        citations=final_cites,
+        answer_prefix=answer_prefix,
+        suggestions=new_suggestions,
+    )
 
 
 def _mark_web_search_degraded(retrieval_debug: dict | None) -> None:
@@ -638,13 +643,12 @@ def answer_with_rag(
             if native_citations:
                 citations.extend(native_citations)
 
-    # 先归一化引用写法【1】/ [1,2] → [1][2]，再在去掉追问哨兵的正文里筛选实际被引来源；
-    # 否则全角引用会被漏掉，或哨兵追问里的 [n] 把未引用来源误拉进列表。
-    answer = handler._normalize_citations(answer, citations)
-    body_text = handler._strip_suggestions_sentinel(answer)[0]
+    # 归一化引用写法、在剥离哨兵后的正文里筛出实际引用，并对最终子集连续重编为 [1..K]。
+    body_text, final_cites, new_suggestions = renumber_cited_subset(answer, citations)
     return handler._finish_chat(
         question,
-        answer,
-        citations=handler._cited_sources(body_text, citations),
+        body_text,
+        citations=final_cites,
         answer_prefix=answer_prefix,
+        suggestions=new_suggestions,
     )

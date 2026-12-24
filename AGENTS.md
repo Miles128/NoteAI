@@ -66,7 +66,7 @@ uv run pytest                     # 运行测试
 
 ```bash
 uv sync --extra dev --extra rag --extra ingest   # 安装依赖
-uv run pytest                     # 运行全部测试（当前 120 单元 + 2 集成测试模块；CI 另带 --cov 覆盖率门禁）
+uv run pytest                     # 运行全部测试（当前 121 单元 + 2 集成测试模块；CI 另带 --cov 覆盖率门禁）
 uv run pytest --cov --cov-report=term  # CI 同款覆盖率门禁路径（fail_under=68，较慢）
 uv run python run.py              # 启动 Tauri dev 模式（检查依赖 + cargo tauri dev）
 ```
@@ -128,6 +128,7 @@ Tauri v2 shell (src-tauri/)
 - **命题层**：已随 C2b 彻底下线（不写 Claim/Evidence 表，SQLite 也不再有这两张表）。语义工作台当前只有 3 个真实分类：`objects`（实体与概念，列表栏内可切实体/概念二级）、`quality`（实体质量）、`links`（双向链接）；旧 localStorage 里的 `claims`/`conflicts`/`brief` 等已下线分类值会被前端过滤。
 - **归档目录**（`docs/archive/`）：一次性迁移脚本（`docs/archive/scripts/`）与过期的分析文档统一归档于此，ruff/mypy 已排除该目录。
 - **RAG 端点**除 LLM 信号量外无额外速率限制。错误冷却文件 `.noteai/rag_index/error_state.json` 已按 E1 分级（提案 E1 已落地）：**仅 HTTP 401/403、配额/余额或明确鉴权失败写 60s 冷却**（`RagHandler._AUTH_COOLDOWN_SECONDS = 60`）；网络超时、连接重置、5xx、429 限流与本地检索异常不写全局冷却；冷却带 `fp`（`api_base + model_name + api_key 摘要` 哈希），改 Key/Base/模型或 60s 到期立即失效（旧无 `fp` 文件自动清理）；前端冷却错误带「立即重试」按钮（`force_retry: true` 跳过并删除冷却）。`rag_error_cooldown_seconds` 字段仅为配置兼容保留。
+- **AI 改写链路（`llm_rewrite`）**：`llm_rewrite_stream` 只把去掉 frontmatter 的 `body` 送 `LLM_REWRITE_PROMPT`，prompt 明确要求**不输出 YAML frontmatter**（元数据由系统合并）；`llm_rewrite_apply` 必须再对 `rewritten_text` 调 `parse_frontmatter` 剥离模型可能带出的 frontmatter，并用 `write_frontmatter(meta or None, rewritten_body)` 合并磁盘最新 `fm`（禁止手拼 `yaml.dump` 导致 `---\n{}\n---` 或双 frontmatter），返回 `content` 供前端同步 `TiptapEditor.originalContent`。`read_file_raw` 的 `content` 是 **base64**（前端用 `window.b64DecodeUtf8` 解码，diff 左栏还需剥掉 frontmatter 再与纯正文对比）。
 - **i18n 键门禁**：`window.t` / `_tr` 调用找不到键时原样返回键字符串（`i18n.ts`）。新增 `window.t('a.b')` / `_tr('a.b', ...)` 字面量键或 `data-i18n*` 属性键，必须同时写进 `webui/locales/zh-CN.json` 和 `en.json`（中英文扁平键集合必须相等），`tests/unit/test_i18n_keys.py` 在 CI 强制；禁止把 HTML 片段当文案交给自动 i18n 替换（曾把 `<div class="tiptap-deferred-mount">` 替换成截断伪键）。`set -e` 脚本里做信息型 `grep` 检查记得加 `|| true`，避免无匹配返回码 1 中断构建/测试链。
 
 ## 6. 项目记忆
@@ -135,7 +136,7 @@ Tauri v2 shell (src-tauri/)
 - **`webui/js/`**：TypeScript 源码，esbuild 打包（`scripts/build-webui.mjs` → `webui/dist/`）；模块以 IIFE 挂载 `window.*`，无虚拟 DOM。状态在 `window.AppState` 与 `window.state`。`main.mjs` 是打包入口，经动态 import 控制模块加载顺序；`tsc --noEmit`（`webui/js/tsconfig.json`）做类型检查。
 - **右侧检查器**（`webui/js/inspector.ts` + `webui/index.html`）：DOM 上是 **3 个物理 Tab**（`data-inspector-tab`）：`ai`（AI 对话，面板内部切换「知识库问答 / CLI Agent」子模式）、`properties`（文件属性，含 `tags` 标签 chip 展示与行内编辑，走 `save_file_content` 的 `frontmatter_patch`）、`relations`（上半区反向链接，下半区「语义」区块展示当前笔记的实体/概念/关系三元组）。点击语义 chip 经 `SemanticWorkbenchModule.openObject(kind, id)` 打开工作台详情；关系两端 kind 以后端 `note_semantic_context` 返回的 `source_kind`/`target_kind` 为准，禁止再写死 entity→concept。
 - **Tauri sidecar**：配置在 `src-tauri/tauri.conf.json`。Python 二进制通过 `python/main.py` → `sidecar.server.main()` 解析。
-- **测试覆盖**：当前 120 个单元测试模块（`tests/unit/test_*.py`）+ 2 个集成测试模块（`tests/integration/test_*.py`）。CI `python-test` 跑 `pytest --cov --cov-report=term` 并执行 `pyproject.toml` 的覆盖率下限（`fail_under=68`，基线实测约 70%）；本地日常 `uv run pytest` 不带 `--cov`（约 20s），切勿把 `--cov` 放进 `addopts` 导致单跑部分文件误触全库下限。新增 RPC/契约/i18n 键/超时预算都有对应自动校验（见 §4/§5）。
+- **测试覆盖**：当前 121 个单元测试模块（`tests/unit/test_*.py`）+ 2 个集成测试模块（`tests/integration/test_*.py`）。CI `python-test` 跑 `pytest --cov --cov-report=term` 并执行 `pyproject.toml` 的覆盖率下限（`fail_under=68`，基线实测约 70%）；本地日常 `uv run pytest` 不带 `--cov`（约 20s），切勿把 `--cov` 放进 `addopts` 导致单跑部分文件误触全库下限。新增 RPC/契约/i18n 键/超时预算都有对应自动校验（见 §4/§5）。
 - **Prompts**：`prompts/yaml/*.yaml` 是单一事实来源；`prompts/__init__.py` 经 `prompts/loader.py` 在导入时解析常量。
 - **RAG 离线评测**：`scripts/rag_eval.py --fixture <yaml> --workspace <path>` 跑真实检索并输出 recall@k / MRR / 命中率；`--json-out` 存报告，`--baseline <report.json>` 与基线对比（默认允许下降 0.05，`--max-drop` 可调），`--min-recall` / `--min-mrr` / `--min-hit-rate` 卡绝对下限，任一不达标 exit 1。fixture 样例见 `tests/fixtures/rag_eval_queries.example.yaml`；`--check` 只校验结构（配合 `--workspace` 还会校验 gold 路径是否仍存在，CI 走这一步）。
 - **语义图谱导出**：`export_semantic_graph` RPC 把前端快照写入工作区 `graph-exports/`（SVG / PNG），只写导出目录，不触碰 `Notes/` 与语义库。

@@ -1,6 +1,6 @@
 # NoteAI PRD — AI 原生个人知识库
 
-**版本**：v4.4.15（I1 阶段 1 RPC 入参 pydantic 校验落地）
+**版本**：v4.4.16（AI 改写双 frontmatter/base64 diff 缺陷修复）
 **日期**：2026-12-24
 **状态**：当前产品定义（唯一有效 PRD）
 
@@ -35,6 +35,8 @@
 > **2026-12-24 提案落地修订说明（v4.4.14）**：并入 G6 L-A（§7）：确认维持「链接后台自动确认、不进统一 Inbox」弱打扰方向，删除 `pending_items._PRIORITY` 的 `link`/`link_batch` 死键、`pending.ts` 不可达的链接卡片渲染/按钮/摘要分支与相关样式及 locale 键、`home.ts` 死 `links` 计数与 `tree.ts` 无调用方的 `togglePendingLinksPanel`；保留后台自动确认与语义工作台「双向链接」查看/确认/驳回入口。
 >
 > **2026-12-24 提案落地修订说明（v4.4.15）**：并入 I1 阶段 1（§3）：新增 `python/sidecar/rpc_schemas.py` 与 `RpcRouter` `params_model` 入参闸门，首批覆盖 `save_file_content`（含 `frontmatter_patch` 兼容）、`move_file`、`rag_chat`、`book_get`、`book_chapter`、`book_outline_save`、`book_generate_chapter`、`save_ui_config` 共 8 个高故障面方法；缺必填/空白串/错误类型在 handler 执行前返回 `INVALID_PARAMS`（零文件/任务副作用），`save_ui_config` 空 `{}` 正常通过且保留原有 `_coerce_*` 容错语义。I1 阶段 2 全量 IDL 代码生成暂缓；`scripts/sync_rpc_whitelist.py` 保持纯 stdlib。
+>
+> **2026-12-24 代码缺陷修复说明（v4.4.16）**：修复 AI 改写链路（§5）三处真实缺陷并修正 README 漂移：① `llm_rewrite.yaml` 原要求模型「输出包含 YAML frontmatter 的完整文档」，而 `_llm_rewrite_stream` 实际只送 `body`、`_llm_rewrite_apply` 又把磁盘 `fm` 直接拼在未剥离的模型输出前，导致双 frontmatter 块污染与空 frontmatter 写出 `---\n{}\n---`——现 prompt 对齐纯正文输入明确「不要输出 YAML frontmatter」，apply 端再防御剥离 `rewritten_text` 的 frontmatter 并用 `write_frontmatter` 合并非空原 `fm`（无 frontmatter 文件不注入 YAML 块），返回 `content`；② 前端 `rewrite.ts` diff 左栏原把 `readFileRaw` 的 base64 字符串直接 `marked.parse`（显示乱码），改为 `b64DecodeUtf8` 解码并剥离 frontmatter 与右栏正文同口径对比；③ 改写应用成功后同步 `TiptapEditor.originalContent` 为落盘 `content` 并清 `userEdited`，消除假未保存状态；README「流式改写选中段落」更正为「流式改写整篇正文（保留 frontmatter）」。
 
 ---
 
@@ -152,6 +154,7 @@ RAG 定位为知识问答的检索层；图谱可视化已实现，语义邻域�
 | 语义自动物化 | 抽取或合并后刷新实体/概念聚合页及受影响主题语义页，失败保留旧版 | P0（已实现；物化失败进 Inbox 未接线，见提案附录 7） |
 | 采集导入闭环 | 网页剪藏、PDF（文字层）/DOCX/DOC/PPTX/PPT/HTML/TXT、来源 URL/哈希去重、Raw 归档 | P0（已实现；不做 OCR） |
 | 对话引用与追问 | `[n]` 点击定位笔记行/小节，追问建议 chips | P0（已实现） |
+| AI 整篇正文改写 | 流式改写剥离 frontmatter 后的整篇正文，diff 对比确认后原子合并写回（保留磁盘原 frontmatter） | P1（已实现） |
 | 自动整理与统一 Inbox | 只读快照聚合 8 类事项；清理/自动确认/阈值移动在去重后台维护任务里跑；链接不进 Inbox | P1（已实现；G6 L-A 已落地） |
 | 回顾与输出（周报 / 主题简报） | 知识变化周报与主题简报（LLM 失败时输出结构化记录） | P1（已实现） |
 | 本地可靠性 | 工作区备份/恢复、笔记导出、存储占用与缓存清理、索引健康检查 | P1（已实现） |

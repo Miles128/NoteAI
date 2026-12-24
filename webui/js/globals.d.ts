@@ -1346,6 +1346,9 @@ declare global {
         TiptapEditor: {
             whenModulesReady?(timeoutMs?: number): Promise<boolean>;
             isActive?: boolean;
+            filePath?: string | null;
+            originalContent?: string;
+            userEdited?: boolean;
             instance?: {
                 commands: { setContent(html: string, emitUpdate?: boolean): void };
                 setEditable(editable: boolean): void;

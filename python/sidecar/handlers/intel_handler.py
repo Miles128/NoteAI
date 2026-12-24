@@ -1,7 +1,5 @@
 from pathlib import Path
 
-import yaml
-
 from sidecar.handlers.base import BaseHandler
 from utils.atomic_write import atomic_write_text
 
@@ -109,16 +107,14 @@ class IntelHandler(BaseHandler):
 
         try:
             original = full_path.read_text(encoding="utf-8")
-            from utils.text_utils import parse_frontmatter
+            from utils.text_utils import parse_frontmatter, write_frontmatter
 
             fm, _ = parse_frontmatter(original)
-            if fm is not None:
-                fm_str = yaml.dump(fm, allow_unicode=True, default_flow_style=False).strip()
-                final_text = f"---\n{fm_str}\n---\n\n{rewritten_text}"
-            else:
-                final_text = rewritten_text
+            _, rewritten_body = parse_frontmatter(rewritten_text)
+            meta = fm if isinstance(fm, dict) and fm else None
+            final_text = write_frontmatter(meta, rewritten_body)
             atomic_write_text(full_path, final_text)
-            return {"success": True, "message": "已保存"}
+            return {"success": True, "message": "已保存", "content": final_text}
         except Exception as e:
             return {"success": False, "message": f"保存失败: {str(e)}"}
 

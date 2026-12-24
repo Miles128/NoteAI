@@ -2,7 +2,7 @@
 
 > **文档性质**：本文是供产品负责人研究、取舍的方案提案集合，**不是生效需求文档**。
 > - 唯一生效 PRD 仍为 [`documents/PRD.md`](../documents/PRD.md)；仓库不新增第二份名为 `PRD.md` 的文件（CI `check_prd_single_source.py` 强制）。
-> - 本文件中的产品策略、新 UI 入口与交互取舍，**除下文已明确标注「已拍板并落地」的提案 A 三项决策外，其余均未修改产品代码**（B–I 及 G1/G2/G3 流式扣留/G4/G5/G6 等仍为待评审提案）。已判定为代码缺陷、安全缺口、打包断链、静态门禁或文档漂移的事项已单独修复并通过全量测试。
+> - 本文件中的产品策略、新 UI 入口与交互取舍，**凡标题或决策栏已勾选「已拍板并落地 / 已落地」的条目均已修改代码并同步并入 [`documents/PRD.md`](../documents/PRD.md)**（当前已落地：A 三项决策与工程配套 1–4、A2、G2、B1、C、D3+D1+G5、E1/E2/E3a、F2 PDF 文字层导入、G3、G4 T1、G6 L-A）。其余未勾选或标注「暂缓 / 不采纳」的条目仍为研究稿或明确不做项；每落地一批后正文中的「当前代码事实」快照描述保留提案评审时原貌或标注清理前状态，以 PRD 与代码为最终准绳。
 > - 评审方式：每个提案末尾有「决策栏」。确定采纳的方案，先把对应章节合并/改写进 `documents/PRD.md`（同时把状态从「提案」改为「当前需求」），再进入开发。
 >
 > **基线说明**：提案基于 2026-12-24 代码快照（分支 `feat/rag-web-chat-and-audit-fixes`）。代码行号引用以该分支修复后为准。
@@ -351,12 +351,12 @@
 
 `prompts/yaml/cli_agent.yaml` 的 `OPENCODE_WORKSPACE_PROMPT` 中两行硬编码 `AI产品经理之路` 示例，替换为通用结构示例（例如 `Notes/主题A/子主题B/术语手册.md` 或干脆使用运行时真实主题列表动态给一个本 vault 的实际主题示例——更聪明：`_topic_examples` 从 `Notes/` 取 1 个真实存在的相对路径填进 `{path_example}`，agent 拿到更接地气的路径示例）。推荐运行时真实路径示例（无真实文件时用通用占位），同时更新 `test_opencode_agent.py` 与 prompt 契约测试。
 
-### G6. 链接待办在统一 Inbox 的断档（前端有卡片，后端不产出）
+### G6. 链接待办在统一 Inbox 的断档（L-A 已拍板并落地）
 
 - 代码事实（已核查 `pending_items.py` 与 git 历史）：
   - `collect_pending_items()` 当前只产出 8 种 `type`：`topic`（主题归属待确认）、`lint`、`merge_candidate`（笔记合并候选）、`entity_quality`（实体质量）、`topic_merge_candidate`（主题合并候选）、`cascade_fail`（综述失败）、`convert_fail`（转换失败）、`ingest`（未完成的入库状态）。
   - `pending_items.py` 的 `_PRIORITY` 字典里仍留有 `"link": 3, "link_batch": 3` 两个优先级键，文件 docstring 旧版也写着聚合 links，但函数里**没有任何语句 append 或 extend `type == "link"` / `"link_batch"` 的元素**（本次已把 docstring 修正为真实现状）。
-  - 前端 `webui/js/pending.ts` 仍完整保留了 `item.type === 'link_batch'`（第 145 行附近，含「打开链接面板 / 全部确认」按钮）、`item.type === 'link'`（单条确认/拒绝按钮）、筛选下拉 `['link', 'pending.typeLink']` 以及 `confirm-link` / `reject-link` / `confirm-all-links` 点击处理——**这一整套链接卡片 UI 在当前后端数据下永远不会出现**（除非未来某接口直接投喂 `link` 类型数据）。
+  - （评审时快照，L-A 落地后已清理）前端 `webui/js/pending.ts` 曾完整保留 `item.type === 'link_batch'`（含「打开链接面板 / 全部确认」按钮）、`item.type === 'link'`（单条确认/拒绝按钮）、摘要 `['link', 'pending.typeLink']` 以及 `confirm-link` / `reject-link` / `confirm-all-links` 点击处理——这一整套链接卡片 UI 在后端数据下永远不会出现；L-A 已将其连同 `home.ts` 的 `summary.links` 死计数、`_PRIORITY` 死键与专用 CSS/locale 一并删除。
   - 链接建议当前的实际去向：后台维护任务 `_run_pending_maintenance` 调用 `pending_automation.auto_resolve_pending`，当 `pending_auto_enabled`（默认 True）开启时由 `_auto_confirm_links()` 在后台自动确认链接建议；此外语义工作台 `links`（双向链接）分类提供链接详情查看与状态操作（`get_semantic_workbench` tab=`links`、`update_semantic_relation_status` 管语义边，链接确认走 `confirm_link` / `reject_link`）。
   - PRD §7 与 README 一直写「Inbox 包含主题与链接待确认」，这与后端 `collect_pending_items` 的实际 8 类产出不符；本次 PRD §7 已改为如实描述。
 - **方案选项**：
@@ -370,7 +370,7 @@
 - [x] G3：流式哨兵尾部扣留 + `raw_decode` 修含 `]` 追问解析——两项均已落地
 - [x] G4：标签选 T1（冷启动 <20 篇取消共现门槛上限 5 个 + 导入补空 tags 保原 YAML + 属性 Tab tags 行内编辑）
 - [x] G5：OpenCode 示例改真实路径/通用占位：同意（已改为运行时真实笔记路径 + 通用占位）
-- [ ] G6：链接 Inbox 选 L-A（清理死卡片、维持自动确认）/ 选 L-B（恢复批量链接卡进 Inbox）
+- [x] G6：选 L-A（已落地：清理 `pending.ts`/`home.ts` 不可达链接卡片与计数分支、`_PRIORITY` 死键、无调用方的 `togglePendingLinksPanel` 及专用 CSS/locale；维持后台自动确认与语义工作台「双向链接」入口；`test_pending_items.py` 防回归）
 
 ---
 

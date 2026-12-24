@@ -1,7 +1,7 @@
 """Unified pending inbox snapshot: topic pending, lint, merge/topic-merge candidates, entity quality, failures, ingest.
 
-Link suggestions are auto-confirmed by background maintenance when pending_auto_enabled;
-link/link_batch card renderers in webui pending.ts remain for legacy payload compatibility.
+Link suggestions are auto-confirmed by background maintenance when pending_auto_enabled
+and are never emitted as Inbox items; link review remains in the semantic workbench links tab.
 """
 
 from __future__ import annotations
@@ -24,8 +24,6 @@ _PRIORITY = {
     "topic_merge_candidate": 2,
     "entity_quality": 2,
     "topic": 3,
-    "link": 3,
-    "link_batch": 3,
 }
 
 _MAINTENANCE_LOCK = threading.Lock()

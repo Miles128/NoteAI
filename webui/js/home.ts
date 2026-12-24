@@ -61,7 +61,6 @@ function summarizePending(result: PendingPayload | null | undefined): PendingSum
     return {
         count: items.length + cascade.length + convert.length + lintTotal,
         topics: items.filter(function(x: PendingItem) { return x.kind === 'topic' || x.type === 'topic'; }).length,
-        links: items.filter(function(x: PendingItem) { return x.kind === 'link' || x.type === 'link'; }).length,
         cascade: cascade.length,
         convert: convert.length,
         lint: lintTotal
@@ -77,7 +76,6 @@ function renderPending(summary: PendingSummary | null) {
     }
     var rows: Array<[string, number]> = [];
     if (summary.topics) rows.push([window.t('pending.typeTopic'), summary.topics]);
-    if (summary.links) rows.push([window.t('pending.typeLink'), summary.links]);
     if (summary.cascade) rows.push([window.t('pending.typeCascade'), summary.cascade]);
     if (summary.convert) rows.push([window.t('pending.typeConvert'), summary.convert]);
     if (summary.lint) rows.push([window.t('pending.typeLint'), summary.lint]);

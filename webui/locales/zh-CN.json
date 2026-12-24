@@ -196,9 +196,6 @@
     "customTopicPlaceholder": "自定义主题...",
     "selectTopic": "选择主题...",
     "typeTopic": "主题确认",
-    "typeLink": "链接确认",
-    "linkBatchSummary": "{count} 条待确认链接",
-    "openLinksPanel": "打开链接面板",
     "typeLint": "健康检查",
     "typeCascade": "综述失败",
     "typeConvert": "转换失败",
@@ -234,8 +231,6 @@
     "mergeConfirm": "是否创建一篇新的整合笔记？原笔记不会修改。",
     "mergeTitlePrompt": "请输入整合笔记标题",
     "mergeDone": "整合笔记已创建",
-    "confirmLink": "确认链接",
-    "rejectLink": "拒绝",
     "operationFailed": "操作失败",
     "todoBadge": "待办事项 ({count})",
     "todoBadgeEmpty": "待办事项"

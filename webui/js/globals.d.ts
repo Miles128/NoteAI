@@ -584,7 +584,6 @@ declare global {
     interface PendingSummary {
         count: number;
         topics: number;
-        links: number;
         cascade: number;
         convert: number;
         lint: number;
@@ -616,9 +615,6 @@ declare global {
         error?: string;
         count?: number;
         reason?: string;
-        source?: string;
-        target?: string;
-        context?: string;
     }
 
     interface PendingViewPayload {
@@ -635,8 +631,6 @@ declare global {
         idx: number;
         filePath: string;
         relatedFile: string;
-        source: string;
-        target: string;
         topic: string;
         currentTopic: string;
         files: string[];
@@ -1399,7 +1393,6 @@ declare global {
         semanticGraphToggleScopeFilter(force?: boolean): void;
         semanticGraphToggleExportMenu(force?: boolean): void;
         showTreeContextMenu(e: MouseEvent, itemEl: HTMLElement): void;
-        togglePendingLinksPanel(force?: boolean): void;
         switchGraphMode(mode: string): void;
         ToastModule: {
             error(message: string): void;

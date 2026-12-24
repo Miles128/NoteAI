@@ -142,10 +142,6 @@ function renderPendingList(items: PendingViewItem[], listEl: HTMLElement) {
     items.forEach(function(item: PendingViewItem, idx: number) {
         if (item.type === 'topic') {
             html += renderPendingTopicItem(item, idx);
-        } else if (item.type === 'link_batch') {
-            html += renderPendingLinkBatchItem(item, idx);
-        } else if (item.type === 'link') {
-            html += renderPendingLinkItem(item, idx);
         } else if (item.type === 'lint') {
             html += renderPendingInfoItem(item, idx, 'lint');
         } else if (item.type === 'cascade_fail') {
@@ -171,7 +167,7 @@ function renderPendingSummary(summary: Record<string, number>) {
     var rows: Array<[string, string]> = [
         ['ingest', 'pending.typeIngest'], ['cascade_fail', 'pending.typeCascade'],
         ['convert_fail', 'pending.typeConvert'], ['topic', 'pending.typeTopic'],
-        ['link', 'pending.typeLink'], ['lint', 'pending.typeLint'],
+        ['lint', 'pending.typeLint'],
         ['merge_candidate', 'pending.typeMergeCandidate'],
         ['topic_merge_candidate', 'pending.typeTopicMergeCandidate'],
         ['entity_quality', 'pending.typeEntityQuality']
@@ -204,39 +200,6 @@ function renderPendingTopicItem(item: PendingViewItem, idx: number) {
     html += '<button class="pending-assign-btn" data-action="resolve-topic">' + window.t('common.confirm') + '</button>';
     html += '</div>';
 
-    html += '</div>';
-    return html;
-}
-
-function renderPendingLinkBatchItem(item: PendingViewItem, idx: number) {
-    var count = item.count || 0;
-    var message = item.message || window.t('pending.linkBatchSummary', { count: count });
-    var html = '<div class="pending-item pending-item-info" data-pending-idx="' + idx + '">';
-    html += '<span class="pending-item-type type-link">' + window.t('pending.typeLink') + '</span>';
-    html += '<div class="pending-item-title">' + window.escapeHtml(message) + '</div>';
-    html += '<div class="pending-item-actions">';
-    html += '<button data-action="open-links-panel">' + window.t('pending.openLinksPanel') + '</button>';
-    html += '<button data-action="confirm-all-links">' + window.t('links.confirmAllBtn') + '</button>';
-    html += '</div>';
-    html += '</div>';
-    return html;
-}
-
-function renderPendingLinkItem(item: PendingViewItem, idx: number) {
-    var source = window.escapeHtml(item.source || '');
-    var target = window.escapeHtml(item.target || '');
-    var context = window.escapeHtml(item.context || '');
-
-    var html = '<div class="pending-item" data-pending-idx="' + idx + '" data-source="' + encodeURIComponent(item.source || '') + '" data-target="' + encodeURIComponent(item.target || '') + '">';
-    html += '<span class="pending-item-type type-link">' + window.t('pending.typeLink') + '</span>';
-    html += '<div class="pending-item-title">' + source + ' → ' + target + '</div>';
-    if (context) {
-        html += '<div class="pending-item-path">' + context + '</div>';
-    }
-    html += '<div class="pending-item-actions">';
-    html += '<button data-action="confirm-link">' + window.t('pending.confirmLink') + '</button>';
-    html += '<button class="btn-reject" data-action="reject-link">' + window.t('pending.rejectLink') + '</button>';
-    html += '</div>';
     html += '</div>';
     return html;
 }
@@ -317,8 +280,6 @@ function _findPendingItem(el: Element): PendingItemInfo | null {
         idx: parseInt(item.getAttribute('data-pending-idx') || '', 10),
         filePath: decodeURIComponent(item.getAttribute('data-file') || ''),
         relatedFile: decodeURIComponent(item.getAttribute('data-related-file') || ''),
-        source: decodeURIComponent(item.getAttribute('data-source') || ''),
-        target: decodeURIComponent(item.getAttribute('data-target') || ''),
         topic: decodeURIComponent(item.getAttribute('data-topic') || ''),
         currentTopic: decodeURIComponent(item.getAttribute('data-current-topic') || ''),
         files: JSON.parse(decodeURIComponent(item.getAttribute('data-files') || '%5B%5D')),
@@ -370,16 +331,6 @@ function _handlePendingClick(e: MouseEvent) {
         reviewMergeGroup(info);
     } else if (action === 'review-topic-merge') {
         reviewTopicMerge(info);
-    } else if (action === 'confirm-link') {
-        confirmPendingLink(info.source, info.target, info.idx);
-    } else if (action === 'open-links-panel') {
-        if (typeof window.togglePendingLinksPanel === 'function') {
-            window.togglePendingLinksPanel(true);
-        }
-    } else if (action === 'confirm-all-links') {
-        confirmAllPendingLinks(info.idx);
-    } else if (action === 'reject-link') {
-        rejectPendingLink(info.source, info.target, info.idx);
     } else if (action === 'retry-item') {
         retryPendingItem(info);
     } else if (action === 'dismiss-item') {
@@ -545,51 +496,6 @@ function resolvePendingTopicItem(filePath: string, topic: string, idx: number) {
         }
     }).catch(function(e) {
         console.warn('[PendingView] resolve topic failed:', e);
-        loadPendingItems();
-    });
-}
-
-function confirmPendingLink(fromPath: string, toPath: string, idx: number) {
-    if (!window.api || !window.api.confirmLink) return;
-    window.api.confirmLink(fromPath, toPath).then(function(result) {
-        if (result && result.success) {
-            removePendingItem(idx);
-        } else {
-            var msg = (result && result.message) ? result.message : window.t('pending.operationFailed');
-            window.updateStatus(msg);
-            loadPendingItems();
-        }
-    }).catch(function(e) {
-        console.warn('[PendingView] confirm link failed:', e);
-        loadPendingItems();
-    });
-}
-
-function confirmAllPendingLinks(idx: number) {
-    if (!window.api || !window.api.confirmAllLinks) return;
-    window.api.confirmAllLinks().then(function(result) {
-        if (result && result.success) {
-            removePendingItem(idx);
-            refreshPendingBtnState();
-        } else {
-            loadPendingItems();
-        }
-    }).catch(function(e) {
-        console.warn('[PendingView] confirm all links failed:', e);
-        loadPendingItems();
-    });
-}
-
-function rejectPendingLink(fromPath: string, toPath: string, idx: number) {
-    if (!window.api || !window.api.rejectLink) return;
-    window.api.rejectLink(fromPath, toPath).then(function(result) {
-        if (result && result.success) {
-            removePendingItem(idx);
-        } else {
-            loadPendingItems();
-        }
-    }).catch(function(e) {
-        console.warn('[PendingView] reject link failed:', e);
         loadPendingItems();
     });
 }

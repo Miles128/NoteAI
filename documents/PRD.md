@@ -1,6 +1,6 @@
 # NoteAI PRD — AI 原生个人知识库
 
-**版本**：v4.4.8（E2 保存与测连解耦、显式清 Key 与测试隔离落地）
+**版本**：v4.4.14（G6 L-A Inbox 链接死分支清理落地）
 **日期**：2026-12-24
 **状态**：当前产品定义（唯一有效 PRD）
 
@@ -15,6 +15,24 @@
 > **2026-12-24 A2 / G2 修订说明（v4.4.4）**：追加并入 A2 与 G2 两项推荐选项（详见 §8、§12.7 与提案 A/G2 记录）：① 联网开关开启后按 A2 只在强时效词、`gap` 题型、无本地可引原文或本地最高 `score` < `hyde_threshold` 时触发联网，本地命中良好时客户端零 HTTP 且原生不声明 `tools`；② 展示层经 `renumber_cited_subset` 把最终引用子集按首现顺序单次正则映射连续重编为 `[1..K]`（`O1` 等保留，追问同步映射/去未引旧号，角标与卡片严格对应无跳号）。
 >
 > **2026-12-24 PDF 导入修订说明（v4.4.5）**：按负责人拍板恢复 **PDF → Markdown 导入**（提案 F2），选开源 MIT 方案 **`pdfplumber`**（底层 `pdfminer.six` MIT，无 torch/模型下载、不依赖 AGPL PyMuPDF）：只提取内嵌文字层与表格线框，按字号层级输出 `##/###` 标题、GFM 表格、`> 第 N 页` 分页锚点，合并中英文折行并去页边页码；**不做 OCR**，整本无有效文字层抛 `ScannedPdfError` 进 Inbox `convert_fail` 且不在 `Notes/` 产空白笔记；`source`/`source_sha256` 幂等与 `Raw/` 原件归档沿用现有转换闭环；不恢复内置 pdf.js 阅读器，预览以只读 Markdown 渲染提取结果。
+>
+> **2026-12-24 提案落地修订说明（v4.4.6）**：并入 B1（§12）：L1 用户画像在 设置 → 知识问答 提供编辑卡片（`get_user_profile`/`save_user_profile` RPC，0600 原子写入，上限 4000 字），以 `{profile_section}` 独立槽位注入 `RAG_CHAT_PROMPT`（参考资料之外），不再混入对话历史。
+>
+> **2026-12-24 提案落地修订说明（v4.4.7）**：并入 E1（§8）：RAG 错误冷却分级，仅 401/403 鉴权与配额/余额失败写 60s 冷却（记录 Key 指纹），非鉴权错误不冷却；修改 `api_key`/`api_base`/`model_name` 立即失效旧冷却；`force_retry` 跳过冷却，前端错误气泡提供「立即重试」。
+>
+> **2026-12-24 提案落地修订说明（v4.4.8）**：并入 E2（§4/§11）：`_save_api_config` 保存与测连解耦（仅本地校验并夹取 `max_tokens`，不再自动发起网络测连），新增显式「测试连接」与「清除 Key」（`clear_api_key` 删除凭据不复活）及 `api_key_source` 来源提示；测试全局隔离真实凭据与配置文件路径，修复实例级 `save` patch 泄漏与 `api_key` 误写 `api_config.json` 问题。
+>
+> **2026-12-24 提案落地修订说明（v4.4.9）**：并入 E3a（§8/§12）：回答气泡支持「存为笔记」写入 `Notes/知识问答/`（frontmatter `type: qa_archive`、`origin: assistant`），chunk 标记 `doc_kind="qa_archive"`；`retriever.retrieve` 默认排除问答存档（`include_qa_archive=False`），问答显式开启 `include_qa` 才回引，防止 AI 回答自我回灌回音壁。
+>
+> **2026-12-24 提案落地修订说明（v4.4.10）**：并入 C（§13）：书库支持单章重写（覆盖前备份旧稿至 `.noteai/book_backups/{book_id}/` 后原子替换，空稿拒写，失败标 `failed` 并记 `failed_items` 可重跑）、生成中拒绝改大纲、大纲增删/排序/改题编辑保存（保留已写章状态与 id，同步已写章 frontmatter，移除章文件归档备份而非物理删除）与 AI 重规划二次确认。
+>
+> **2026-12-24 提案落地修订说明（v4.4.11）**：并入 D3+D1+G5（§9/CLI Agent）：CLI 工作区参数经 `resolve_workspace_within_vault` 强约束在当前 vault 内；macOS 非原生沙箱 Agent 经 `sandbox-exec` 外层写沙箱运行（仅放行工作区写权限，`sandbox_enforced` 下发前端并在降级时系统消息明示）；OpenCode 上下文示例路径改为运行时真实笔记路径 + 通用占位。
+>
+> **2026-12-24 提案落地修订说明（v4.4.12）**：并入 G3（§8）：`RagChatChunkBatcher` 支持 `hold_sentinel=True`（`answer_with_rag` 启用），流式输出行首 `\nSUGGESTIONS_JSON:` 哨兵先行扣留不推送 UI，确认后截断尾部追问 JSON；流结束未确认哨兵残余尾部在 `flush()` 放出避免丢正文，完整 `answer` 解析不受影响。
+>
+> **2026-12-24 提案落地修订说明（v4.4.13）**：并入 G4 T1（§12.1）：标签冷启动（工作区 Markdown 文件名 `<20`）取消跨文件共现门槛、归一化去重最多 5 个；MD 导入缺空 `tags` 时按原文件名补标签且保留原 YAML 其余行不动；检查器「属性」Tab 支持行内编辑 `tags`（经 `save_file_content` 的 `frontmatter_patch` 仅合并 `tags` 键）。
+>
+> **2026-12-24 提案落地修订说明（v4.4.14）**：并入 G6 L-A（§7）：确认维持「链接后台自动确认、不进统一 Inbox」弱打扰方向，删除 `pending_items._PRIORITY` 的 `link`/`link_batch` 死键、`pending.ts` 不可达的链接卡片渲染/按钮/摘要分支与相关样式及 locale 键、`home.ts` 死 `links` 计数与 `tree.ts` 无调用方的 `togglePendingLinksPanel`；保留后台自动确认与语义工作台「双向链接」查看/确认/驳回入口。
 
 ---
 
@@ -131,7 +149,7 @@ RAG 定位为知识问答的检索层；图谱可视化已实现，语义邻域�
 | 语义自动物化 | 抽取或合并后刷新实体/概念聚合页及受影响主题语义页，失败保留旧版 | P0（已实现；物化失败进 Inbox 未接线，见提案附录 7） |
 | 采集导入闭环 | 网页剪藏、PDF（文字层）/DOCX/DOC/PPTX/PPT/HTML/TXT、来源 URL/哈希去重、Raw 归档 | P0（已实现；不做 OCR） |
 | 对话引用与追问 | `[n]` 点击定位笔记行/小节，追问建议 chips | P0（已实现） |
-| 自动整理与统一 Inbox | 只读快照聚合 8 类事项；清理/自动确认/阈值移动在去重后台维护任务里跑 | P1（Inbox 主体已实现；链接卡片产出断档见提案 G6） |
+| 自动整理与统一 Inbox | 只读快照聚合 8 类事项；清理/自动确认/阈值移动在去重后台维护任务里跑；链接不进 Inbox | P1（已实现；G6 L-A 已落地） |
 | 回顾与输出（周报 / 主题简报） | 知识变化周报与主题简报（LLM 失败时输出结构化记录） | P1（已实现） |
 | 本地可靠性 | 工作区备份/恢复、笔记导出、存储占用与缓存清理、索引健康检查 | P1（已实现） |
 | 20 题主题黄金集与 Claim 黄金评测 | 产品赌注「10 分钟搞清主题」需黄金集验证；原 Claim 门禁评测随 C2b 下线 | 主题黄金集待建/验收（§1.1 前提）；Claim 评测已下线 |
@@ -230,7 +248,7 @@ RAG 定位为知识问答的检索层；图谱可视化已实现，语义邻域�
 
 **链接建议与 Inbox 的现状（重要边界）**：
 
-- 代码当前**不产出** `link` / `link_batch` 类型的 Inbox 项。前端 `pending.ts` 仍保留这两类卡片的渲染与按钮分支（以及 `_PRIORITY` 里两个对应键），属当前不会命中的兼容分支；保留清理或恢复产出由提案 G6 决策。
+- 代码**不产出** `link` / `link_batch` 类型的 Inbox 项（G6 L-A 已落地）：`pending_items._PRIORITY` 只含上述 8 类真实类型键，前端 `pending.ts` 与 `home.ts` 已无链接卡片/链接计数分支及相关 locale 键（`test_pending_items.py` 防回归锁定）。链接不在 Inbox 展示，也不在首页待办按链接计数。
 - 链接建议的实际处理路径是：后台维护任务中的 `pending_automation.auto_resolve_pending` 在 `pending_auto_enabled`（默认 True）开启时执行 `_auto_confirm_links()` 批量自动确认；语义工作台「双向链接」分类与工作台链接详情也可查看/处理链接。弱启发式补链与 `_SEMANTIC_SHARE_MIN`（=6）门槛继续遵守 AGENTS §7 的历史反爆炸规则（不要把共享标签/邻居传播等弱边挂回）。
 
 每项携带稳定类型、优先级和可执行动作。首页、Inbox 与标题栏的状态查询必须是**只读快照**：`_get_all_pending` 同步阶段只读 `collect_pending_items` 与主题候选标签，**不得在快照 RPC 里同步执行全库断链修复、文件移动或索引重建**。清理、错位阈值自动移动与自动确认由 `schedule_pending_maintenance` 触发的去重后台任务（`pending_maintenance`）执行；大工作区中状态 RPC 应在 2 秒内返回。后台请求失败必须在对应界面转成可理解的状态提示，不得产生全局未处理 Promise rejection。

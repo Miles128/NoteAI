@@ -895,11 +895,6 @@ window.toggleGraphPanel = function() {
         }
         if (window.ViewMode && window.ViewMode.sync) window.ViewMode.sync();
 };
-window.togglePendingLinksPanel = function() {
-    if (window.SemanticWorkbenchModule && window.SemanticWorkbenchModule.show) {
-        window.SemanticWorkbenchModule.show('links');
-    }
-};
 window.loadRelationGraphData = function() {
     var isSemantic = (window.AppState && window.AppState.graphMode === 'semantic') || false;
     if (isSemantic) {

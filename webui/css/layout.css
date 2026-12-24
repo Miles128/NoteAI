@@ -2924,11 +2924,6 @@ body.ai-panel-page-open #note-list-resizer {
     color: #4A90D9;
 }
 
-.pending-item-type.type-link {
-    background: rgba(80, 180, 100, 0.12);
-    color: #50B464;
-}
-
 .pending-lint-run-btn {
     margin-left: auto;
     font-size: 12px;

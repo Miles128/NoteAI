@@ -6,6 +6,7 @@ import threading
 import time
 from concurrent.futures import Future
 from concurrent.futures import TimeoutError as FutureTimeoutError
+from dataclasses import dataclass
 from pathlib import Path
 
 from config import config
@@ -233,64 +234,25 @@ def _note_injection_failure(retrieval_debug: dict | None, channel: str, error: E
     log_exception(f"[rag/{channel}] injection failed", error, level="warning", logger=logger)
 
 
-def answer_with_rag(
-    handler,
-    params,
+@dataclass
+class ContextBlocks:
+    context: str
+    citations: list[dict]
+    context_parts: list[str]
+    object_parts: list[str]
+    relation_parts: list[str]
+    path_parts: list[str]
+    overview_parts: list[str]
+    graph_parts: list[str]
+    skeleton_parts: list[str]
+
+
+def _collect_object_and_relations(
+    retrieval_debug: dict | None,
     question: str,
-    compressed_history: str,
-    *,
-    intent: str = "workspace",
-    answer_prefix: str = "",
-) -> dict:
-    cls = type(handler)
-    from prompts import (
-        RAG_CHAT_PROFILE_SECTION,
-        RAG_CHAT_PROMPT,
-        RAG_CHAT_WEB_RULE_CLIENT,
-        RAG_CHAT_WEB_RULE_NATIVE,
-    )
-    from sidecar.rag.retriever import retrieve as vector_retrieve
-    from utils.llm_utils import APIConfigError, call_llm_raw_stream
-
-    topics = params.get("topics") or None
-    tags = params.get("tags") or None
-    current_file = params.get("current_file") or ""
-
-    # 联网 AI 搜索开关开启时（默认关闭）按需补联网（A2）：先检索本地证据，确认需要联网再
-    # 声明 DeepSeek 原生工具或发起客户端抓取——本地命中良好时不外发搜索词、不声明联网工具。
-    # 划词「问知识库」仍保持纯本地证据。
-    allow_web = not params.get("selection_lookup") and rag_config.web_search_enabled()
-
-    retrieval_debug: dict | None = None
-    hyde_enabled_flag = False
-    hyde_query: str | None = None
-    try:
-        # Session-only topic anchoring: append anchor terms from early
-        # turns as extra retrieval keywords (original query kept intact).
-        anchors = cls._session_topic_anchors(params.get("history"))
-        retrieval_query = f"{question} {' '.join(anchors)}" if anchors else question
-        include_qa = bool(params.get("include_qa_archive"))
-        retrieve_kwargs: dict = {"topics": topics, "tags": tags, "current_file": current_file}
-        if include_qa:
-            retrieve_kwargs["include_qa_archive"] = True
-        retrieval = vector_retrieve(retrieval_query, **retrieve_kwargs)
-        search_results = filter_qa_archive(retrieval.get("results") or [], include_qa_archive=include_qa)
-        retrieval_debug = dict(retrieval.get("retrieval_debug") or {})
-        if anchors:
-            retrieval_debug["anchor_terms"] = anchors
-        hyde_enabled_flag = bool(retrieval_debug.get("hyde_enabled"))
-        hyde_query = retrieval_debug.get("hyde_query")
-    except Exception as e:
-        cls._record_error(f"检索失败: {e}")
-        return handler._fail_rag(f"检索失败: {e}")
-
-    context_parts: list[str] = []
-    citations: list[dict] = []
-    seen_paths: set[str] = set()
-
-    # Object-layer injection: extracted entities/concepts (with descriptions)
-    # ground the answer in the knowledge base's structured objects.
-    # Best-effort — a missing or broken semantic DB yields no object items.
+    topics: list[str] | None,
+    tags: list[str] | None,
+) -> tuple[list[dict], list[dict], list[dict]]:
     object_items: list[dict] = []
     try:
         from sidecar.rag.object_context import retrieve_object_context
@@ -299,8 +261,6 @@ def answer_with_rag(
     except Exception as e:
         _note_injection_failure(retrieval_debug, "object_context", e)
 
-    # 关系证据：从命中对象出发取 1 跳类型化关系（排除 MENTIONED_IN 结构边）。
-    # 与对象层同属结构化语义证据，随 rag_semantic_objects_v2 一起启停。
     relation_items: list[dict] = []
     if bool(getattr(config, "rag_semantic_objects_v2", True)) and object_items:
         try:
@@ -310,7 +270,6 @@ def answer_with_rag(
         except Exception as e:
             _note_injection_failure(retrieval_debug, "relation_context", e)
 
-    # 关系路径：从同一批焦点对象出发的 2 跳串联（A→B→C），默认关闭。
     path_items: list[dict] = []
     if bool(getattr(config, "rag_relation_paths", False)) and object_items:
         try:
@@ -319,26 +278,10 @@ def answer_with_rag(
             path_items = retrieve_relation_paths(config.workspace_path, object_items)
         except Exception as e:
             _note_injection_failure(retrieval_debug, "relation_paths", e)
+    return object_items, relation_items, path_items
 
-    question_shape = classify_question_shape(question)
-    web_future = None
-    web_deadline: float | None = None
-    web_cancel: threading.Event | None = None
-    native_web = False
-    if allow_web and should_supplement_web(
-        question,
-        search_results,
-        question_shape=question_shape,
-        weak_score_threshold=rag_config.hyde_threshold(),
-    ):
-        if rag_config.deepseek_web_search_available():
-            native_web = True
-        else:
-            web_deadline = time.monotonic() + rag_config.web_search_timeout_seconds()
-            web_cancel = threading.Event()
-            web_future = _start_web_search(question, deadline=web_deadline, cancel_event=web_cancel)
 
-    # 主题全景：仅全局性提问注入，避免单点问题被主题清单淹没。
+def _collect_topic_overview(retrieval_debug: dict | None, question: str, question_shape: str) -> list[dict]:
     topic_overview: list[dict] = []
     if bool(getattr(config, "rag_topic_overview", True)) and _is_broad_question(question, question_shape):
         try:
@@ -347,11 +290,25 @@ def answer_with_rag(
             topic_overview = build_topic_overview(config.workspace_path)
         except Exception as e:
             _note_injection_failure(retrieval_debug, "topic_overview", e)
+    return topic_overview
 
-    # v2：对象独立编号 O1..On，只用于定位与命名，不占用原文 [n] 编号；
-    # 关闭开关则回退为旧行为（对象混入【可引用原文】）。
+
+def build_rag_context_blocks(
+    search_results: list[dict],
+    object_items: list[dict],
+    relation_items: list[dict],
+    path_items: list[dict],
+    topic_overview: list[dict],
+    *,
+    objects_v2: bool = True,
+) -> ContextBlocks:
+    """纯函数：把各类证据候选拼装为分段上下文文本与 citations，无副作用。"""
+    context_parts: list[str] = []
+    citations: list[dict] = []
+    seen_paths: set[str] = set()
+
     object_parts: list[str] = []
-    if bool(getattr(config, "rag_semantic_objects_v2", True)):
+    if objects_v2:
         for r in object_items:
             body = (r.get("content") or "").strip()
             if not body:
@@ -401,9 +358,8 @@ def answer_with_rag(
                 }
             )
 
-    # 关系证据独立编号 R1..Rn：用于串联对象、组织推理，不占用原文 [n] 编号。
     relation_parts: list[str] = []
-    if bool(getattr(config, "rag_semantic_objects_v2", True)):
+    if objects_v2:
         for r in relation_items:
             evidence = (r.get("evidence_text") or "").strip()
             origin = r.get("file_path") or ""
@@ -432,7 +388,6 @@ def answer_with_rag(
                 }
             )
 
-    # 关系路径独立编号 P1..Pn：2 跳串联，只用于推理，不占用 [n] 引用编号。
     path_parts: list[str] = []
     for r in path_items:
         nodes = r.get("nodes") or []
@@ -472,15 +427,12 @@ def answer_with_rag(
     graph_parts: list[str] = []
     for r in search_results:
         source_type = r.get("source_type")
-        # Graph neighbors stay retrieval-only; surveys become a teaching
-        # skeleton and must not be numbered as [n] evidence.
         if source_type in _SKIP_SOURCE_TYPES:
             continue
         body = (r.get("content") or "").strip()
         if not body:
             continue
         if source_type in _BACKGROUND_SOURCE_TYPES:
-            # 图谱上下文没有可点开的原文，只能作为背景段落。
             graph_parts.append(body)
             continue
         if source_type in _SKELETON_SOURCE_TYPES:
@@ -488,15 +440,12 @@ def answer_with_rag(
             skeleton_parts.append(f"{label}\n{body}")
             continue
         fp = r.get("file_path", "")
-        # 没有文件路径的条目无法挂跳转，不进 [n] 编号（引用可达率）。
         if not fp:
             continue
         if fp in seen_paths:
             continue
         seen_paths.add(fp)
         label = r.get("source_label") or r.get("file_name") or fp or ""
-        # 证据头带上小节路径（Khoj 的做法）：短 chunk 脱离上下文后，
-        # 「文件 › 小节」能同时帮助模型定位证据与用户跳转核对。
         section = (r.get("section_title") or "").strip()
         if section and section not in label:
             label = f"{label} › {section}" if label else section
@@ -534,7 +483,30 @@ def answer_with_rag(
     if context_parts:
         sections.append("【可引用原文】\n" + "\n\n".join(context_parts))
     context = "\n\n".join(sections)
+    return ContextBlocks(
+        context=context,
+        citations=citations,
+        context_parts=context_parts,
+        object_parts=object_parts,
+        relation_parts=relation_parts,
+        path_parts=path_parts,
+        overview_parts=overview_parts,
+        graph_parts=graph_parts,
+        skeleton_parts=skeleton_parts,
+    )
 
+
+def augment_web_evidence(
+    *,
+    web_future: Future | None,
+    web_deadline: float | None,
+    web_cancel: threading.Event | None,
+    native_web: bool,
+    citations: list[dict],
+    fallback_index_count: int,
+    retrieval_debug: dict | None,
+) -> tuple[str, list[dict]]:
+    """等待客户端网页抓取结果、追加 [n] 网页引用并更新 retrieval_debug。"""
     web_results: list[dict] = []
     if web_future is not None:
         remaining = (
@@ -551,13 +523,12 @@ def answer_with_rag(
             degrade_stats.record("web_search", e)
             log_exception("[rag/web_augment] web search failed", e, level="warning", logger=logger)
         finally:
-            # 无论拿到结果、超时还是失败，立即通知后台抓取线程停止后续请求并关闭剩余 socket。
             if web_cancel is not None:
                 web_cancel.set()
 
     web_section = ""
     if web_results:
-        next_index = _next_numeric_citation_index(citations, fallback=len(context_parts))
+        next_index = _next_numeric_citation_index(citations, fallback=fallback_index_count)
         web_body, web_citations = build_web_evidence(web_results, start_index=next_index)
         if web_body:
             web_section = f"【联网搜索】\n{web_body}\n\n"
@@ -566,35 +537,34 @@ def answer_with_rag(
                 retrieval_debug["web_search_results"] = len(web_citations)
     if native_web and isinstance(retrieval_debug, dict):
         retrieval_debug["web_search_mode"] = "deepseek_native"
+    return web_section, citations
 
-    # P9: emit retrieval transparency meta after retrieval, before the
-    # answer stream starts.
-    from sidecar.rag.semantic_freshness import semantic_freshness
 
-    meta_data = handler._build_retrieval_meta(
-        intent,
-        hyde_enabled_flag,
-        hyde_query,
-        retrieval_debug,
-        search_results,
-        semantic=semantic_freshness(config.workspace_path),
+def run_rag_llm_stream(
+    handler,
+    *,
+    question: str,
+    compressed_history: str,
+    intent: str,
+    answer_prefix: str,
+    context: str,
+    context_parts: list[str],
+    citations: list[dict],
+    web_section: str,
+    native_web: bool,
+    question_shape: str,
+) -> dict:
+    """选择 prompt、执行带哨兵扣留的流式调用与异常兜底、后处理引用并结束会话。"""
+    cls = type(handler)
+    from prompts import (
+        RAG_CHAT_PROFILE_SECTION,
+        RAG_CHAT_PROMPT,
+        RAG_CHAT_WEB_RULE_CLIENT,
+        RAG_CHAT_WEB_RULE_NATIVE,
     )
-    handler._send_response(
-        {
-            "id": "event",
-            "result": {
-                "type": "rag_retrieval",
-                "subtype": "meta",
-                "session_id": str(params.get("session_id") or ""),
-                "data": meta_data,
-            },
-        }
-    )
+    from utils.llm_utils import APIConfigError, call_llm_raw_stream
 
     if not context.strip() and not web_section and not native_web:
-        # No evidence at all: explicitly declare the knowledge base has no
-        # directly relevant material instead of letting the model improvise
-        # with an empty context (which encourages fabricated citations).
         from prompts import ASSISTANT_PERSONA_PROMPT, RAG_ASSISTANT_NO_EVIDENCE_PROMPT
 
         memory_section = f"对话历史：{compressed_history}\n\n" if compressed_history else ""
@@ -651,7 +621,6 @@ def answer_with_rag(
             if native_citations:
                 citations.extend(native_citations)
 
-    # 归一化引用写法、在剥离哨兵后的正文里筛出实际引用，并对最终子集连续重编为 [1..K]。
     body_text, final_cites, new_suggestions = renumber_cited_subset(answer, citations)
     return handler._finish_chat(
         question,
@@ -659,4 +628,119 @@ def answer_with_rag(
         citations=final_cites,
         answer_prefix=answer_prefix,
         suggestions=new_suggestions,
+    )
+
+
+def answer_with_rag(
+    handler,
+    params,
+    question: str,
+    compressed_history: str,
+    *,
+    intent: str = "workspace",
+    answer_prefix: str = "",
+) -> dict:
+    cls = type(handler)
+    from sidecar.rag.retriever import retrieve as vector_retrieve
+
+    topics = params.get("topics") or None
+    tags = params.get("tags") or None
+    current_file = params.get("current_file") or ""
+
+    allow_web = not params.get("selection_lookup") and rag_config.web_search_enabled()
+
+    retrieval_debug: dict | None = None
+    hyde_enabled_flag = False
+    hyde_query: str | None = None
+    try:
+        anchors = cls._session_topic_anchors(params.get("history"))
+        retrieval_query = f"{question} {' '.join(anchors)}" if anchors else question
+        include_qa = bool(params.get("include_qa_archive"))
+        retrieve_kwargs: dict = {"topics": topics, "tags": tags, "current_file": current_file}
+        if include_qa:
+            retrieve_kwargs["include_qa_archive"] = True
+        retrieval = vector_retrieve(retrieval_query, **retrieve_kwargs)
+        search_results = filter_qa_archive(retrieval.get("results") or [], include_qa_archive=include_qa)
+        retrieval_debug = dict(retrieval.get("retrieval_debug") or {})
+        if anchors:
+            retrieval_debug["anchor_terms"] = anchors
+        hyde_enabled_flag = bool(retrieval_debug.get("hyde_enabled"))
+        hyde_query = retrieval_debug.get("hyde_query")
+    except Exception as e:
+        cls._record_error(f"检索失败: {e}")
+        return handler._fail_rag(f"检索失败: {e}")
+
+    object_items, relation_items, path_items = _collect_object_and_relations(retrieval_debug, question, topics, tags)
+    question_shape = classify_question_shape(question)
+
+    web_future = None
+    web_deadline: float | None = None
+    web_cancel: threading.Event | None = None
+    native_web = False
+    if allow_web and should_supplement_web(
+        question,
+        search_results,
+        question_shape=question_shape,
+        weak_score_threshold=rag_config.hyde_threshold(),
+    ):
+        if rag_config.deepseek_web_search_available():
+            native_web = True
+        else:
+            web_deadline = time.monotonic() + rag_config.web_search_timeout_seconds()
+            web_cancel = threading.Event()
+            web_future = _start_web_search(question, deadline=web_deadline, cancel_event=web_cancel)
+
+    topic_overview = _collect_topic_overview(retrieval_debug, question, question_shape)
+    blocks = build_rag_context_blocks(
+        search_results,
+        object_items,
+        relation_items,
+        path_items,
+        topic_overview,
+        objects_v2=bool(getattr(config, "rag_semantic_objects_v2", True)),
+    )
+    web_section, citations = augment_web_evidence(
+        web_future=web_future,
+        web_deadline=web_deadline,
+        web_cancel=web_cancel,
+        native_web=native_web,
+        citations=blocks.citations,
+        fallback_index_count=len(blocks.context_parts),
+        retrieval_debug=retrieval_debug,
+    )
+
+    from sidecar.rag.semantic_freshness import semantic_freshness
+
+    meta_data = handler._build_retrieval_meta(
+        intent,
+        hyde_enabled_flag,
+        hyde_query,
+        retrieval_debug,
+        search_results,
+        semantic=semantic_freshness(config.workspace_path),
+    )
+    handler._send_response(
+        {
+            "id": "event",
+            "result": {
+                "type": "rag_retrieval",
+                "subtype": "meta",
+                "session_id": str(params.get("session_id") or ""),
+                "data": meta_data,
+            },
+        }
+    )
+
+    return run_rag_llm_stream(
+        handler,
+        question=question,
+        compressed_history=compressed_history,
+        intent=intent,
+        answer_prefix=answer_prefix,
+        context=blocks.context,
+        context_parts=blocks.context_parts,
+        citations=citations,
+        web_section=web_section,
+        native_web=native_web,
+        question_shape=question_shape,
     )

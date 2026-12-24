@@ -66,7 +66,7 @@ uv run pytest                     # 运行测试
 
 ```bash
 uv sync --extra dev --extra rag --extra ingest   # 安装依赖
-uv run pytest                     # 运行全部测试（当前 125 单元 + 2 集成测试模块；CI 另带 --cov 覆盖率门禁）
+uv run pytest                     # 运行全部测试（当前 126 单元 + 2 集成测试模块；CI 另带 --cov 覆盖率门禁）
 uv run pytest --cov --cov-report=term  # CI 同款覆盖率门禁路径（fail_under=68，较慢）
 uv run python run.py              # 启动 Tauri dev 模式（检查依赖 + cargo tauri dev）
 ```
@@ -111,6 +111,7 @@ Tauri v2 shell (src-tauri/)
 - **工作区路径**：始终使用 `config.workspace_path`，禁止硬编码。`scripts/` 中的脚本如需导入项目模块，先执行 `sys.path.insert(0, str(Path(__file__).parent.parent))`，再从 `config.settings` 导入。
 - **RPC 超时单源**：`config/rpc_timeouts.json` 是 RPC ack 超时秒数的唯一事实源（`default_timeout_secs` + `method_timeouts`），Rust `rpc.rs` 用 `include_str!` 编译读取，不再在 Rust 手写 `match` 魔法数字；`sync_rpc_whitelist.py` 与 pytest 校验键名必须对应已注册 Python 方法。长任务优先后台线程立即 ack + 事件流；必须在 RPC worker 内同步阻塞的长调用（如 `llm_rewrite_stream`、`uninstall_component`、`save_api_config`）必须标 `slow=True` 投慢池并保证 Rust 超时大于 Python 侧最坏耗时（`llm_rewrite_stream` 210s、`uninstall_component` 330s）。
 - **RPC 入参校验（I1 阶段 1）**：`RpcRouter.register(method, fn, *, slow=False, params_model=...)` 支持可选 pydantic `BaseModel` / `TypeAdapter` 入口闸门；校验失败在调用 handler 前返回 `INVALID_PARAMS`（`details.errors` 只含 `loc`/`msg`/`type`，严禁直接塞含原始 input/异常对象的 `exc.errors()` 以免 stdout JSON 序列化崩溃），通过后传**原始 `params`**（模型统一 `extra="ignore"`，新模型放 `python/sidecar/rpc_schemas.py`）。`scripts/sync_rpc_whitelist.py` 必须保持纯 stdlib（CI `rpc-contract` 用 `--no-project` 跑），不得 import pydantic 或项目模块。
+- **`answer_with_rag` 拆分结构（I3）**：`python/sidecar/rag/chat_answer.py` 已拆为薄编排 `answer_with_rag`（~113 行，测试锁 `<150` 行）+ `build_rag_context_blocks`（纯函数返回 `ContextBlocks`）+ `augment_web_evidence` + `run_rag_llm_stream`（另 `_collect_object_and_relations`/`_collect_topic_overview`）。修改时保持 `retriever.retrieve` 与 `call_llm_raw_stream` 在函数体内延迟导入（测试 patch 源模块属性）、`fetch_web_sources`/`_start_web_search`/`degrade_stats` 走模块全局引用，禁止在模块顶层提前 `from ... import retrieve/call_llm_raw_stream` 固化引用。
 - **提示词单源细则**：`prompts/yaml/*.yaml` 迁移或修改 prompt 时，用 `|-`（去尾换行）或 `|`（保留一个尾换行）精确控制结尾空白；模板里若含 JSON 字面量大括号，`str.format()` 模板中须写成双大括号 `{{ }}`，并在 `test_prompts_yaml_contract.py` 用逐字相等断言守护。CLI 外部 agent 的边界模板也在 `cli_agent.yaml`。
 
 ## 5. 关键陷阱
@@ -136,7 +137,7 @@ Tauri v2 shell (src-tauri/)
 - **`webui/js/`**：TypeScript 源码，esbuild 打包（`scripts/build-webui.mjs` → `webui/dist/`）；模块以 IIFE 挂载 `window.*`，无虚拟 DOM。状态在 `window.AppState` 与 `window.state`。`main.mjs` 是打包入口，经动态 import 控制模块加载顺序；`tsc --noEmit`（`webui/js/tsconfig.json`）做类型检查。
 - **右侧检查器**（`webui/js/inspector.ts` + `webui/index.html`）：DOM 上是 **3 个物理 Tab**（`data-inspector-tab`）：`ai`（AI 对话，面板内部切换「知识库问答 / CLI Agent」子模式）、`properties`（文件属性，含 `tags` 标签 chip 展示与行内编辑，走 `save_file_content` 的 `frontmatter_patch`）、`relations`（上半区反向链接，下半区「语义」区块展示当前笔记的实体/概念/关系三元组）。点击语义 chip 经 `SemanticWorkbenchModule.openObject(kind, id)` 打开工作台详情；关系两端 kind 以后端 `note_semantic_context` 返回的 `source_kind`/`target_kind` 为准，禁止再写死 entity→concept。
 - **Tauri sidecar**：配置在 `src-tauri/tauri.conf.json`。Python 二进制通过 `python/main.py` → `sidecar.server.main()` 解析。
-- **测试覆盖**：当前 125 个单元测试模块（`tests/unit/test_*.py`）+ 2 个集成测试模块（`tests/integration/test_*.py`）。CI `python-test` 跑 `pytest --cov --cov-report=term` 并执行 `pyproject.toml` 的覆盖率下限（`fail_under=68`，I5 后实测总覆盖率约 74%）；本地日常 `uv run pytest` 不带 `--cov`（约 35–65s），切勿把 `--cov` 放进 `addopts` 导致单跑部分文件误触全库下限。新增 RPC/契约/i18n 键/超时预算都有对应自动校验（见 §4/§5）。
+- **测试覆盖**：当前 126 个单元测试模块（`tests/unit/test_*.py`）+ 2 个集成测试模块（`tests/integration/test_*.py`）。CI `python-test` 跑 `pytest --cov --cov-report=term` 并执行 `pyproject.toml` 的覆盖率下限（`fail_under=68`，I5 后实测总覆盖率约 74%）；本地日常 `uv run pytest` 不带 `--cov`（视 HF 模型缓存状态约 35–175s，`test_clear_storage_models_and_index` 重置 dense 模型后会触发后续用例重载模型），切勿把 `--cov` 放进 `addopts` 导致单跑部分文件误触全库下限。新增 RPC/契约/i18n 键/超时预算都有对应自动校验（见 §4/§5）。
 - **Prompts**：`prompts/yaml/*.yaml` 是单一事实来源；`prompts/__init__.py` 经 `prompts/loader.py` 在导入时解析常量。
 - **RAG 离线评测**：`scripts/rag_eval.py --fixture <yaml> --workspace <path>` 跑真实检索并输出 recall@k / MRR / 命中率；`--json-out` 存报告，`--baseline <report.json>` 与基线对比（默认允许下降 0.05，`--max-drop` 可调），`--min-recall` / `--min-mrr` / `--min-hit-rate` 卡绝对下限，任一不达标 exit 1。fixture 样例见 `tests/fixtures/rag_eval_queries.example.yaml`；`--check` 只校验结构（配合 `--workspace` 还会校验 gold 路径是否仍存在，CI 走这一步）。
 - **语义图谱导出**：`export_semantic_graph` RPC 把前端快照写入工作区 `graph-exports/`（SVG / PNG），只写导出目录，不触碰 `Notes/` 与语义库。

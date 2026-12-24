@@ -1,6 +1,6 @@
 # NoteAI PRD — AI 原生个人知识库
 
-**版本**：v4.4.17（I5 高价值薄弱面补测落地，总覆盖率 74.07%）
+**版本**：v4.4.18（I3 `answer_with_rag` 纯重构拆三块落地）
 **日期**：2026-12-24
 **状态**：当前产品定义（唯一有效 PRD）
 
@@ -35,6 +35,8 @@
 > **2026-12-24 提案落地修订说明（v4.4.14）**：并入 G6 L-A（§7）：确认维持「链接后台自动确认、不进统一 Inbox」弱打扰方向，删除 `pending_items._PRIORITY` 的 `link`/`link_batch` 死键、`pending.ts` 不可达的链接卡片渲染/按钮/摘要分支与相关样式及 locale 键、`home.ts` 死 `links` 计数与 `tree.ts` 无调用方的 `togglePendingLinksPanel`；保留后台自动确认与语义工作台「双向链接」查看/确认/驳回入口。
 >
 > **2026-12-24 提案落地修订说明（v4.4.15）**：并入 I1 阶段 1（§3）：新增 `python/sidecar/rpc_schemas.py` 与 `RpcRouter` `params_model` 入参闸门，首批覆盖 `save_file_content`（含 `frontmatter_patch` 兼容）、`move_file`、`rag_chat`、`book_get`、`book_chapter`、`book_outline_save`、`book_generate_chapter`、`save_ui_config` 共 8 个高故障面方法；缺必填/空白串/错误类型在 handler 执行前返回 `INVALID_PARAMS`（零文件/任务副作用），`save_ui_config` 空 `{}` 正常通过且保留原有 `_coerce_*` 容错语义。I1 阶段 2 全量 IDL 代码生成暂缓；`scripts/sync_rpc_whitelist.py` 保持纯 stdlib。
+>
+> **2026-12-24 代码结构修订说明（v4.4.18）**：并入 I3（§8 工程结构，纯重构不改产品行为）：`chat_answer.py` 的 `answer_with_rag` 由 427 行拆为 `build_rag_context_blocks`（纯函数拼装上下文分段与 `citations`，返回 `ContextBlocks`）、`augment_web_evidence`（联网结果等待/编号追加/降级标记）、`run_rag_llm_stream`（prompt 选择与 `{profile_section}` 槽位、`hold_sentinel=True` 哨兵扣留流式调用、异常兜底与 annotations/连续重编后处理）三块及薄编排（113 行）；保留全部运行时导入与模块全局 mock 点，两轮全量测试均 1126 passed。
 >
 > **2026-12-24 测试加固修订说明（v4.4.17）**：并入 I5 高价值薄弱面补测（不改产品行为）：新增 `test_package_manager.py`（86.03% 行覆盖，`subprocess.run` 全 mock）、`test_transfer_handler.py`（94.18%）、`test_workspace_state.py`（85.71%）、`test_cli_agent_env.py`（70.55%）及 `move_file` 冲突/越界/子目录安全集成用例；连同 v4.4.16 改写的 `_llm_rewrite_apply`（行覆盖 100%），全量 `--cov` 实测 **1123 passed、总覆盖率 74.07%**（CI 下限 `fail_under=68` 通过）。`_import_files` 先复制后抢占任务锁的现状副作用已测试锁定并记录在提案附录第 8 项。
 >

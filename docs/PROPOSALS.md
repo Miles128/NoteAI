@@ -459,14 +459,16 @@
   - **K2（轻量 · 不动视图只拆大文件）**：保留两套视图入口，只把 `semantic-graph.ts` 拆成 `semantic-graph-renderer.ts`（D3 绘制与更新）、`semantic-graph-interactions.ts`（缩放/拖拽/点选/路径模式）、`semantic-graph-toolbar.ts`（scope/图例/布局控件/导出）和薄协调器 `semantic-graph.ts`（<300 行），并把两套共用的拖拽/缩放辅助抽到公共模块。风险比 K1 小得多。
 - **推荐路径**：先做 K2 降低单文件复杂度与回归风险；等产品确认用户更需要哪种图谱视角后，再决定是否做 K1 合并 UI。
 
-### I3. Python `answer_with_rag` 巨型函数拆分
+### I3. Python `answer_with_rag` 巨型函数拆分（已落地纯重构）
 
-- 现状：`chat_answer.py` 的 `answer_with_rag` 长 380+ 行（本分支修改后略变），包含对象注入、关系注入、关系路径、主题全景、骨架与原文候选编号拼装、联网结果等待、prompt 选择、流式调用与重试错误处理、annotations 后处理。虽然本分支已修复其中的引用/前缀/降级 bug，但这种长度仍是后续 bug 温床。
-- 建议拆法（纯重构、不改外部行为）：
-  1. `build_rag_context_blocks(search_results, object_items, relation_items, path_items, topic_overview)` → 返回纯数据结构 `ContextBlocks`（各段文本 + 原始 citations 列表 + 已分配编号映射），纯函数无副作用，直接用表驱动单测覆盖编号连续性、`seen_paths` 去重、`_SKIP_SOURCE_TYPES`/`_SKELETON_SOURCE_TYPES`/`_BACKGROUND_SOURCE_TYPES` 分类。
-  2. `augment_web_evidence(...)` → 负责 `web_future` 等待、编号追加、`retrieval_debug` 字段补充与降级标记，返回 `(web_section, updated_citations)`。
-  3. `run_rag_llm_stream(...)` → 负责 prompt 选择（无证据分支 vs 正常分支）、`RagChatChunkBatcher` 生命周期、`tools/response_meta` 传递、异常 `_record_error` 与 `_fail_rag`。
-  - 拆完跑全量测试与覆盖率门禁（`fail_under` 68 不能降），并在有条件时用真实检索 golden fixture 跑一次 `scripts/rag_eval.py --baseline` 确认检索指标无漂移。
+- 拆分前现状：`chat_answer.py` 的 `answer_with_rag` 长 **427 行**，包含对象/关系/路径/主题全景注入、编号拼装、联网结果等待、prompt 选择、流式调用与错误处理、annotations 后处理全部内联。
+- **已按推荐三块纯重构落地（外部行为零变化）**：
+  1. `build_rag_context_blocks(search_results, object_items, relation_items, path_items, topic_overview, *, objects_v2=True)` → 纯函数无副作用，返回 `@dataclass ContextBlocks`（`context`、各段 parts、`citations`、`context_parts`）。新增 `tests/unit/test_rag_context_blocks.py` 表驱动覆盖编号连续性、`seen_paths` 去重、`_SKIP_SOURCE_TYPES`/`_SKELETON_SOURCE_TYPES`/`_BACKGROUND_SOURCE_TYPES` 分类与 `objects_v2` 开关回退。
+  2. `augment_web_evidence(...)` → 负责 `web_future` 剩余预算等待、`web_cancel` 取消通知、`[n]` 网页编号追加（起点仍 `_next_numeric_citation_index`）、`retrieval_debug` 字段与降级标记，返回 `(web_section, citations)`。
+  3. `run_rag_llm_stream(...)` → 负责 prompt 选择（无证据分支 vs `RAG_CHAT_PROMPT` 正常分支含 `profile_section`）、`RagChatChunkBatcher(..., hold_sentinel=True)` 生命周期、`tools/response_meta` 传递、`APIConfigError`/通用异常 `_record_error` 与 `_fail_rag`、原生 annotations 追加与 `renumber_cited_subset` 后 `_finish_chat`。
+  - 语义注入收集另抽出内部辅助 `_collect_object_and_relations` / `_collect_topic_overview`；薄编排 `answer_with_rag` 现 **113 行**（测试断言 `<150` 行防再膨胀）。
+  - **mock 兼容护栏**：`retriever.retrieve` 与 `utils.llm_utils.call_llm_raw_stream` 仍在各 helper 函数体内运行时导入；对象/关系/路径/全景/`semantic_freshness` 也保持函数体内局部导入；`fetch_web_sources`/`_start_web_search`/`_note_injection_failure`/`degrade_stats`/`renumber_cited_subset` 保持 `chat_answer` 模块全局引用，全部既有 monkeypatch 点原样生效。
+  - 验证：全量 `pytest` 连续跑两轮均 **1126 passed**（171.72s / 171.50s，其中固定约 100s 开销来自 `test_clear_storage_models_and_index` 重置 dense 模型后后续用例重载模型），`ruff check`/`ruff format --check`/`mypy` 全绿。纯重构未改动 `retriever.py` 或任何检索排序代码，检索指标无代码路径变化（未虚构 `rag_eval --baseline` 跑分，如实记录未跑离线检索基线对比）。
 
 ### I4. CSS 治理与 `window.*` IIFE 渐进 ESM 化、收紧 `any`
 
@@ -505,7 +507,7 @@
 **决策栏（提案 I）**
 - [x] I1 RPC 参数 pydantic 校验：已落地阶段 1（8 个高故障面方法 + `rpc_schemas.py` + `INVALID_PARAMS` 单测/集成测试）；阶段 2 全量声明表与 TS 代码生成暂缓
 - [ ] I2 双图谱：先做 K2 拆 `semantic-graph.ts` / 直接做 K1 合一画布 / 暂缓
-- [ ] I3 `answer_with_rag` 纯重构拆三块：同意排期 / 暂缓
+- [x] I3 `answer_with_rag` 纯重构拆三块：已落地（`build_rag_context_blocks`/`augment_web_evidence`/`run_rag_llm_stream` + 薄编排 113 行，保留全部 monkeypatch 点；两轮全量 1126 passed）
 - [ ] I4 CSS 归位去重（带计算样式回归）/ 收紧 `api.ts` 与核心模块 `any`：选做 ______
 - [x] I5 优先补测模块：已补 `llm_rewrite_apply`（行覆盖 100%，并修复改写链路真实缺陷）、`package_manager`（86.03%）、`transfer_handler`（94.18%）、`workspace_state`（85.71%）、`cli_agent/env.py`（70.55%）与 `move_file` 安全集成用例；全库实测 74.07%（1123 passed，CI `fail_under=68` 通过）
 

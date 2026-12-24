@@ -12,7 +12,7 @@ export function applyRagSettingsToForm(uiConfig: any) {
     }
     var webSearchEl = document.getElementById('settings-rag-web-search-enabled') as HTMLInputElement | null;
     if (webSearchEl) {
-        webSearchEl.checked = uiConfig.rag_web_search_enabled !== false;
+        webSearchEl.checked = uiConfig.rag_web_search_enabled === true;
     }
     updateRagIndexCardVisibility(uiConfig.rag_enabled === true);
 

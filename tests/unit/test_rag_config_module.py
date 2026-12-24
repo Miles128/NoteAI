@@ -47,6 +47,11 @@ def test_web_search_can_be_disabled(_restore_rag_settings) -> None:
     assert rag_config.web_search_enabled() is True
 
 
+def test_web_search_defaults_off_when_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delattr(config, "rag_web_search_enabled", raising=False)
+    assert rag_config.web_search_enabled() is False
+
+
 def test_deepseek_web_search_available_requires_official_config(monkeypatch) -> None:
     monkeypatch.setattr(config, "rag_web_search_enabled", True)
     monkeypatch.setattr(config, "api_key", "sk-test-123456")

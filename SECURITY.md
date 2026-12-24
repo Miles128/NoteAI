@@ -33,7 +33,7 @@
 
 - **凭据存储**：API Key 等持久化凭据以明文文件存放在系统应用数据目录 `credentials/`（目录 0700、文件 0600），**不使用** macOS Keychain 或其他系统钥匙串；环境变量（如 `NOTEAI_API_KEY`）为只读优先覆盖。请确保操作系统登录账户本身安全、不共享系统账户。项目**没有**云同步功能。
 - **Tauri WebView 与 RPC 面**：前端仅能通过 Rust 侧白名单调用已允许的 Python RPC；删除文件、清空存储、恢复备份、运行外部 CLI 等高危 RPC 有滑动窗口限流与审计日志。预览窗口接收的文件路径限制在当前工作区内（含符号链接逃逸检查）。CSP 禁外部脚本源但允许 `'unsafe-inline'` 脚本（兼容现有前端内联引导脚本），Markdown 渲染经 DOMPurify 清洗——如发现绕过 DOMPurify 可执行脚本的路径，请按高危报告。
-- **联网请求与隐私**：开启「知识问答联网补充」（`rag_web_search_enabled`）时，问题文本会作为搜索词发往搜索引擎或模型服务商联网工具；网页剪藏会请求你输入的 URL。下载与问答联网抓取均对 URL 做公网地址与重定向校验以防 SSRF。AI 功能总开关可阻止内置 LLM 请求。
+- **联网请求与隐私**：联网 AI 搜索（`rag_web_search_enabled`，设置 → 知识问答 →「联网 AI 搜索」）**默认关闭**；显式开启后，问题文本会作为搜索词发往搜索引擎（Bing/DuckDuckGo/Baidu）或 DeepSeek 服务端联网工具（本地笔记正文不会整篇作为搜索词外发）。关闭开关时常规问答不发网页搜索请求；划词菜单显式选择「联网」属于单次主动指令。网页剪藏会请求你输入的 URL。下载与问答联网抓取均对 URL 做公网地址与重定向校验以防 SSRF。AI 功能总开关可阻止内置 LLM 请求。
 - **外部 CLI Agent（高权限外部进程）**：文件移动、创建、改写等任务桥接给外部 CLI Agent 执行，子进程 `stdin` 为 `DEVNULL`（非交互模式）。当前默认 `skip_permissions=True`（自动批准工具调用）。Codex 使用 `--sandbox workspace-write`，OpenCode 配置 `external_directory=deny`，但 Kimi/Gemini 等跨目录约束主要依赖 prompt 提示，尚无统一系统级沙箱——**请只在你信任的工作区内容下运行，或在虚拟机/隔离目录中使用**。在原生支持逐次审批的模式落地前（见 `docs/PROPOSALS.md` 提案 D），不要在存有重要非备份资料的环境中对不可信笔记一键运行全自动 CLI 任务。
 
 ## 用户侧最佳实践

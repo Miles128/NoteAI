@@ -40,8 +40,8 @@ def hyde_enabled() -> bool:
 
 
 def web_search_enabled() -> bool:
-    """知识问答是否补充联网搜索结果，默认开启。"""
-    return bool(getattr(config, "rag_web_search_enabled", True))
+    """知识问答是否补充联网搜索结果，默认关闭（由设置「联网 AI 搜索」开关显式开启）。"""
+    return bool(getattr(config, "rag_web_search_enabled", False))
 
 
 # DeepSeek 服务端联网工具文档要求使用 deepseek-flash；保留历史 flash 模型名兼容。

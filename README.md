@@ -148,7 +148,7 @@ File operations (create topics, move notes, refresh surveys, trigger ingest) are
 Q&A mode notes:
 
 - 💬 **Conversation history** — persisted per workspace in `.noteai/chat/chat.db` (max 100 conversations, messages >16KB zlib-compressed); reopen/rename/delete from the chat list and continue with limited L2 context (last 6 messages sent to the model)
-- 🌐 **Web augmentation** — `rag_web_search_enabled` is currently **on by default**: whitelisted DeepSeek model names use the server-side `deepseek_web_search` tool; other providers fall back to client-side Bing → DuckDuckGo → Baidu scraping (toggle in Settings → Knowledge Q&A; default policy under review in [proposal A](./docs/PROPOSALS.md))
+- 🌐 **Web AI search** — `rag_web_search_enabled` is **off by default** (privacy opt-in): enable **Web AI search** in Settings → Knowledge Q&A to send the question text to whitelisted DeepSeek models' server-side `deepseek_web_search` tool or client-side Bing → DuckDuckGo → Baidu search; full local note bodies are never sent as search queries (see [proposal A](./docs/PROPOSALS.md) for the decision record)
 - 💾 **Saving output** — weekly briefs can be saved as notes; answers can be copied manually. A dedicated "save chat answer as note / append to survey" button is **not** wired in the current UI
 - 🧠 **User profile (read-only reserved)** — if `<workspace>/.ai_memory/user_profile.json` exists, its `profile_md` is loaded read-only as background context; a settings editor is **not** wired yet (see [proposal B](./docs/PROPOSALS.md))
 
@@ -424,7 +424,7 @@ uv run python run.py
 问答模式要点：
 
 - 💬 **会话历史** — 按工作区持久化到 `.noteai/chat/chat.db`（最多保留 100 个对话，单条 >16KB zlib 压缩）；可从对话列表重开续聊、重命名或删除，送入模型的历史限最近 6 条
-- 🌐 **联网补充** — `rag_web_search_enabled` 当前**默认开启**：DeepSeek 白名单模型用服务端 `deepseek_web_search` 工具；其他 provider 回退客户端 Bing → DuckDuckGo → Baidu 抓取（可在 设置 → 知识问答 关闭；默认开关策略见 [提案 A](./docs/PROPOSALS.md)）
+- 🌐 **联网 AI 搜索** — `rag_web_search_enabled` **默认关闭**（隐私优先、显式授权）：在 设置 → 知识问答 开启「联网 AI 搜索」后，提问文本会作为搜索词发给 DeepSeek 白名单模型的服务端 `deepseek_web_search` 工具或客户端 Bing → DuckDuckGo → Baidu 搜索；本地笔记正文不会整篇作为搜索词外发（决策记录见 [提案 A](./docs/PROPOSALS.md)）
 - 💾 **输出保存现状** — 知识库周报可一键保存为笔记；对话回答可手动复制。「存回答为笔记 / 追加到综述」按钮**当前未接线**（旧的 `survey_append.py` 已删除）
 - 🧠 **用户画像（只读预留）** — 若 `<工作区>/.ai_memory/user_profile.json` 存在则只读读取 `profile_md` 作背景理解；设置页编辑入口**尚未接入**（见 [提案 B](./docs/PROPOSALS.md)）
 

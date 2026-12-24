@@ -338,6 +338,36 @@ def test_selection_web_route_uses_deepseek_native_tool(monkeypatch, tmp_path) ->
     assert done["citations"][0]["url"] == "https://example.com/doc"
 
 
+def test_web_search_switch_off_blocks_deepseek_native_tool(monkeypatch, tmp_path) -> None:
+    config.workspace_path = str(tmp_path)
+    monkeypatch.setattr(config, "rag_web_search_enabled", False, raising=False)
+    monkeypatch.setattr(config, "api_base", "https://api.deepseek.com", raising=False)
+    monkeypatch.setattr(config, "model_name", "deepseek-flash", raising=False)
+    monkeypatch.setattr(config, "api_key", "sk-test-123456", raising=False)
+    events: list = []
+    handler = _handler(events)
+    captured: dict = {}
+
+    monkeypatch.setattr("sidecar.rag.retriever.retrieve", _empty_retrieval)
+    monkeypatch.setattr(
+        "sidecar.rag.chat_answer.fetch_web_sources",
+        lambda _q: (_ for _ in ()).throw(AssertionError("client web search must not run when switch is off")),
+    )
+
+    def fake_stream(prompt, **kwargs):
+        captured["prompt"] = prompt
+        captured["tools"] = kwargs.get("tools")
+        return "本地回答"
+
+    monkeypatch.setattr("utils.llm_utils.call_llm_raw_stream", fake_stream)
+
+    result = handler._answer_with_rag({}, "内部项目方案有什么风险？", "")
+
+    assert result["success"] is True
+    assert captured["tools"] is None
+    assert "【联网搜索】" not in captured["prompt"]
+
+
 def test_selection_rag_route_does_not_auto_search_web(monkeypatch, tmp_path) -> None:
     config.workspace_path = str(tmp_path)
     monkeypatch.setattr(config, "rag_web_search_enabled", True, raising=False)

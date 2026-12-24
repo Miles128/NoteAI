@@ -140,6 +140,26 @@ def test_removed_rpcs_stay_unwired() -> None:
     assert _registered_methods().isdisjoint(removed)
 
 
+def test_web_search_setting_switch_is_opt_in_and_privacy_labeled() -> None:
+    import json
+
+    html = (WEBUI / "index.html").read_text(encoding="utf-8")
+    input_tags = re.findall(r"<input\b[^>]*id=[\"']settings-rag-web-search-enabled[\"'][^>]*>", html)
+    assert len(input_tags) == 1
+    assert "checked" not in input_tags[0]
+
+    rag_ts = (WEBUI / "js" / "settings-components" / "rag.ts").read_text(encoding="utf-8")
+    assert "uiConfig.rag_web_search_enabled === true" in rag_ts
+    assert "uiConfig.rag_web_search_enabled !== false" not in rag_ts
+
+    zh = json.loads((WEBUI / "locales" / "zh-CN.json").read_text(encoding="utf-8"))["settings"]
+    en = json.loads((WEBUI / "locales" / "en.json").read_text(encoding="utf-8"))["settings"]
+    assert zh["ragWebSearchLabel"] == "联网 AI 搜索"
+    assert en["ragWebSearchLabel"] == "Web AI search"
+    assert "默认关闭" in zh["ragWebSearchDesc"] and "发送" in zh["ragWebSearchDesc"]
+    assert "Off by default" in en["ragWebSearchDesc"] and "sent" in en["ragWebSearchDesc"]
+
+
 def test_history_restore_populates_prompt_context_buffer() -> None:
     ts = (WEBUI / "js" / "assistant.ts").read_text(encoding="utf-8")
     start = ts.index("function renderHistoryMessages(")

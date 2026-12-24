@@ -215,7 +215,7 @@ class ConfigHandler(BaseHandler):
             if "rag_enabled" in params:
                 self.config.rag_enabled = bool(params["rag_enabled"])
             if "rag_web_search_enabled" in params:
-                self.config.rag_web_search_enabled = self._coerce_bool(params["rag_web_search_enabled"], True)
+                self.config.rag_web_search_enabled = self._coerce_bool(params["rag_web_search_enabled"], False)
             if "rag_hyde_enabled" in params:
                 self.config.rag_hyde_enabled = self._coerce_bool(params["rag_hyde_enabled"], True)
             if "rag_hyde_threshold" in params:

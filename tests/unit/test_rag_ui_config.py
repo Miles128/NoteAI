@@ -60,15 +60,20 @@ def test_save_ui_config_clamps_rag_advanced_fields(monkeypatch: pytest.MonkeyPat
     assert config.rag_top_k == 4
 
 
-def test_rag_web_search_default_on_and_toggleable(monkeypatch: pytest.MonkeyPatch, _restore_rag_settings) -> None:
+def test_rag_web_search_default_off_and_toggleable(monkeypatch: pytest.MonkeyPatch, _restore_rag_settings) -> None:
     from config.app_config import AppConfig
 
-    assert AppConfig().rag_web_search_enabled is True
+    assert AppConfig().rag_web_search_enabled is False
 
     monkeypatch.setattr(config, "save", lambda *args, **kwargs: (True, "ok"))
-    monkeypatch.setattr(config, "rag_web_search_enabled", True, raising=False)
+    monkeypatch.setattr(config, "rag_web_search_enabled", False, raising=False)
     handler = _handler()
 
+    assert handler._get_ui_config({})["rag_web_search_enabled"] is False
+
+    result = handler._save_ui_config({"rag_web_search_enabled": True})
+    assert result["success"] is True
+    assert config.rag_web_search_enabled is True
     assert handler._get_ui_config({})["rag_web_search_enabled"] is True
 
     result = handler._save_ui_config({"rag_web_search_enabled": False})

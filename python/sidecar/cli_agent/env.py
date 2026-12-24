@@ -254,3 +254,20 @@ def resolve_workspace(ws: str | None) -> tuple[Path | None, str]:
     if not candidate.is_dir():
         return None, f"工作区路径不是目录: {ws}"
     return candidate, ""
+
+
+def resolve_workspace_within_vault(ws: str | None, vault_root: str | None) -> tuple[Path | None, str]:
+    """D3 目录强约束：解析符号链接后必须等于当前工作区或位于其子目录内（禁止越出与 symlink 逃逸）。"""
+    candidate, err = resolve_workspace(ws)
+    if candidate is None:
+        return None, err
+    vault = (vault_root or "").strip()
+    if not vault:
+        return candidate, ""
+    try:
+        root = Path(vault).expanduser().resolve()
+    except OSError:
+        return None, "当前工作区路径无法解析"
+    if candidate == root or candidate.is_relative_to(root):
+        return candidate, ""
+    return None, "CLI Agent 工作目录必须位于当前工作区内（拒绝访问工作区外目录）"

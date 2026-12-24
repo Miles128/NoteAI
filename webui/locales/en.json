@@ -1341,6 +1341,7 @@
     "noAgent": "No installed CLI Agent detected. Please install one first."
   },
   "cliAgent": {
+    "sandboxDegradedNotice": "Security notice: OS write sandbox is NOT active for this run (non-macOS, sandbox-exec unavailable, or disabled). Workspace write limits rely mostly on prompts; run auto file-writing tasks with caution.",
     "modelPlaceholder": "Model (optional)",
     "modelTitle": "Model override (leave empty for default)",
     "selectAgent": "Select Agent",

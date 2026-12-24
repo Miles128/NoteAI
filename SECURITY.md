@@ -34,7 +34,7 @@
 - **凭据存储**：API Key 等持久化凭据以明文文件存放在系统应用数据目录 `credentials/`（目录 0700、文件 0600），**不使用** macOS Keychain 或其他系统钥匙串；环境变量（如 `NOTEAI_API_KEY`）为只读优先覆盖。请确保操作系统登录账户本身安全、不共享系统账户。项目**没有**云同步功能。
 - **Tauri WebView 与 RPC 面**：前端仅能通过 Rust 侧白名单调用已允许的 Python RPC；删除文件、清空存储、恢复备份、运行外部 CLI 等高危 RPC 有滑动窗口限流与审计日志。预览窗口接收的文件路径限制在当前工作区内（含符号链接逃逸检查）。CSP 禁外部脚本源但允许 `'unsafe-inline'` 脚本（兼容现有前端内联引导脚本），Markdown 渲染经 DOMPurify 清洗——如发现绕过 DOMPurify 可执行脚本的路径，请按高危报告。
 - **联网请求与隐私**：联网 AI 搜索（`rag_web_search_enabled`，设置 → 知识问答 →「联网 AI 搜索」）**默认关闭**；显式开启后，问题文本会作为搜索词发往搜索引擎（Bing/DuckDuckGo/Baidu）或 DeepSeek 服务端联网工具（本地笔记正文不会整篇作为搜索词外发）。关闭开关时常规问答不发网页搜索请求；划词菜单显式选择「联网」属于单次主动指令。网页剪藏会请求你输入的 URL。下载与问答联网抓取均对 URL 做公网地址与重定向校验以防 SSRF。AI 功能总开关可阻止内置 LLM 请求。
-- **外部 CLI Agent（高权限外部进程）**：文件移动、创建、改写等任务桥接给外部 CLI Agent 执行，子进程 `stdin` 为 `DEVNULL`（非交互模式）。当前默认 `skip_permissions=True`（自动批准工具调用）。Codex 使用 `--sandbox workspace-write`，OpenCode 配置 `external_directory=deny`，但 Kimi/Gemini 等跨目录约束主要依赖 prompt 提示，尚无统一系统级沙箱——**请只在你信任的工作区内容下运行，或在虚拟机/隔离目录中使用**。在原生支持逐次审批的模式落地前（见 `docs/PROPOSALS.md` 提案 D），不要在存有重要非备份资料的环境中对不可信笔记一键运行全自动 CLI 任务。
+- **外部 CLI Agent（高权限外部进程）**：文件移动、创建、改写等任务桥接给外部 CLI Agent 执行，子进程 `stdin` 为 `DEVNULL`（非交互模式）。当前默认 `skip_permissions=True`（自动批准工具调用）。安全边界：① **工作区强约束（D3）**：RPC 显式传入的 `workspace_path` 解析符号链接后必须等于当前 `config.workspace_path` 或位于其子目录内，越出工作区、`..` 或符号链接逃逸会被同步拒绝。② **写沙箱（D1）**：Codex 继续使用原生 `--sandbox workspace-write`；在 macOS 上 Kimi/Gemini/OpenCode 默认经系统自带 `sandbox-exec -p` 套外层 Seatbelt 写沙箱（`allow default` + `deny file-write*` + 仅放行工作区、临时目录、该 CLI 自身状态目录的写入白名单，不限制网络与读取）。非 macOS、`sandbox-exec` 不可用或显式 `sandbox_enabled: false` 时原样启动并在 `cli_agent_start` 事件携带 `sandbox_enforced: false`、界面显示未启用系统沙箱警告——**此时跨目录约束主要依赖 prompt，请只在你信任的工作区内容下运行或隔离目录中使用**。
 
 ## 用户侧最佳实践
 

@@ -11,7 +11,7 @@ from typing import Any
 from sidecar.cli_agent.env import (
     build_agent_env,
     resolve_command,
-    resolve_workspace,
+    resolve_workspace_within_vault,
     validate_prompt,
 )
 from sidecar.cli_agent.process_control import CliProcessHandle, TimeoutWatcher, clear, register
@@ -132,7 +132,7 @@ class BaseCliAgent(ABC):
         from config import config
 
         ws = workspace_path or config.workspace_path
-        ws_path, ws_err = resolve_workspace(ws)
+        ws_path, ws_err = resolve_workspace_within_vault(ws, config.workspace_path)
         if ws_path is None:
             return None, AgentResult(False, ws_err)
         return ws_path, None
@@ -156,6 +156,7 @@ class BaseCliAgent(ABC):
         timeout: float | None = None,
         model: str | None = None,
         variant: str | None = None,
+        sandbox_enabled: bool = True,
     ) -> AgentResult:
         """统一执行入口：解析命令、校验、启动子进程、流式输出、超时控制。
 
@@ -212,8 +213,14 @@ class BaseCliAgent(ABC):
             return AgentResult(False, f"参数构建失败: {e}")
 
         full_cmd = [command] + args
+        from sidecar.cli_agent.sandbox import wrap_command_for_sandbox
+
+        exec_cmd, sandbox_meta = wrap_command_for_sandbox(
+            full_cmd, ws_path, agent_id=self.agent_id, enabled=sandbox_enabled
+        )
         logger.info(
-            f"CLI agent {self.agent_id} 启动命令: {' '.join(full_cmd)} (cwd={ws_path}, continue={continue_session})"
+            f"CLI agent {self.agent_id} 启动命令: {' '.join(full_cmd)} "
+            f"(cwd={ws_path}, continue={continue_session}, sandbox={sandbox_meta['sandbox_mode']})"
         )
 
         self._emit(
@@ -223,6 +230,9 @@ class BaseCliAgent(ABC):
                 "agent_name": self.display_name,
                 "command": command,
                 "continue_session": continue_session,
+                "sandbox_enforced": sandbox_meta["sandbox_enforced"],
+                "sandbox_mode": sandbox_meta["sandbox_mode"],
+                "sandbox_reason": sandbox_meta["sandbox_reason"],
             },
             send_event,
         )
@@ -231,7 +241,7 @@ class BaseCliAgent(ABC):
             env = build_agent_env(self.env_keys or [])
             env = apply_workspace_bounds_env(env, self.agent_id, ws_path)
             proc = subprocess.Popen(
-                full_cmd,
+                exec_cmd,
                 cwd=str(ws_path),
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,

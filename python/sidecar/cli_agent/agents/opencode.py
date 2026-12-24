@@ -40,16 +40,38 @@ class OpenCodeAgent(BaseCliAgent):
         return self._saved_auth_exists()
 
     @staticmethod
+    def _example_note_path(workspace: Path) -> str:
+        """取当前工作区真实存在的一篇笔记相对路径作示例，无真实文件时用通用占位。"""
+        ws = Path(workspace)
+        notes_dir = ws / NOTES_FOLDER
+        try:
+            if notes_dir.is_dir():
+                for topic_entry in sorted(notes_dir.iterdir(), key=lambda p: p.name):
+                    if not topic_entry.is_dir() or topic_entry.name.startswith("."):
+                        continue
+                    for md in topic_entry.rglob("*.md"):
+                        if md.is_file() and not md.name.startswith("."):
+                            return md.relative_to(ws).as_posix()
+                for md in sorted(notes_dir.glob("*.md")):
+                    if md.is_file() and not md.name.startswith("."):
+                        return md.relative_to(ws).as_posix()
+        except OSError:
+            pass
+        return f"{NOTES_FOLDER}/主题A/术语手册.md"
+
+    @staticmethod
     def enrich_prompt(prompt: str, workspace: Path) -> str:
         """为 OpenCode 注入工作区上下文，避免在错误目录搜索笔记。"""
         from prompts import OPENCODE_WORKSPACE_PROMPT
 
+        ws = Path(workspace)
         return OPENCODE_WORKSPACE_PROMPT.format(
-            workspace=workspace,
-            notes=workspace / NOTES_FOLDER,
-            wiki=workspace / ABSTRACT_FOLDER,
-            raw=workspace / RAW_FOLDER,
-            boundary=boundary_block(workspace),
+            workspace=ws,
+            notes=ws / NOTES_FOLDER,
+            wiki=ws / ABSTRACT_FOLDER,
+            raw=ws / RAW_FOLDER,
+            path_example=OpenCodeAgent._example_note_path(ws),
+            boundary=boundary_block(ws),
             task=prompt.strip(),
         )
 

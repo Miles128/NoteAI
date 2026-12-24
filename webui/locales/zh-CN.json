@@ -1341,6 +1341,7 @@
     "noAgent": "未检测到已安装的 CLI Agent，请先在系统中安装。"
   },
   "cliAgent": {
+    "sandboxDegradedNotice": "安全提示：本次未启用系统级写沙箱（非 macOS、sandbox-exec 不可用或已关闭），跨目录写入约束主要依赖提示词，请谨慎运行自动写文件任务。",
     "modelPlaceholder": "模型（可空）",
     "modelTitle": "指定模型，留空用默认",
     "selectAgent": "选择 Agent",

@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import threading
 
+from config import config
 from sidecar import job_status
+from sidecar.cli_agent.env import resolve_workspace_within_vault
 from sidecar.cli_agent.process_control import stop_active
 from sidecar.cli_agent.session_store import clear_session
 from sidecar.cli_agent_runner import list_available_agents, run_cli_agent
@@ -44,6 +46,13 @@ class CliAgentHandler(BaseHandler):
             return {"success": False, "message": "必须指定 agent_id"}
         if not prompt:
             return {"success": False, "message": "提示词不能为空"}
+
+        sandbox_enabled = params.get("sandbox_enabled") if isinstance(params.get("sandbox_enabled"), bool) else True
+        raw_ws_param = str(params.get("workspace_path") or "").strip()
+        if raw_ws_param and str(config.workspace_path or "").strip():
+            _resolved_ws, ws_err = resolve_workspace_within_vault(raw_ws_param, config.workspace_path)
+            if _resolved_ws is None:
+                return {"success": False, "message": ws_err}
 
         if not self._cli_agent_lock.acquire(blocking=False):
             return {"success": False, "message": "上一个 CLI agent 任务还在运行，请稍等"}
@@ -95,6 +104,7 @@ class CliAgentHandler(BaseHandler):
                     new_session=new_session,
                     model=model,
                     skip_permissions=skip_permissions,
+                    sandbox_enabled=sandbox_enabled,
                 )
 
                 if not result.get("success"):

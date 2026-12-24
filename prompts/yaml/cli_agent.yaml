@@ -15,8 +15,8 @@ OPENCODE_WORKSPACE_PROMPT: |
   - 结构化知识: {wiki}
   - 原始归档: {raw}
   - 访问笔记直接读文件：Notes/ 下的 Markdown 笔记（可用 glob/grep 检索）
-  - 路径相对工作区根目录，例如 Notes/AI产品经理之路/01_认知重塑/术语手册.md
-  - 当前 cwd 已是工作区根目录；中文主题文件夹通常无空格（如 AI产品经理之路）
+  - 路径相对工作区根目录，例如 {path_example}
+  - 当前 cwd 已是工作区根目录；相对路径按工作区实际目录结构拼接，不要假设特定个人目录名
   - 批量分析请分批读取，避免一次启动过多子 Agent
   {boundary}
 

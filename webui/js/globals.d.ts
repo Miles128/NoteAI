@@ -917,6 +917,9 @@ declare global {
         kind?: string;
         stopped_by_user?: boolean;
         message?: string;
+        sandbox_enforced?: boolean;
+        sandbox_mode?: string;
+        sandbox_reason?: string;
     }
 
     interface Window {

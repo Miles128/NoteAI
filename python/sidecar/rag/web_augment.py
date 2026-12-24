@@ -56,6 +56,72 @@ def should_search_web(question: str) -> bool:
     return text not in _TRIVIAL_MESSAGES
 
 
+_FRESHNESS_TERMS_ZH = (
+    "今天",
+    "今日",
+    "最新",
+    "刚刚",
+    "刚才",
+    "实时",
+    "新闻",
+    "汇率",
+    "股价",
+    "行情",
+    "天气",
+    "比分",
+)
+_FRESHNESS_RE_EN = re.compile(r"\b(latest|today|breaking|news|exchange rate|stock price)\b", re.IGNORECASE)
+# 与 chat_answer 的上下文分类对齐：这些来源不作 [n] 原文引用，因此不计入「本地可引原文证据」。
+_NON_CITABLE_WEB_SOURCE_TYPES = frozenset({"survey", "backlink", "topic_tree", "lightrag_graph"})
+
+
+def wants_fresh_web_info(question: str) -> bool:
+    """问题是否显式表达外部最新/实时信息诉求（即便库内有旧笔记也可能需要联网）。"""
+    text = (question or "").strip()
+    if not text:
+        return False
+    if any(term in text for term in _FRESHNESS_TERMS_ZH):
+        return True
+    return bool(_FRESHNESS_RE_EN.search(text))
+
+
+def should_supplement_web(
+    question: str,
+    search_results: list[dict] | None,
+    *,
+    question_shape: str = "default",
+    weak_score_threshold: float = 0.33,
+) -> bool:
+    """联网 AI 搜索开启后的按需触发（A2）：只在本地证据不足、缺口题型或有明确时效诉求时补联网。
+
+    本地命中良好（有可引用原文且最高分 >= weak_score_threshold）时不触发联网，做到零搜索词外发。
+    """
+    if not should_search_web(question):
+        return False
+    if wants_fresh_web_info(question):
+        return True
+    if question_shape == "gap":
+        return True
+
+    local_scores: list[float] = []
+    for row in search_results or []:
+        if not isinstance(row, dict):
+            continue
+        if row.get("source_type") in _NON_CITABLE_WEB_SOURCE_TYPES:
+            continue
+        if not str(row.get("file_path") or "").strip():
+            continue
+        if not str(row.get("content") or "").strip():
+            continue
+        try:
+            local_scores.append(float(row.get("score", 0) or 0))
+        except (TypeError, ValueError):
+            local_scores.append(0.0)
+    if not local_scores:
+        return True
+    return max(local_scores) < weak_score_threshold
+
+
 def _host(url: str) -> str:
     try:
         host = (urlparse(url).hostname or "").lower()

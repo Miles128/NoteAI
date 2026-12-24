@@ -162,7 +162,7 @@ def test_answer_with_rag_numbers_web_after_local_evidence(monkeypatch, tmp_path)
 
     monkeypatch.setattr("utils.llm_utils.call_llm_raw_stream", fake_stream)
 
-    result = handler._answer_with_rag({}, "对比一下", "")
+    result = handler._answer_with_rag({}, "对比一下最新进展", "")
 
     assert result["success"] is True
     assert "[1] a.md" in captured["prompt"]
@@ -424,7 +424,7 @@ def test_answer_with_rag_marks_web_degraded_in_retrieval_debug(monkeypatch, tmp_
     )
     monkeypatch.setattr("utils.llm_utils.call_llm_raw_stream", lambda *_a, **_kw: "本地回答")
 
-    result = handler._answer_with_rag({}, "某个问题", "")
+    result = handler._answer_with_rag({}, "最新的某个问题", "")
 
     assert result["success"] is True
     meta = [e for e in events if e.get("result", {}).get("type") == "rag_retrieval"][0]["result"]["data"]
@@ -530,7 +530,7 @@ def test_native_web_annotations_pin_web_sentence_alongside_local_citation(monkey
 
     monkeypatch.setattr("utils.llm_utils.call_llm_raw_stream", fake_stream)
 
-    result = handler._answer_with_rag({}, "本地与外部分别怎么说？", "")
+    result = handler._answer_with_rag({}, "本地与外部最新报道分别怎么说？", "")
 
     assert result["success"] is True
     assert "若本次声明了联网搜索工具" in captured["prompt"]
@@ -599,7 +599,7 @@ def test_selection_web_prompts_use_bracket_citations_not_raw_urls() -> None:
     assert "不要手写 [n]" in native_prompt
 
 
-def test_web_budget_counts_from_search_start_and_cancels_after_timeout(monkeypatch, tmp_path) -> None:
+def test_web_budget_caps_client_fetch_wait_and_cancels_after_timeout(monkeypatch, tmp_path) -> None:
     import time
 
     config.workspace_path = str(tmp_path)
@@ -610,7 +610,7 @@ def test_web_budget_counts_from_search_start_and_cancels_after_timeout(monkeypat
     captured: dict = {}
 
     def fake_retrieve(*_args, **_kwargs):
-        time.sleep(1.2)
+        time.sleep(0.2)
         return _empty_retrieval()
 
     def slow_fetch(_question, **kwargs):
@@ -630,8 +630,8 @@ def test_web_budget_counts_from_search_start_and_cancels_after_timeout(monkeypat
     assert result["success"] is True
     assert captured["deadline"] is not None
     assert captured["cancel_event"] is not None and captured["cancel_event"].is_set()
-    # 检索已耗时 1.2s > 1.0s 总预算：不得在检索后额外再等 1s（旧逻辑会等 12s 或再等满预算）。
-    assert elapsed < 2.0, f"web budget waited after retrieval (elapsed={elapsed:.2f}s)"
+    # A2 在本地检索确认需要联网后才发起客户端抓取：等待上限 = 检索 0.2s + 抓取预算 1.0s（旧 12s 逻辑远超此上限）。
+    assert elapsed < 1.8, f"client web fetch exceeded budget (elapsed={elapsed:.2f}s)"
     meta = [e for e in events if e.get("result", {}).get("type") == "rag_retrieval"][0]["result"]["data"]
     assert "web_search" in meta["degraded"]
 
@@ -823,3 +823,180 @@ def test_deepseek_aliases_use_native_web_tool_not_scraping(monkeypatch, tmp_path
 
     assert result["success"] is True
     assert captured["tools"] == [{"type": "deepseek_web_search"}]
+
+
+def test_should_supplement_web_trigger_matrix() -> None:
+    strong_local = [{"content": "本地充分原文", "file_path": "Notes/a.md", "source_type": "vector", "score": 0.88}]
+
+    # 寒暄词即使库内无结果也不联网
+    assert web_augment.should_supplement_web("你好！", [], question_shape="default") is False
+
+    # 强时效/外部信息信号优先于本地高命中
+    assert web_augment.should_supplement_web("最新混合检索进展", strong_local, question_shape="default") is True
+    assert web_augment.should_supplement_web("今天美元汇率多少", strong_local, question_shape="default") is True
+    assert (
+        web_augment.should_supplement_web("What is the latest ONNX release?", strong_local, question_shape="default")
+        is True
+    )
+    # 英文词边界：newsletter 里的 news 不应触发时效
+    assert web_augment.should_supplement_web("newsletter 排版技巧", strong_local, question_shape="default") is False
+
+    # 缺口题型即使有高分原文也触发
+    assert web_augment.should_supplement_web("该读哪篇", strong_local, question_shape="gap") is True
+
+    # 本地命中良好且无时效词：不联网
+    assert (
+        web_augment.should_supplement_web(
+            "什么是混合检索", strong_local, question_shape="define", weak_score_threshold=0.33
+        )
+        is False
+    )
+
+    # 本地弱命中（低于阈值）触发；阈值参数可调
+    weak_local = [{"content": "弱相关原文", "file_path": "Notes/w.md", "source_type": "vector", "score": 0.2}]
+    assert (
+        web_augment.should_supplement_web("混合检索", weak_local, question_shape="define", weak_score_threshold=0.33)
+        is True
+    )
+    assert (
+        web_augment.should_supplement_web("混合检索", weak_local, question_shape="define", weak_score_threshold=0.1)
+        is False
+    )
+
+    # 只有综述/图谱背景/backlink 不算可引用原文 → 视为无本地原文证据
+    survey_only = [{"content": "综述概述", "file_path": "wiki/x_综述.md", "source_type": "survey", "score": 0.99}]
+    graph_only = [{"content": "图谱背景", "file_path": "Notes/g.md", "source_type": "lightrag_graph", "score": 0.99}]
+    no_path = [{"content": "无路径块", "file_path": "", "source_type": "vector", "score": 0.99}]
+    assert web_augment.should_supplement_web("混合检索", survey_only, question_shape="define") is True
+    assert web_augment.should_supplement_web("混合检索", graph_only, question_shape="define") is True
+    assert web_augment.should_supplement_web("混合检索", no_path, question_shape="define") is True
+
+
+def test_a2_strong_local_match_sends_zero_web_requests(monkeypatch, tmp_path) -> None:
+    import requests as real_requests
+
+    config.workspace_path = str(tmp_path)
+    monkeypatch.setattr(config, "rag_web_search_enabled", True, raising=False)
+    events: list = []
+    handler = _handler(events)
+    captured: dict = {}
+
+    monkeypatch.setattr(
+        "sidecar.rag.retriever.retrieve",
+        lambda *_a, **_kw: {
+            "results": [
+                {
+                    "content": "本地充分证据",
+                    "file_path": "Notes/a.md",
+                    "file_name": "a.md",
+                    "source_type": "vector",
+                    "score": 0.9,
+                }
+            ],
+            "retrieval_debug": {},
+        },
+    )
+    monkeypatch.setattr(
+        "sidecar.rag.chat_answer.fetch_web_sources",
+        lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("client fetch must not run on strong local hit")),
+    )
+    monkeypatch.setattr(
+        real_requests,
+        "get",
+        lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("zero outbound HTTP allowed on strong local hit")),
+    )
+
+    def fake_stream(prompt, **kwargs):
+        captured["prompt"] = prompt
+        captured["tools"] = kwargs.get("tools")
+        return "本地结论[1]。"
+
+    monkeypatch.setattr("utils.llm_utils.call_llm_raw_stream", fake_stream)
+
+    result = handler._answer_with_rag({}, "混合检索怎么工作", "")
+
+    assert result["success"] is True
+    assert captured["tools"] is None
+    assert "【联网搜索】\n" not in captured["prompt"]
+    meta = [e for e in events if e.get("result", {}).get("type") == "rag_retrieval"][0]["result"]["data"]
+    assert "web_search" not in meta["degraded"]
+    done = [e["result"] for e in events if e.get("result", {}).get("type") == "rag_chat_done"][0]
+    assert done["answer"] == "本地结论[1]。"
+    assert [c["file_path"] for c in done["citations"]] == ["Notes/a.md"]
+
+
+def test_a2_strong_local_skips_deepseek_native_tool_declaration(monkeypatch, tmp_path) -> None:
+    config.workspace_path = str(tmp_path)
+    monkeypatch.setattr(config, "rag_web_search_enabled", True, raising=False)
+    monkeypatch.setattr(config, "api_base", "https://api.deepseek.com", raising=False)
+    monkeypatch.setattr(config, "model_name", "deepseek-flash", raising=False)
+    monkeypatch.setattr(config, "api_key", "sk-test-123456", raising=False)
+    events: list = []
+    handler = _handler(events)
+    captured: dict = {}
+
+    monkeypatch.setattr(
+        "sidecar.rag.retriever.retrieve",
+        lambda *_a, **_kw: {
+            "results": [
+                {
+                    "content": "本地定义原文",
+                    "file_path": "Notes/def.md",
+                    "file_name": "def.md",
+                    "source_type": "vector",
+                    "score": 0.9,
+                }
+            ],
+            "retrieval_debug": {},
+        },
+    )
+
+    def fake_stream(prompt, **kwargs):
+        captured["prompt"] = prompt
+        captured["tools"] = kwargs.get("tools")
+        return "定义如下[1]。"
+
+    monkeypatch.setattr("utils.llm_utils.call_llm_raw_stream", fake_stream)
+
+    result = handler._answer_with_rag({}, "什么是混合检索？", "")
+
+    assert result["success"] is True
+    assert captured["tools"] is None
+    assert "若本次声明了联网搜索工具" not in captured["prompt"]
+
+
+def test_a2_freshness_and_gap_questions_still_trigger_web(monkeypatch, tmp_path) -> None:
+    strong_retrieval = {
+        "results": [
+            {
+                "content": "本地原文",
+                "file_path": "Notes/a.md",
+                "file_name": "a.md",
+                "source_type": "vector",
+                "score": 0.95,
+            }
+        ],
+        "retrieval_debug": {},
+    }
+    for question in ("最新的行业政策变化", "当前方向还缺什么"):
+        config.workspace_path = str(tmp_path)
+        monkeypatch.setattr(config, "rag_web_search_enabled", True, raising=False)
+        events: list = []
+        handler = _handler(events)
+        captured: dict = {}
+
+        monkeypatch.setattr("sidecar.rag.retriever.retrieve", lambda *_a, **_kw: strong_retrieval)
+        monkeypatch.setattr(
+            "sidecar.rag.chat_answer.fetch_web_sources",
+            lambda _q, **_kw: [{"title": "外部网页", "url": "https://example.com/w", "content": "外部正文"}],
+        )
+
+        def fake_stream(prompt, _cap=captured, **_kwargs):
+            _cap["prompt"] = prompt
+            return "库内观点[1]；外部补充[2]。"
+
+        monkeypatch.setattr("utils.llm_utils.call_llm_raw_stream", fake_stream)
+
+        result = handler._answer_with_rag({}, question, "")
+        assert result["success"] is True, question
+        assert "【联网搜索】" in captured["prompt"], question

@@ -117,7 +117,7 @@ RAG 定位为知识问答的检索层；图谱可视化已实现，语义邻域�
 | 转换可靠性（质量门禁、源文件哈希幂等、统一 Raw 归档） | 支持 DOCX/DOC/PPTX/PPT/HTML/TXT 与网页 URL；不支持 PDF/OCR | P0（已实现当前格式范围） |
 | 智能内容整合（笔记合并候选） | 重叠与加权相似候选进 Inbox，用户审阅后才整合 | P0（代码已实现；§9.7 准确率 85% 目标需人工标注集实测验证） |
 | 问答题型 + 综述作讲解骨架 | 定义 / 讲解 / 对比 / 缺口四型；综述组织讲解、Notes 作 `[n]` 证据 | P0（已实现） |
-| 常规问答联网搜索补充（`rag_web_search_enabled`） | **默认 False（保护提问隐私）**，由 设置 → 知识问答 →「联网 AI 搜索」显式开启；DeepSeek 白名单模型走原生工具，其余走客户端搜索抓取 | 代码已实现（隐私冲突由该开关治理，见提案 A 决策记录） |
+| 常规问答联网搜索补充（`rag_web_search_enabled`） | **默认 False（保护提问隐私）**，由 设置 → 知识问答 →「联网 AI 搜索」显式开启；开启后按需触发（弱命中/缺口/时效词才联网）；DeepSeek 白名单模型走原生工具，其余走客户端搜索抓取 | 代码已实现（提案 A 决策 + A2 已落地） |
 | 对话会话历史持久化 | `.noteai/chat/chat.db`（SQLite WAL），最多 100 对话、>16KB 压缩、重开续聊/重命名/删除 | 已实现 |
 | 相似主题整合 | LLM 提议 3 个新主题名，预览冲突后迁移并写主题别名 | P1（已实现） |
 | 全局视觉整理 | 目录/列表/正文三栏 + 顶部「笔记/图形/对话」切换与可展开检查器 | P1（进行中） |
@@ -240,7 +240,7 @@ RAG 定位为知识问答的检索层；图谱可视化已实现，语义邻域�
 
 ## 8. RAG 引用完整性
 
-- 普通 AI 对话默认进入工作区 RAG；常规问答在 `rag_web_search_enabled` 开启时（默认关闭，需用户在 设置 → 知识问答 →「联网 AI 搜索」显式开启）补充联网搜索：DeepSeek 官方 API 用服务端 `deepseek_web_search` 工具并把 `annotations` 转为可点击网页引用，其他 provider 回退客户端检索；开关关闭时常规问答不发出任何网页搜索请求、不声明联网工具；划词「问知识库」仍只走本地证据，划词菜单显式选「联网」属单次主动指令，不使用 LLM 将 chat/general 静默分流到无检索回答。
+- 普通 AI 对话默认进入工作区 RAG；常规问答在 `rag_web_search_enabled` 开启时（默认关闭，需用户在 设置 → 知识问答 →「联网 AI 搜索」显式开启）按 **A2 按需策略**补充联网搜索：先本地检索，仅在非寒暄问题满足「含强时效词（最新/今天/汇率/实时等或英文 latest/news 整词）｜缺口题型 `gap`｜无本地可引原文（综述/图谱背景/backlink 不算）｜本地原文最高 `score` 低于 `hyde_threshold`（默认 0.33）」任一条件时才触发联网——本地命中良好时客户端零网页抓取、原生模型也不声明 `tools`，提问词零外发。触发联网时：DeepSeek 官方 API 白名单模型用服务端 `deepseek_web_search` 工具并把 `annotations` 转为可点击网页引用，其他 provider 回退客户端检索；开关关闭时常规问答不发出任何网页搜索请求、不声明联网工具；划词「问知识库」仍只走本地证据，划词菜单显式选「联网」属单次主动指令，不使用 LLM 将 chat/general 静默分流到无检索回答。
 - 当前打开笔记仅作为向量检索候选，与其他笔记共同排序；只有进入最终证据集时才可引用。
 - 候选整数编号按进入【可引用原文】上下文的顺序分配（本地 Notes 原文在前，联网补充网页候选续接在后）；结构化对象、关系与关系路径在 `rag_semantic_objects_v2` 开启时使用独立的 `O1`/`R1`/`P1` 编号（其中 `P` 段提示词明确要求不得写成引用）。回答前先归一化全角 `【1】` 与合并写法 `[1,2]` 为 `[1][2]`，回答页只显示**剥离 `SUGGESTIONS_JSON` 哨兵后的正文**中实际出现且编号在候选表内的来源（`_cited_sources`——追问建议里出现的 `[n]` 不会把正文未引用的来源误拉进底部列表），来源卡片保留原候选编号以便与正文 `[n]` 一一对应。哨兵解析用 `json.JSONDecoder().raw_decode` 从行首 `SUGGESTIONS_JSON:` 后的 `[` 解析完整数组，追问文本含 `[1]` 等方括号时不再截断丢建议。是否对最终引用子集重编号为连续 `[1..K]` 见提案 G2。
 - **句级与方面级引用标注（引用边界）**：`rag_assistant.yaml` 要求每一句包含事实、数据、观点或结论的话都在**句末标点之前**紧随支撑它的编号（如 `……[1]。`），不只在段末统一挂一个编号；多源共同支撑写 `[1][3]`；库内与网页或不同来源的不同方面**分句写、分别标注**，不跨来源共用句末一个编号。模型自有知识/推断补充句须注明「（通用知识补充）」且不挂 `[n]`。联网引用规则按模式注入 `{web_citation_rule}`（`RAG_CHAT_WEB_RULE_CLIENT` / `RAG_CHAT_WEB_RULE_NATIVE`）：客户端抓取模式手写【联网搜索】块的 `[n]`；DeepSeek 原生模式本地 `[n]` 仍手写，网页引用不手写编号/网址而由服务端 `annotations`（`url_citation` 的 `start_index`/`end_index` Unicode 码点区间，官方在最后一个带 `finish_reason` 的 chunk `delta` 一次性下发，已于 2026-12-24 用真实 `deepseek-flash` 流式响应实测确认：`delta.annotations` 在 `finish_reason="stop"` chunk 一次性下发 2 条区间，插入点精确落在句号之前）精确插入到对应句子末尾，prompt 引导每个网页信息点单独成句、一句聚焦一个方面以便区间落准。流式 `_capture_stream_metadata` 对 `annotations` 做幂等合并（兼容累计快照或分片增量网关，不重复插入）。
@@ -643,7 +643,7 @@ Scan → Normalize → Parse → Semantic Extract → Resolve → Link
 
 - 知识问答先判题型（定义 / 讲解 / 对比 / 缺口），用主题综述做讲解骨架，用 `Notes` 原文块做可点击 `[n]` 证据；`wiki/semantic/` 语义页与结构化对象不能成为唯一事实来源。
 - L2 会话上下文每次请求最多携带最近 6 条消息（预算见 §5.1/§12.6）。对话记录持久化在工作区 `.noteai/chat/chat.db`（最多 100 个对话）供列表查看、重开恢复界面与继续追问；重开恢复的是消息记录本身，送入模型时仍截取最近 6 条且不提炼长期人格记忆（本分支已修复重开对话后前端 `_chatHistory` 未回填导致追问丢上下文的 bug）。
-- 联网补充受 `rag_web_search_enabled`（默认 False）控制，联网网页证据放【联网搜索】独立块；隐私冲突由设置「联网 AI 搜索」开关治理（默认关闭、显式开启，开关旁常驻说明搜索词外发范围）。
+- 联网补充受 `rag_web_search_enabled`（默认 False）与 A2 按需触发条件共同控制，联网网页证据放【联网搜索】独立块；隐私冲突由设置「联网 AI 搜索」开关治理（默认关闭、显式开启，且开启后本地命中良好仍零外发，开关旁常驻说明）。
 - 对话回答的专用「保存为笔记」UI 当前未接线；产品推荐的回流方向是存为 `Notes/` 下的笔记后走正常索引与综述级联，而不是手拼进会被重算覆盖的 `wiki/*_综述.md`（方案与自引用回音壁防护见提案 E3）。
 
 
@@ -775,7 +775,7 @@ L2 送入模型的历史只包含当前会话最近 6 条消息（前端单次�
 - 文件操作统一交给已接通的外部 CLI Agent。
 - 云同步引擎与设置入口已全部移除；未来重新引入须先明确冲突策略、加密边界与恢复路径。
 - RSS 能力已整体移除，不引入后台静默轮询/抓取；问答联网搜索默认关闭，用户可在 设置 → 知识问答 开启「联网 AI 搜索」，开启后仅在提问时按设置执行。
-- 知识问答联网 AI 搜索默认关闭（`rag_web_search_enabled = False`），隐私预期冲突由设置开关显式授权治理：开关文案明示开启后提问文本会作为搜索词发送至搜索引擎或 DeepSeek 服务端联网工具，本地笔记正文不会整篇作为搜索词外发。开启后，DeepSeek 服务端工具仅在 `api_base` 主机为 `api.deepseek.com`、`model_name` 属于当前白名单 `_DEEPSEEK_SERVER_SEARCH_MODELS`（`{"deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp", "deepseek-chat", "deepseek-reasoner"}`，2026-12-24 对线上 API 实测均 HTTP 200 接受工具声明；`deepseek-v4-pro` 实测 HTTP 400 明确不支持、不在白名单）且配置了 Key 时声明 `deepseek_web_search` 工具，流结束后把 `annotations` 区间转为正文 `[n]` 与网页来源；其他 provider 或模型（含 `deepseek-v4-pro`、非官方 API 主机）回退客户端抓取（Bing → DuckDuckGo → Baidu，跳过极短寒暄词）；设置开关描述文案已同步写明原生工具与回退抓取各自的适用配置，结果放在独立「【联网搜索】」外部证据块参与回答，不冒充知识库原文；客户端抓取与本地检索并行，共享 `rag_web_search_timeout_seconds`（默认 3.5s，可配置范围夹取 1–12s）的绝对总预算（从提问发起联网时计，不在本地检索后再额外等待）；单次 HTTP socket 超时按剩余预算夹取，搜索/正文页抓取在预算耗尽或收到 `cancel_event` 时停止后续请求（超时的正文页在预算内退回 snippet），主流程取用结果或超时立即置位取消标志。客户端搜索失败/超时会降级为本地证据并计入一次 `degrade_stats` 的 `web_search` 计数以及本次 `retrieval_debug.degraded`（前端显示降级徽章）。
+- 知识问答联网 AI 搜索默认关闭（`rag_web_search_enabled = False`），隐私预期冲突由设置开关显式授权 + 开启后 A2 按需触发双重治理：开关文案明示默认关闭、触发条件与外发范围，本地笔记正文不会整篇作为搜索词外发。触发联网后，DeepSeek 服务端工具仅在 `api_base` 主机为 `api.deepseek.com`、`model_name` 属于当前白名单 `_DEEPSEEK_SERVER_SEARCH_MODELS`（`{"deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp", "deepseek-chat", "deepseek-reasoner"}`，2026-12-24 对线上 API 实测均 HTTP 200 接受工具声明；`deepseek-v4-pro` 实测 HTTP 400 明确不支持、不在白名单）且配置了 Key 时声明 `deepseek_web_search` 工具，流结束后把 `annotations` 区间转为正文 `[n]` 与网页来源；其他 provider 或模型（含 `deepseek-v4-pro`、非官方 API 主机）回退客户端抓取（Bing → DuckDuckGo → Baidu，跳过极短寒暄词）；设置开关描述文案已同步写明原生工具与回退抓取各自的适用配置，结果放在独立「【联网搜索】」外部证据块参与回答，不冒充知识库原文；客户端抓取在 A2 判定需要联网后启动（与后续语义注入/上下文拼装并行），共享 `rag_web_search_timeout_seconds`（默认 3.5s，可配置范围夹取 1–12s）的抓取时间预算（从抓取启动时计）；单次 HTTP socket 超时按剩余预算夹取，搜索/正文页抓取在预算耗尽或收到 `cancel_event` 时停止后续请求（超时的正文页在预算内退回 snippet），主流程取用结果或超时立即置位取消标志。客户端搜索失败/超时会降级为本地证据并计入一次 `degrade_stats` 的 `web_search` 计数以及本次 `retrieval_debug.degraded`（前端显示降级徽章）。
 
 ## 13. 书籍模块（v4.4，已实现）
 

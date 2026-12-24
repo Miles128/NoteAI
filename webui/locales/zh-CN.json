@@ -888,7 +888,7 @@
     "ragModeLabel": "向量检索（RAG）",
     "ragModeDesc": "关闭时使用主题树、全文搜索（默认，依赖更少）；开启后使用向量索引做语义检索",
     "ragWebSearchLabel": "联网 AI 搜索",
-    "ragWebSearchDesc": "默认关闭。开启后提问文本会作为搜索词外发：仅 DeepSeek 官方 API（api.deepseek.com）+ deepseek-flash（含 deepseek-chat、deepseek-reasoner 等别名，不含 deepseek-v4-pro）走服务端 deepseek_web_search 工具自动标句级引用；其余服务商/模型回退客户端抓取 Bing / DuckDuckGo / Baidu 网页正文。本地笔记正文不会整篇作为搜索词发送。",
+    "ragWebSearchDesc": "默认关闭，开启后按需触发：仅在本地证据不足（无原文或最高分偏低）、缺口问题或含「最新/今天」等时效词时补联网，本地命中良好时零搜索词外发；DeepSeek 官方 API + deepseek-flash（含 deepseek-chat 等别名，不含 deepseek-v4-pro）走服务端 deepseek_web_search，其余回退客户端抓取 Bing / DuckDuckGo / Baidu 网页。笔记正文不会整篇作为搜索词发送。",
     "ragAdvancedTitle": "召重回排",
     "ragAdvancedHint": "混合检索、HyDE、重排参数。修改后自动保存，并清空检索缓存。",
     "ragPresetLabel": "快速预设",

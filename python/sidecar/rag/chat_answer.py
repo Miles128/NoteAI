@@ -17,6 +17,7 @@ from sidecar.rag.web_augment import (
     build_web_evidence,
     deepseek_web_search_tools,
     fetch_web_sources,
+    should_supplement_web,
 )
 from utils.error_handler import log_exception
 from utils.logger import logger
@@ -244,20 +245,10 @@ def answer_with_rag(
     tags = params.get("tags") or None
     current_file = params.get("current_file") or ""
 
-    # 联网 AI 搜索开关开启时（默认关闭）为常规问答补充联网搜索：DeepSeek 官方 API
-    # 优先用服务端联网工具 deepseek_web_search，其他 provider 回退客户端抓取。
+    # 联网 AI 搜索开关开启时（默认关闭）按需补联网（A2）：先检索本地证据，确认需要联网再
+    # 声明 DeepSeek 原生工具或发起客户端抓取——本地命中良好时不外发搜索词、不声明联网工具。
     # 划词「问知识库」仍保持纯本地证据。
-    web_future = None
-    web_deadline: float | None = None
-    web_cancel: threading.Event | None = None
-    native_web = False
-    if not params.get("selection_lookup") and rag_config.web_search_enabled():
-        if rag_config.deepseek_web_search_available():
-            native_web = True
-        else:
-            web_deadline = time.monotonic() + rag_config.web_search_timeout_seconds()
-            web_cancel = threading.Event()
-            web_future = _start_web_search(question, deadline=web_deadline, cancel_event=web_cancel)
+    allow_web = not params.get("selection_lookup") and rag_config.web_search_enabled()
 
     retrieval_debug: dict | None = None
     hyde_enabled_flag = False
@@ -320,6 +311,22 @@ def answer_with_rag(
             _note_injection_failure(retrieval_debug, "relation_paths", e)
 
     question_shape = classify_question_shape(question)
+    web_future = None
+    web_deadline: float | None = None
+    web_cancel: threading.Event | None = None
+    native_web = False
+    if allow_web and should_supplement_web(
+        question,
+        search_results,
+        question_shape=question_shape,
+        weak_score_threshold=rag_config.hyde_threshold(),
+    ):
+        if rag_config.deepseek_web_search_available():
+            native_web = True
+        else:
+            web_deadline = time.monotonic() + rag_config.web_search_timeout_seconds()
+            web_cancel = threading.Event()
+            web_future = _start_web_search(question, deadline=web_deadline, cancel_event=web_cancel)
 
     # 主题全景：仅全局性提问注入，避免单点问题被主题清单淹没。
     topic_overview: list[dict] = []

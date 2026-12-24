@@ -888,7 +888,7 @@
     "ragModeLabel": "Vector retrieval (RAG)",
     "ragModeDesc": "Off (default): topic tree + full-text search, fewer dependencies. On: semantic search via vector index.",
     "ragWebSearchLabel": "Web AI search",
-    "ragWebSearchDesc": "Off by default. When on, your question text is sent to web channels: only DeepSeek's official API (api.deepseek.com) with deepseek-flash (including aliases like deepseek-chat and deepseek-reasoner, excluding deepseek-v4-pro) uses the server-side deepseek_web_search tool with automatic sentence-level citations; all other providers/models fall back to client-side fetching of Bing / DuckDuckGo / Baidu pages. Full local note bodies are never sent as search queries.",
+    "ragWebSearchDesc": "Off by default, triggered on demand: your question text is sent as a search query only when local evidence is weak/absent, the question is about gaps, or it asks for latest/time-sensitive info (nothing sent on strong local hits). Only DeepSeek official API + deepseek-flash (incl. deepseek-chat aliases, excl. deepseek-v4-pro) uses server-side deepseek_web_search; others fall back to client Bing / DuckDuckGo / Baidu fetching. Full note bodies are never sent as search queries.",
     "ragAdvancedTitle": "Recall & reranking",
     "ragAdvancedHint": "Hybrid search, HyDE, and rerank settings. Auto-saved; clears the retrieval cache.",
     "ragPresetLabel": "Quick presets",

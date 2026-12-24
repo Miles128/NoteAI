@@ -10,6 +10,7 @@ from sidecar.rag.rag_config import (
     MAX_TOP_K,
     MIN_TOP_K,
 )
+from sidecar.rpc_schemas import UiConfigPatchParams
 from utils.keyring_store import delete_api_key
 from utils.llm_utils import is_valid_api_base_url, test_api_connection
 from utils.logger import logger
@@ -21,7 +22,7 @@ class ConfigHandler(BaseHandler):
         router.register("save_api_config", self._save_api_config, slow=True)
         router.register("test_api_config", self._test_api_config, slow=True)
         router.register("get_ui_config", self._get_ui_config)
-        router.register("save_ui_config", self._save_ui_config)
+        router.register("save_ui_config", self._save_ui_config, params_model=UiConfigPatchParams)
         router.register("get_project_rules", self._get_project_rules)
         router.register("save_project_rules", self._save_project_rules)
         router.register("get_workspace_rules", self._get_workspace_rules)

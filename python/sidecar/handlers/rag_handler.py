@@ -25,6 +25,7 @@ from sidecar.rag.chat_support import (
     _strip_suggestions_sentinel,
     _template_suggestions,
 )
+from sidecar.rpc_schemas import RagChatParams
 from utils.atomic_write import atomic_write_text
 from utils.logger import logger
 
@@ -619,7 +620,7 @@ class RagHandler(BaseHandler):
 
     def register_routes(self, router):
         router.register("rag_rebuild_index", self._rag_rebuild_index)
-        router.register("rag_chat", self._rag_chat)
+        router.register("rag_chat", self._rag_chat, params_model=RagChatParams)
         router.register("rag_index_status", self._rag_index_status)
         router.register("chat_conversation_list", self._chat_conversation_list)
         router.register("chat_conversation_get", self._chat_conversation_get)

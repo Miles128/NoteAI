@@ -496,3 +496,82 @@ class TestIngestAndSchemaHandlers:
         assert status["success"] is True
         assert status["status"] == "idle"
         assert status["running"] is False
+
+
+class TestRpcParamsModelContracts:
+    def test_gated_methods_declare_models_and_others_unchanged(self, rpc_client) -> None:
+        handlers = rpc_client.server._router._handlers
+        for method in (
+            "save_file_content",
+            "move_file",
+            "rag_chat",
+            "book_get",
+            "book_chapter",
+            "book_outline_save",
+            "book_generate_chapter",
+            "save_ui_config",
+        ):
+            assert handlers[method].params_model is not None, method
+        assert handlers["get_api_config"].params_model is None
+
+    def test_save_file_content_invalid_params_have_zero_file_side_effect(self, rpc_client) -> None:
+        ws = rpc_client.workspace
+        note = ws / "Notes" / "keep.md"
+        note.write_text("original", encoding="utf-8")
+
+        for bad in (
+            {},
+            {"path": ""},
+            {"path": "Notes/keep.md", "content": 123},
+            {"path": 42, "content": "x"},
+        ):
+            resp = rpc_client.call("save_file_content", bad)
+            assert resp["error"]["code"] == "INVALID_PARAMS", (bad, resp)
+        assert note.read_text(encoding="utf-8") == "original"
+
+        ok = rpc_client.call(
+            "save_file_content",
+            {"path": "Notes/keep.md", "frontmatter_patch": {"tags": ["AI"]}},
+        )
+        assert "error" not in ok, ok
+        assert ok["result"]["success"] is True
+        from utils.text_utils import parse_frontmatter
+
+        meta, body = parse_frontmatter(note.read_text(encoding="utf-8"))
+        assert meta.get("tags") == ["AI"]
+        assert "original" in body
+
+    def test_move_file_and_book_and_rag_chat_invalid_params(self, rpc_client) -> None:
+        ws = rpc_client.workspace
+        (ws / "Notes" / "src.md").write_text("body", encoding="utf-8")
+
+        mv = rpc_client.call("move_file", {"file_path": "Notes/src.md"})
+        assert mv["error"]["code"] == "INVALID_PARAMS"
+        assert (ws / "Notes" / "src.md").exists()
+
+        for method, params in (
+            ("book_get", {}),
+            ("book_get", {"book_id": 7}),
+            ("book_chapter", {"book_id": "b1"}),
+            ("book_outline_save", {"book_id": "b1", "toc": "nope"}),
+            ("book_generate_chapter", {"book_id": "b1"}),
+            ("rag_chat", {}),
+            ("rag_chat", {"question": "   "}),
+            ("rag_chat", {"question": 99}),
+        ):
+            resp = rpc_client.call(method, params)
+            assert resp["error"]["code"] == "INVALID_PARAMS", (method, params, resp)
+
+    def test_save_ui_config_accepts_empty_and_rejects_bad_types(self, rpc_client) -> None:
+        from config import config as cfg
+
+        ok = rpc_client.call("save_ui_config", {})
+        assert ok.get("result", {}).get("success") is True, ok
+
+        before_typography = dict(cfg.typography or {})
+        bad = rpc_client.call("save_ui_config", {"typography": "broken"})
+        assert bad["error"]["code"] == "INVALID_PARAMS"
+        assert cfg.typography == before_typography
+
+        bad_int = rpc_client.call("save_ui_config", {"rag_top_k": "abc"})
+        assert bad_int["error"]["code"] == "INVALID_PARAMS"

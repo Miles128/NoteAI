@@ -439,14 +439,14 @@
 
 以下属于代码结构层面的较大改造，不属于「功能和产品行为」，但它们 blast radius 大、本分支已完成高性价比的小步清理（删死代码 ~700 行、超时单源 JSON、去 Git 依赖、Prompt 入 YAML、修 bug 群），下面几项建议作为独立技术专项按里程碑推进，不要和其他大改动塞进同一批：
 
-### I1. RPC 契约全链路 IDL / Schema 化（替代四处手写声明）
+### I1. RPC 契约全链路 IDL / Schema 化（阶段 1 已落地，阶段 2 暂缓）
 
 - **现状（本分支已改善一半）**：
   - 方法名集合已由 CI `sync_rpc_whitelist.py` 对账（Python `router.register` ↔ Rust `ALLOWED_PYTHON_METHODS` ↔ `api.ts`）；
   - 超时秒数已由 `config/rpc_timeouts.json` 单一事实源 + Rust `include_str!` 编译读取；
   - 但**参数与返回结构仍未跨语言校验**：`api.ts` 有 129 个手写 `params: function(...) { return {...}; }` 映射函数（驼峰转下划线全靠手写），`globals.d.ts` 手写方法签名（大量 `Promise<any>`），Python handler 内全是裸 `params.get("...")` 默认值兜底，参数传错名字时静默变 `""` 或默认值而**不报 `INVALID_PARAMS`**（`utils/error_codes.py` 已定义 `INVALID_PARAMS` 枚举，但很少被 RPC 入参校验触发）。
 - **分阶段方案（推荐增量式，不要一次性重写 129 个映射）**：
-  - 阶段 1（低风险、收益大）：给 `RpcRouter.register(method, fn, *, slow=False, params_model=None)` 增加可选 `params_model`（pydantic `BaseModel` 或 `TypeAdapter`）。开启后，handler 收到 dict 先用 `model_validate` 校验，失败抛 `NoteAIError(ErrorCode.INVALID_PARAMS, ...)` 走结构化错误返回；多余字段策略 `extra="forbid"`（或先 `"ignore"` 灰度后改 `"forbid"`）。从高故障面接口开始（`save_file_content`、`move_file`、`rag_chat`、`book_*`、`save_ui_config`），给每个接入的方法写「缺必填/类型错 → 返回 `INVALID_PARAMS` 且副作用未发生」的单测。
+  - 阶段 1（**已落地**）：`RpcRouter.register(method, fn, *, slow=False, params_model=None)` 已支持 pydantic `BaseModel` 或 `TypeAdapter`。开启后先 `model_validate` / `validate_python` 校验，失败抛 `NoteAIError(ErrorCode.INVALID_PARAMS, ...)`（`details.errors` 剥离原始 input 只保留 `loc`/`msg`/`type`，保证 JSON 可序列化）且不调用 handler；通过后把**原始 `params`** 传给 handler。多余字段策略采用 `extra="ignore"` 灰度（防误伤前端多传可选字段）；schema 集中在 `python/sidecar/rpc_schemas.py`，已接入 `save_file_content`（`content` 默认 `""` 且兼容 `frontmatter_patch`）、`move_file`（`file_path`/`target_folder` 非空）、`rag_chat`（`question` 非空白）、`book_get`、`book_chapter`、`book_outline_save`（`toc` 必须为 list）、`book_generate_chapter`（`book_id`/`chapter_id` 非空）与 `save_ui_config`（全字段可选，`{}` 通过，已知字段类型错误拒绝且不误伤 `_coerce_bool` 的字符串布尔输入）。单元测试（`test_rpc_router.py`）与真实 `rpc_client` 集成测试（`test_sidecar_contracts.py`）已覆盖「缺必填/类型错 → `INVALID_PARAMS` 且文件/配置无副作用」及 G4 `frontmatter_patch` 正常生效。
   - 阶段 2：写一份声明表（Python dataclass 或 JSON Schema），包含方法名、参数 TS 类型名与 JSON Schema、默认值、是否 `slow`、是否 `write`、是否高危限流。让 `scripts/sync_rpc_whitelist.py` 升级为「从声明生成 Rust 白名单数组 + 校验 `api.ts` 包装」；TS 端新增方法一律使用生成的类型安全包装（`params: FooInput => BarOutput`），逐步替代 `globals.d.ts` 里对应的 `any` 手写声明。
   - 保留 `api.ts` 中特殊多步逻辑（原生对话框选文件后调 RPC、分页预览 `read_preview_raw_slice` 等约十几处直调 `pyCall` 的函数）作为手写薄适配层，不强求全部塞进声明表。
 - **验收**：改一处声明即可同步两侧方法名与类型；缺必填参数返回机器可读 `INVALID_PARAMS` 且前端有友好提示；CI `rpc-contract` job 保持 `--no-project` 纯 stdlib 秒级运行（若声明放 JSON/YAML，stdlib 读 JSON 不破坏此约束）。
@@ -493,7 +493,7 @@
 - 推荐复用 `tests/integration/conftest.py` 新增的 `rpc_client` fixture（真实 `SidecarServer` 起路由、线程池分发、发真实 JSON-RPC 请求）写端到端文件系统级集成测试，比纯 `SimpleNamespace` mock handler 更能抓住参数名/路由注册层 bug。
 
 **决策栏（提案 I）**
-- [ ] I1 RPC 参数 pydantic 校验 + 类型渐进生成：先排阶段 1（推荐）/ 阶段 1+2 一起立项 / 暂缓
+- [x] I1 RPC 参数 pydantic 校验：已落地阶段 1（8 个高故障面方法 + `rpc_schemas.py` + `INVALID_PARAMS` 单测/集成测试）；阶段 2 全量声明表与 TS 代码生成暂缓
 - [ ] I2 双图谱：先做 K2 拆 `semantic-graph.ts` / 直接做 K1 合一画布 / 暂缓
 - [ ] I3 `answer_with_rag` 纯重构拆三块：同意排期 / 暂缓
 - [ ] I4 CSS 归位去重（带计算样式回归）/ 收紧 `api.ts` 与核心模块 `any`：选做 ______

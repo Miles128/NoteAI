@@ -7,6 +7,7 @@ from pathlib import Path
 
 from config.settings import ABSTRACT_FOLDER, NOTES_FOLDER, RAW_FOLDER
 from sidecar.handlers.base import BaseHandler
+from sidecar.rpc_schemas import MoveFileParams, SaveFileContentParams
 from utils.atomic_write import atomic_write_text
 from utils.logger import logger
 from utils.topic.assigner import sync_wiki_with_files
@@ -460,9 +461,9 @@ class FilesHandler(BaseHandler):
     def register_routes(self, router):
         router.register("get_file_preview", self._get_file_preview)
         router.register("read_preview_raw_slice", self._read_preview_raw_slice)
-        router.register("save_file_content", self._save_file_content)
+        router.register("save_file_content", self._save_file_content, params_model=SaveFileContentParams)
         router.register("create_note_from_draft", self._create_note_from_draft)
         router.register("read_file_raw", self._read_file_raw)
         router.register("reveal_in_finder", self._reveal_in_finder)
         router.register("delete_file", self._delete_file)
-        router.register("move_file", self._move_file)
+        router.register("move_file", self._move_file, params_model=MoveFileParams)

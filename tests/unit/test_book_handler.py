@@ -35,7 +35,7 @@ class FakeRouter:
     def __init__(self) -> None:
         self.routes: dict[str, object] = {}
 
-    def register(self, name: str, handler) -> None:
+    def register(self, name: str, handler, **_kwargs) -> None:
         self.routes[name] = handler
 
 

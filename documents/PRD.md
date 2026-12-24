@@ -1,6 +1,6 @@
 # NoteAI PRD — AI 原生个人知识库
 
-**版本**：v4.4.14（G6 L-A Inbox 链接死分支清理落地）
+**版本**：v4.4.15（I1 阶段 1 RPC 入参 pydantic 校验落地）
 **日期**：2026-12-24
 **状态**：当前产品定义（唯一有效 PRD）
 
@@ -33,6 +33,8 @@
 > **2026-12-24 提案落地修订说明（v4.4.13）**：并入 G4 T1（§12.1）：标签冷启动（工作区 Markdown 文件名 `<20`）取消跨文件共现门槛、归一化去重最多 5 个；MD 导入缺空 `tags` 时按原文件名补标签且保留原 YAML 其余行不动；检查器「属性」Tab 支持行内编辑 `tags`（经 `save_file_content` 的 `frontmatter_patch` 仅合并 `tags` 键）。
 >
 > **2026-12-24 提案落地修订说明（v4.4.14）**：并入 G6 L-A（§7）：确认维持「链接后台自动确认、不进统一 Inbox」弱打扰方向，删除 `pending_items._PRIORITY` 的 `link`/`link_batch` 死键、`pending.ts` 不可达的链接卡片渲染/按钮/摘要分支与相关样式及 locale 键、`home.ts` 死 `links` 计数与 `tree.ts` 无调用方的 `togglePendingLinksPanel`；保留后台自动确认与语义工作台「双向链接」查看/确认/驳回入口。
+>
+> **2026-12-24 提案落地修订说明（v4.4.15）**：并入 I1 阶段 1（§3）：新增 `python/sidecar/rpc_schemas.py` 与 `RpcRouter` `params_model` 入参闸门，首批覆盖 `save_file_content`（含 `frontmatter_patch` 兼容）、`move_file`、`rag_chat`、`book_get`、`book_chapter`、`book_outline_save`、`book_generate_chapter`、`save_ui_config` 共 8 个高故障面方法；缺必填/空白串/错误类型在 handler 执行前返回 `INVALID_PARAMS`（零文件/任务副作用），`save_ui_config` 空 `{}` 正常通过且保留原有 `_coerce_*` 容错语义。I1 阶段 2 全量 IDL 代码生成暂缓；`scripts/sync_rpc_whitelist.py` 保持纯 stdlib。
 
 ---
 
@@ -98,11 +100,12 @@ RAG 定位为知识问答的检索层；图谱可视化已实现，语义邻域�
 | Ingest pipeline | 保留总开关，默认**开**；关闭后仅手动触发 |
 | 综述生成 | 批量入库结束后**后台异步**生成，UI 提示「正在生成」 |
 | RAG vs CLI | 分离，不合并意图路由 |
-| L1 用户画像 | 后端保留只读加载，仅用于理解用户背景，不作为知识库证据（当前无设置页维护入口，见提案 B） |
+| L1 用户画像 | 设置 → 知识问答编辑维护（B1 已落地），仅用于理解用户背景、独立 `{profile_section}` 注入，不作为知识库证据、不挂 `[n]` 引用 |
 | L2 会话上下文 | 每次请求送入模型的历史最多取当前会话最近 6 条；对话消息记录持久化在 `.noteai/chat/chat.db` 供查看与重开续聊，但不调用 LLM 提炼摘要、不写入 `.noteai/memory/`、不形成长期人格记忆 |
 | 云盘同步 | 已移除：云同步引擎与实验入口全部下线（见 §5.1） |
 | RSS | 已移除：订阅、手动拉取与导入能力一并下线 |
 | 凭据存储 | 环境变量只读优先；持久化凭据以明文文件（0600 权限）保存到 NoteAI 应用环境目录，不接入 macOS Keychain 等系统钥匙串（曾用 Fernet 加密，因 hostname 变更导致静默失效，改明文为有意权衡） |
+| RPC 入参校验（I1 阶段 1） | `RpcRouter.register(..., params_model=...)` 支持 pydantic `BaseModel` / `TypeAdapter` 入口校验；失败在调用 handler 前返回结构化 `INVALID_PARAMS`（`details.errors` 只含 `loc`/`msg`/`type` 纯 JSON 字段），通过后把原始 `params` 原样传给 handler，模型统一 `extra="ignore"` 灰度兼容多传字段 |
 
 ---
 

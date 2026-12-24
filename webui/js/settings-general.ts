@@ -9,6 +9,17 @@
 // ============================================================================
 (function() { 'use strict';
 
+function showApiStatus(msg: any, isError = false) {
+    showReliabilityStatus('api-config-status', msg, isError);
+    showReliabilityStatus('api-config-status-popup', msg, isError);
+}
+
+function hideApiStatus() {
+    hideReliabilityStatus('api-config-status');
+    hideReliabilityStatus('api-config-status-popup');
+}
+
+
 async function saveApiConfig() {
     const apiKeyEl = document.getElementById('api-key') as HTMLInputElement | null;
     const apiBaseEl = document.getElementById('api-base') as HTMLInputElement | null;
@@ -28,27 +39,50 @@ async function saveApiConfig() {
         disable_thinking: disableThinkingEl ? disableThinkingEl.checked : true
     };
 
-    const showStatus = (msg: any, isError = false) => {
-        showReliabilityStatus('api-config-status', msg, isError);
-        showReliabilityStatus('api-config-status-popup', msg, isError);
-    };
 
-    const hideStatus = () => {
-        hideReliabilityStatus('api-config-status');
-        hideReliabilityStatus('api-config-status-popup');
-    };
-
-    showStatus(window.t('settings.testingConnection'));
+    showApiStatus(window.t('settings.savingConfig'));
     try {
         const result = await window.api.saveApiConfig(config);
         if (result && result.success) {
-            showStatus(window.t('settings.configSaved'));
-            setTimeout(hideStatus, 3000);
+            showApiStatus(result.message || window.t('settings.configSaved'));
+            setTimeout(hideApiStatus, 4000);
         } else {
-            showStatus(result?.message || window.t('settings.saveFailed'), true);
+            showApiStatus(result?.message || window.t('settings.saveFailed'), true);
         }
     } catch (e) {
-        showStatus(window.t('settings.saveFailed') + ': ' + (e as Error).message, true);
+        showApiStatus(window.t('settings.saveFailed') + ': ' + (e as Error).message, true);
+    }
+}
+
+async function testApiConfigConnection() {
+    const apiKeyEl = document.getElementById('api-key') as HTMLInputElement | null;
+    const apiBaseEl = document.getElementById('api-base') as HTMLInputElement | null;
+    const modelNameEl = document.getElementById('model-name') as HTMLInputElement | null;
+    showApiStatus(window.t('settings.testingConnection'));
+    try {
+        const result = await window.api.testApiConfig({
+            api_key: apiKeyEl ? apiKeyEl.value : '',
+            api_base: apiBaseEl ? apiBaseEl.value : '',
+            model_name: modelNameEl ? modelNameEl.value : ''
+        });
+        showApiStatus((result && result.message) || window.t('settings.saveFailed'), !(result && result.success));
+    } catch (e) {
+        showApiStatus(window.t('settings.saveFailed') + ': ' + (e as Error).message, true);
+    }
+}
+
+async function clearApiKey() {
+    if (!window.confirm(window.t('settings.clearApiKeyConfirm'))) return;
+    try {
+        const result = await window.api.saveApiConfig({ clear_api_key: true } as Partial<ApiConfig>);
+        if (result && result.success) {
+            await loadApiConfigToForm();
+            showApiStatus(window.t('settings.apiKeyCleared') + (result.message ? '：' + result.message : ''));
+        } else {
+            showApiStatus(result?.message || window.t('settings.saveFailed'), true);
+        }
+    } catch (e) {
+        showApiStatus(window.t('settings.saveFailed') + ': ' + (e as Error).message, true);
     }
 }
 
@@ -63,7 +97,16 @@ async function loadApiConfigToForm() {
             const maxTokensEl = document.getElementById('max-tokens') as HTMLInputElement | null;
             const maxContextEl = document.getElementById('max-context') as HTMLInputElement | null;
 
-            if (apiKeyEl) apiKeyEl.value = apiConfig.api_key || '';
+            if (apiKeyEl) {
+                apiKeyEl.value = apiConfig.api_key || '';
+                var envManaged = apiConfig.api_key_source === 'env';
+                apiKeyEl.disabled = envManaged;
+                var srcHint = document.getElementById('api-key-source-hint');
+                if (srcHint) {
+                    srcHint.style.display = envManaged ? '' : 'none';
+                    srcHint.textContent = envManaged ? window.t('settings.apiKeyFromEnv') : '';
+                }
+            }
             if (apiBaseEl) apiBaseEl.value = apiConfig.api_base || 'https://api.deepseek.com';
             if (modelNameEl) modelNameEl.value = apiConfig.model_name || 'deepseek-flash';
             if (tempEl) tempEl.value = apiConfig.temperature || 0.7;
@@ -451,6 +494,8 @@ function initReliabilitySettings() {
 
 window.SettingsGeneral = {
     saveApiConfig,
+    testApiConfigConnection,
+    clearApiKey,
     loadApiConfigToForm,
     refreshLog,
     closeSettingsPanel,
@@ -469,6 +514,8 @@ window.setLocale = setLocale;
 window.saveFontFamily = saveFontFamily;
 window.saveTypographySettings = saveTypographySettings;
 window.saveApiConfig = saveApiConfig;
+window.testApiConfigConnection = testApiConfigConnection;
+window.clearApiKey = clearApiKey;
 window.refreshLog = refreshLog;
 window.closeSettingsPanel = closeSettingsPanel;
 window.resetApiConfig = resetApiConfig as any;

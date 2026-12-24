@@ -46,3 +46,14 @@ def test_docs_do_not_reintroduce_known_stale_claims() -> None:
     int_modules = len(list((ROOT / "tests" / "integration").glob("test_*.py")))
     assert f"{unit_modules} 单元 + {int_modules} 集成测试模块" in agents
     assert f"{unit_modules} 个单元测试模块" in agents
+
+
+def test_tests_patch_appconfig_save_on_class_and_conftest_isolates_credentials() -> None:
+    for test_file in (ROOT / "tests").rglob("test_*.py"):
+        if test_file.resolve() == Path(__file__).resolve():
+            continue
+        text = test_file.read_text(encoding="utf-8")
+        assert 'setattr(config, "save"' not in text, f"instance-level config.save patch pollutes singleton: {test_file}"
+
+    conftest = (ROOT / "tests" / "conftest.py").read_text(encoding="utf-8")
+    assert "SYSTEM_APP_DATA_DIR" in conftest and "API_CONFIG_FILE" in conftest

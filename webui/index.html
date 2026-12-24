@@ -914,7 +914,7 @@
                                     <div class="card-title" data-i18n="settings.llmApi"></div>
                                     <p class="settings-hint" style="margin-bottom:10px" data-i18n="settings.modelHint"></p>
                                     <div class="form-group">
-                                        <div class="form-field"><div class="form-label">API Key</div><input type="password" id="api-key" class="form-input" placeholder=""></div>
+                                        <div class="form-field"><div class="form-label">API Key</div><input type="password" id="api-key" class="form-input" placeholder=""><p class="settings-hint" id="api-key-source-hint" style="display:none;margin-top:4px"></p></div>
                                     </div>
                                     <div class="form-group">
                                         <div class="form-field"><div class="form-label">API Base</div><input type="text" id="api-base" class="form-input" placeholder="https://api.deepseek.com"></div>
@@ -928,7 +928,12 @@
                                         <div class="form-field" style="width:110px"><div class="form-label" data-i18n="settings.maxContext"></div><input type="number" id="max-context" class="form-input" min="1000" max="1000000" value="128000"></div>
                                         <div class="form-field"><div class="form-label" data-i18n="settings.thinkingChain"></div><label class="switch-container" style="margin-top:4px"><input type="checkbox" id="disable-thinking" class="switch-input"><span class="switch-slider"></span></label></div>
                                     </div>
-                                    <button class="btn btn-primary" onclick="saveApiConfig()" data-i18n="settings.saveConfig"></button>
+                                    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                                        <button type="button" class="btn btn-primary" onclick="saveApiConfig()" data-i18n="settings.saveConfig"></button>
+                                        <button type="button" class="btn" id="api-test-connection-btn" onclick="testApiConfigConnection()" data-i18n="settings.testConnectionBtn"></button>
+                                        <button type="button" class="btn" id="api-clear-key-btn" onclick="clearApiKey()" data-i18n="settings.clearApiKeyBtn"></button>
+                                    </div>
+                                    <p class="settings-hint" style="margin-top:6px" data-i18n="settings.saveNoTestHint"></p>
                                     <div id="api-config-status-popup" class="settings-hint" style="display: none;"></div>
                                 </div>
                                 <div class="card">

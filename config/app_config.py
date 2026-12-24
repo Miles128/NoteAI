@@ -286,20 +286,16 @@ class AppConfig:
             "max_context_tokens",
             "disable_thinking",
         }
+        field_names = {f.name for f in fields(self)}
         runtime_fields = {"workspace_path"}
-        _skip_keys = {"_lock"}
 
         with self._lock:
-            snapshot = dict(self.__dict__)
+            snapshot = {k: v for k, v in self.__dict__.items() if k in field_names}
 
         try:
             Path(config_path).parent.mkdir(parents=True, exist_ok=True)
 
-            non_api_config = {
-                k: v
-                for k, v in snapshot.items()
-                if k not in api_fields and k not in runtime_fields and k not in _skip_keys
-            }
+            non_api_config = {k: v for k, v in snapshot.items() if k not in api_fields and k not in runtime_fields}
 
             atomic_write_text(config_path, json.dumps(non_api_config, ensure_ascii=False, indent=2))
 
@@ -318,12 +314,13 @@ class AppConfig:
             SYSTEM_APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
 
             api_config = {k: v for k, v in snapshot.items() if k in api_fields}
-            if "api_key" in api_config and api_config["api_key"]:
+            if api_config.get("api_key"):
                 from utils.keyring_store import store_api_key
 
                 if not store_api_key(api_config["api_key"]):
                     raise OSError("无法写入凭据文件")
-                api_config.pop("api_key", None)
+            # 无论 Key 是否为空，都不把 api_key 字段写进 JSON（Key 只存 credentials/ 0600 文件）
+            api_config.pop("api_key", None)
 
             if api_config:
                 atomic_write_text(API_CONFIG_FILE, json.dumps(api_config, ensure_ascii=False, indent=2))

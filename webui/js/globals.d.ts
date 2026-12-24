@@ -1028,6 +1028,8 @@ declare global {
         } | undefined;
         closeSettingsPanel(): void;
         saveApiConfig(config?: Partial<ApiConfig>): void;
+        testApiConfigConnection(): void;
+        clearApiKey(): void;
         EditorModule: {
             renderMarkdownPreview?(content: string): string;
             isActive?: boolean;

@@ -675,6 +675,22 @@ def _classify_api_error(error_msg: str, api_base: str, model_name: str) -> str:
     return f"API 连接失败：{error_msg}"
 
 
+_API_BASE_URL_RE = re.compile(
+    r"^https?://"
+    r"(?:(?:[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?\.)+[A-Z]{2,6}\.?|"
+    r"localhost|"
+    r"\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})"
+    r"(?::\d+)?"
+    r"(?:/?|[/?]\S+)$",
+    re.IGNORECASE,
+)
+
+
+def is_valid_api_base_url(api_base: str) -> bool:
+    """校验 OpenAI 兼容 API Base URL 格式（保存配置与连接测试共用同一规则）。"""
+    return bool(_API_BASE_URL_RE.match((api_base or "").strip()))
+
+
 def test_api_connection(
     api_key: str, api_base: str, model_name: str, disable_thinking: bool | None = None
 ) -> tuple[bool, str]:
@@ -692,17 +708,7 @@ def test_api_connection(
     api_base = api_base.strip() if api_base else "https://api.deepseek.com"
     model_name = model_name.strip() if model_name else "deepseek-flash"
 
-    url_pattern = re.compile(
-        r"^https?://"
-        r"(?:(?:[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?\.)+[A-Z]{2,6}\.?|"
-        r"localhost|"
-        r"\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})"
-        r"(?::\d+)?"
-        r"(?:/?|[/?]\S+)$",
-        re.IGNORECASE,
-    )
-
-    if not url_pattern.match(api_base):
+    if not is_valid_api_base_url(api_base):
         return False, f"API Base URL 格式无效：{api_base}"
 
     if disable_thinking is None:

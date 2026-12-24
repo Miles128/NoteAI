@@ -456,3 +456,31 @@ def test_cooldown_retry_now_button_and_force_retry_param_wired() -> None:
     zh = json.loads((WEBUI / "locales" / "zh-CN.json").read_text(encoding="utf-8"))["assistant"]
     en = json.loads((WEBUI / "locales" / "en.json").read_text(encoding="utf-8"))["assistant"]
     assert zh.get("retryNow") and en.get("retryNow")
+
+
+def test_api_settings_decoupled_test_clear_and_env_hint_ui() -> None:
+    import json
+
+    html = (WEBUI / "index.html").read_text(encoding="utf-8")
+    assert 'id="api-key-source-hint"' in html
+    assert 'onclick="testApiConfigConnection()"' in html
+    assert 'onclick="clearApiKey()"' in html
+
+    ts = (WEBUI / "js" / "settings-general.ts").read_text(encoding="utf-8")
+    assert "window.api.testApiConfig" in ts
+    assert "clear_api_key: true" in ts
+    assert "api_key_source === 'env'" in ts
+    assert "function testApiConfigConnection" in ts and "function clearApiKey" in ts
+
+    zh = json.loads((WEBUI / "locales" / "zh-CN.json").read_text(encoding="utf-8"))["settings"]
+    en = json.loads((WEBUI / "locales" / "en.json").read_text(encoding="utf-8"))["settings"]
+    for key in (
+        "savingConfig",
+        "testConnectionBtn",
+        "clearApiKeyBtn",
+        "clearApiKeyConfirm",
+        "apiKeyCleared",
+        "apiKeyFromEnv",
+        "saveNoTestHint",
+    ):
+        assert zh.get(key) and en.get(key)

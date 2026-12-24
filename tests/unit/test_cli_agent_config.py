@@ -27,7 +27,7 @@ def test_get_ui_config_exposes_cli_agent_id() -> None:
 
 def test_save_ui_config_updates_cli_agent_id(monkeypatch: pytest.MonkeyPatch) -> None:
     handler = ConfigHandler(SimpleNamespace(_ctx=SimpleNamespace(config=config, logger=None)))
-    monkeypatch.setattr(config, "save", lambda *args, **kwargs: (True, "ok"))
+    monkeypatch.setattr("config.app_config.AppConfig.save", lambda self, *args, **kwargs: (True, "ok"))
 
     result = handler._save_ui_config({"cli_agent_id": "kimi"})
     assert result["success"] is True
@@ -41,7 +41,7 @@ def test_save_ui_config_updates_cli_agent_id(monkeypatch: pytest.MonkeyPatch) ->
 
 def test_save_ui_config_updates_typography(monkeypatch: pytest.MonkeyPatch) -> None:
     handler = ConfigHandler(SimpleNamespace(_ctx=SimpleNamespace(config=config, logger=None)))
-    monkeypatch.setattr(config, "save", lambda *args, **kwargs: (True, "ok"))
+    monkeypatch.setattr("config.app_config.AppConfig.save", lambda self, *args, **kwargs: (True, "ok"))
 
     typography = {
         "h1": {"family": "serif", "style": "bold"},

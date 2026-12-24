@@ -148,6 +148,13 @@ def _load_with_migration(current: Path, legacy: Path, prefix: str) -> str:
     return value
 
 
+def delete_api_key() -> bool:
+    """删除本地持久化的 API Key 凭据文件（当前与旧版回退路径）；不触碰环境变量与系统钥匙串。"""
+    ok_current = _delete_path(_fallback_path())
+    ok_legacy = _delete_path(_legacy_fallback_path())
+    return bool(ok_current and ok_legacy)
+
+
 def store_api_key(api_key: str) -> bool:
     if not api_key:
         return False

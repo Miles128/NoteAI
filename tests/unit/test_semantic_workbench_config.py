@@ -28,7 +28,7 @@ def test_get_ui_config_omits_semantic_workbench_fields() -> None:
 def test_save_ui_config_ignores_semantic_workbench_fields(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(config, "save", lambda *args, **kwargs: (True, "ok"))
+    monkeypatch.setattr("config.app_config.AppConfig.save", lambda self, *args, **kwargs: (True, "ok"))
     handler = _handler()
 
     result = handler._save_ui_config(

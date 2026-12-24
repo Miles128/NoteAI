@@ -1,6 +1,6 @@
 # NoteAI PRD — AI 原生个人知识库
 
-**版本**：v4.4.7（E1 错误冷却分级与立即重试落地）
+**版本**：v4.4.8（E2 保存与测连解耦、显式清 Key 与测试隔离落地）
 **日期**：2026-12-24
 **状态**：当前产品定义（唯一有效 PRD）
 
@@ -653,6 +653,8 @@ Scan → Normalize → Parse → Semantic Extract → Resolve → Link
 
 
 - **E1 错误冷却分级（已落地）**：仅 HTTP 401/403、配额/余额（`insufficient_quota`/余额不足）与明确鉴权失败写入 `.noteai/rag_index/error_state.json` 并固定冷却 60s；网络超时、连接重置、502/503、429 限流退避与检索异常交由 `_retry_with_backoff`/本次降级处理，不再写全局冷却锁全库 3 分钟。冷却记录 `fp`（绑定 `api_base`/`model_name`/Key 摘要哈希，不存明文 Key），更换 Key、API Base 或模型后冷却立即失效；冷却响应在界面提供「立即重试」按钮，发送 `force_retry: true` 跳过 `_check_error_reset` 并删除冷却文件。`rag_error_cooldown_seconds` 仅为配置兼容保留。
+
+- **E2 API 配置保存、清除 Key 与测连解耦（已落地）**：`save_api_config` 只做格式校验（`api_base` URL 复用 `llm_utils.is_valid_api_base_url`、非掩码非空 Key 至少 10 位、`temperature` 0–2、数值类型）并原子落盘，**不在保存内调用 `test_api_connection`**（未测连也可保存温度/上下文参数；掩码或留空未显式清除时保留已有 Key 防误删）。测连走独立 `test_api_config`（设置页新增「测试连接」按钮、首启引导测试按钮均调用它）。清除 Key 需显式 `clear_api_key: true`（界面「清除 Key」按钮二次确认），后端调用 `keyring_store.delete_api_key()` 删除 `credentials/api_key.dat` 及旧回退文件；`AppConfig.save_to_file` **始终不把 `api_key` 字段写进 `api_config.json` 或 `config.json`**（只写 `credentials/` 0600 文件），清除后重启加载不会复活。`NOTEAI_API_KEY` 环境变量只读覆盖时 `_get_api_config` 返回 `api_key_source='env'`，界面显示提示并禁用 Key 输入框，后端拒绝用界面覆盖环境变量 Key（清除文件 Key 时也不会把环境变量 Key 重新写盘）。`max_tokens >= max_context_tokens` 时自动夹取到上下文窗口一半并在保存 `message` 说明。测试侧 `tests/conftest.py` 默认把 `SYSTEM_APP_DATA_DIR`/`API_CONFIG_FILE`/`PROJECT_CONFIG_PATH`/Keychain 全部隔离到 per-test `tmp_path`（有全量测试前后真实文件哈希不变验证与防回归测试）。
 
 ### 11.3 自动整理、Inbox 与回顾（P1）
 

@@ -81,7 +81,6 @@ def check_dependencies():
         "pillow": "PIL",
         "pyyaml": "yaml",
         "readability-lxml": "readability",
-        "shibei-ragkit": "ragkit",
     }
     missing = []
     for dep_str in dependencies:

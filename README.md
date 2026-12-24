@@ -74,7 +74,7 @@ uv run python run.py
 
 1. 📂 **Open a workspace** — any local folder
 2. ⚙️ **Settings → Model** — LLM API key (OpenAI-compatible; defaults to DeepSeek `https://api.deepseek.com` + `deepseek-flash` out of the box, matching the first-run wizard's default preset)
-3. 📄 **Import sources** — DOCX, web download, or file import
+3. 📄 **Import sources** — PDF (text layer only, no OCR), DOCX, web download, or file import
 4. 💬 **Open RAG Assistant** — ask questions or browse notes & graph
 
 ### 🧩 Features
@@ -94,7 +94,7 @@ uv run python run.py
 | Feature | Description |
 |---------|-------------|
 | 🌐 Web download | Batch URLs → Markdown (WeChat, Zhihu, etc.) |
-| 📄 Format conversion | DOCX / PPTX / HTML / TXT → Markdown |
+| 📄 Format conversion | PDF (embedded text layer only, no OCR; scanned PDFs go to Inbox failure queue) / DOCX / PPTX / HTML / TXT → Markdown |
 | 🔄 Auto-convert | Scan on workspace changes (5s debounce); originals → `Raw/`; watched suffixes `.md/.txt/.docx/.pptx/.html/.doc/.ppt` |
 | ✨ Note compile | LLM strips headers/footers, neutral tone, searchable body |
 | 📥 Import files | Copy to `Raw/` → convert in background |
@@ -174,7 +174,7 @@ Each run uses an **Answer First** hierarchy: `Final` is expanded at the top, whi
 <workspace>/
 ├── Notes/              # 📓 Raw notes (Markdown, by topic)
 ├── wiki/               # 📚 Compiled: WIKI.md, surveys, log.md
-├── Raw/                # 📦 Originals (DOCX, …)
+├── Raw/                # 📦 Originals (PDF, DOCX, …)
 ├── books/              # 📚 Finished books (excluded from ingest & material pipelines)
 ├── schema.md           # 📋 AI rules (Schema wizard)
 ├── .noteai/            # ⚙️ Runtime: rag_index/, ingest state, logs…
@@ -290,6 +290,7 @@ Contributions are welcome! Please read our [Contributing Guide](./CONTRIBUTING.m
 | [mammoth](https://github.com/mwilliamson/python-mammoth) / [html2text](https://github.com/Alir3z4/html2text) / python-docx / python-pptx / markdownify / readability-lxml / BeautifulSoup | Document & web conversion to Markdown |
 | [watchdog](https://github.com/gorakhargosh/watchdog) | Workspace file monitoring |
 | [openai-python](https://github.com/openai/openai-python) | OpenAI-compatible LLM client |
+| [pdfplumber](https://github.com/jsvine/pdfplumber) (MIT) | PDF embedded text-layer & table extraction for Markdown import (no OCR, no torch) |
 | [highlight.js](https://highlightjs.org/) | Code block highlighting |
 | [uv](https://docs.astral.sh/uv/) | Python dependency management |
 
@@ -351,7 +352,7 @@ uv run python run.py
 
 1. 📂 **打开工作区** — 任意本地文件夹
 2. ⚙️ **设置 → 模型** — 配置 LLM API Key（OpenAI 兼容接口；默认配置即 DeepSeek `https://api.deepseek.com` + `deepseek-flash`，首启引导默认预填同一组合，填入 Key 测连保存即可）
-3. 📄 **导入资料** — 拖入 DOCX，或用网页下载、导入文件
+3. 📄 **导入资料** — 拖入 PDF（仅文字层，不做 OCR）/ DOCX，或用网页下载、导入文件
 4. 💬 **打开RAG助手** — 侧栏提问，或浏览笔记与知识图谱
 
 ### 🧩 功能一览
@@ -371,7 +372,7 @@ uv run python run.py
 | 功能 | 说明 |
 |------|------|
 | 🌐 网页下载 | 批量 URL → Markdown（公众号、知乎等优化） |
-| 📄 格式转换 | DOCX / PPTX / HTML / TXT → Markdown |
+| 📄 格式转换 | PDF（仅内嵌文字层，不做 OCR；扫描件进 Inbox 失败队列）/ DOCX / PPTX / HTML / TXT → Markdown |
 | 🔄 自动转换 | 工作区变更后自动扫描转换（5s 防抖），原件进 `Raw/`；监听后缀 `.md/.txt/.docx/.pptx/.html/.doc/.ppt` |
 | ✨ 笔记编译 | LLM 去页眉页脚、统一语气，产出可检索的正文 |
 | 📥 导入文件 | 选文件 → 复制到 `Raw/` → 后台立即转换 |
@@ -452,7 +453,7 @@ CLI Agent 的最终回复以安全 Markdown 预览显示；可见过程信息完
 <你的工作区>/
 ├── Notes/              # 📓 原始笔记（Markdown，按主题分文件夹）
 ├── wiki/               # 📚 AI 编译层：WIKI.md、主题综述、log.md
-├── Raw/                # 📦 原件归档（DOCX、PPTX…）
+├── Raw/                # 📦 原件归档（PDF、DOCX、PPTX…）
 ├── books/              # 📚 成品书稿（不参与入库与素材管线）
 ├── schema.md           # 📋 工作区 AI 规范（Schema 向导生成）
 ├── .noteai/            # ⚙️ 运行时：rag_index/、ingest 状态、日志…
@@ -569,6 +570,7 @@ python3 scripts/sync_rpc_whitelist.py
 | [mammoth](https://github.com/mwilliamson/python-mammoth) / [html2text](https://github.com/Alir3z4/html2text) / python-docx / python-pptx / markdownify / readability-lxml / BeautifulSoup | 文档与网页转 Markdown |
 | [watchdog](https://github.com/gorakhargosh/watchdog) | 工作区文件监听 |
 | [openai-python](https://github.com/openai/openai-python) | OpenAI 兼容 LLM 客户端 |
+| [pdfplumber](https://github.com/jsvine/pdfplumber)（MIT） | PDF 文字层与表格提取转 Markdown（不做 OCR、无 torch） |
 | [highlight.js](https://highlightjs.org/) | 代码块高亮 |
 | [uv](https://docs.astral.sh/uv/) | Python 依赖管理 |
 

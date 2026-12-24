@@ -27,9 +27,10 @@ dev = [
     "ruff>=0.4.0",
     "mypy>=1.0",
 ]
-# 文档/网页采集转换链（DOCX/PPTX/HTML → Markdown）。应用内均为惰性导入，
-# 缺失时仅对应导入/预览功能报错，核心笔记与 RAG 不受影响。
+# 文档/网页采集转换链（PDF（仅内嵌文字层，不做 OCR）/DOCX/PPTX/HTML → Markdown）。应用内均为惰性导入，
+# 缺失时仅对应导入/预览功能报错，核心笔记与 RAG 不受影响。pdfplumber 为 MIT 许可（传递依赖同为 MIT/Apache/BSD）。
 ingest = [
+    "pdfplumber>=0.11.0",
     "mammoth>=1.0.0",
     "python-docx>=1.0.0",
     "python-pptx>=1.0.0",

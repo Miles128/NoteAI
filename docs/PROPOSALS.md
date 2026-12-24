@@ -482,9 +482,19 @@
   - 当前模块用 IIFE 挂 `window.*`、`main.mjs` 用动态 import 顺序加载（打包后 esbuild 已切成 ESM chunks，入口 `main.js` 仅 26KB 未压缩，分包策略合理、首屏加载设计是对的——不要推翻 esbuild 换重型框架）。
   - `tsc strict: true` 已通过，但 `globals.d.ts` 1,472 行里手写了 318 处 `any`，其余 TS 文件有 726 处显式 `any` 标记（大量事件 payload、`getElementById` 强转、`window` 全局扩展）。建议结合 I1 的 RPC 返回类型生成，优先消掉 `api.ts` 与核心模块（`assistant.ts`、`state.ts`、`chat-history.ts`）的 `Promise<any>`，让 TS 真正检查字段拼写（如 `cite.source_kind` 这类字段若靠类型约束，P0-4 那种跳错 kind 的 bug 在编译期就能拦住一半）。
 
-### I5. 测试覆盖薄弱面补测（依据本分支 coverage 实测报告）
+### I5. 测试覆盖薄弱面补测（已落地高价值薄弱面补测）
 
-- 全库覆盖率基线已纳入 CI（`fail_under = 68`，当前实测 **70.59%**，本分支新增单测与集成用例后全量 1029 通过）。
+- 全库覆盖率基线已纳入 CI（`fail_under = 68`）。本分支 I5 落地时以 CI 同款 `pytest --cov --cov-report=term` 实测：**全量 1123 passed、总覆盖率 74.07%**（本轮补测前基线为 72.41%，CI 门禁 68% 稳定通过）。
+- **本轮补测与缺陷修复实测结果（前后对比均为同机全量 `--cov`）**：
+  - 补测中先发现并修复了 AI 改写链路 3 处真实缺陷（独立 commit `29a1069`）：双 frontmatter 拼接污染与空 frontmatter 写出 `---\n{}\n---`、prompt 要求输出 frontmatter 但 stream 只送 body 的不一致、前端 `readFileRaw` base64 未解码导致 diff 左栏乱码与应用后编辑器假未保存状态。
+  - `_llm_rewrite_apply` 函数体行覆盖达 **100%**（越界路径、不存在文件、空参数、原子写异常保留原文件、模型 frontmatter 剥离、空/坏 YAML 不注入 `{}` 等均已覆盖）；`handlers/intel_handler.py` 整体由审计时约 10% 升至 **49.12%**（剩余未覆盖主要为 `_search_files` 过滤分支与 stream 异常分支）。
+  - `utils/package_manager.py`：**22.06% → 86.03%**（新增 `tests/unit/test_package_manager.py`，`subprocess.run` 全部 mock，覆盖打包态拒绝卸载、uv/pip 两种命令组装、超时/`FileNotFoundError`/非零返回码、`requirements-lock.json` 增删与失败保留、`ensure_feature` 双检锁与缓存目录参数）。
+  - `handlers/transfer_handler.py`：**16.93% → 94.18%**（新增 `tests/unit/test_transfer_handler.py`，覆盖导入复制冲突 `_1` 后缀与跳过原因、任务占用分支、转换/自动转换/重试的事件与结果记录、网页下载事件与异常、监控目录增删扫描）。
+  - `config/workspace_state.py`：**22.32% → 85.71%**（新增 `tests/unit/test_workspace_state.py`，覆盖原子写备份轮换、损坏主文件回退 `.json.bak`、工作区目录删除后返回空、清除幂等与临时文件清理/权限异常映射）。
+  - `python/sidecar/cli_agent/env.py`：**25.77% → 70.55%**（新增 `tests/unit/test_cli_agent_env.py`，覆盖登录 shell env 解析/过滤/缓存/超时回退、`merge_path` 去重、`lookup_api_key` 优先级与 `build_agent_env` 环境合并及 `validate_prompt` 注入防护）。
+  - `files_handler.py` 越界/冲突安全补了集成用例（`test_sidecar_contracts.py` 新增同名冲突不覆盖、目标目录不存在、目录移入自身子目录拒绝）。
+  - 以下提案列出的其余低覆盖模块（`utils/topic/classifier.py` 打分细节等）未在本轮强补到 100%，仍属后续可选增强；`topics_handler.py` 等本轮未新增专项测试。
+- 评审时的原始低覆盖清单（历史快照，数据以以上实测为准）：
 - 覆盖率报告暴露出的低覆盖集中区（不是要求立刻全补到 100%，而是优先补**容易出数据损坏/静默失败**的路径）：
   - `handlers/intel_handler.py`（10%）：`llm_rewrite_apply` 写回文件的路径权限、备份/原子替换与并发保存保护值得优先补测（用户原文被改写覆盖是高风险区！）。
   - `handlers/transfer_handler.py`（17%）、`files_handler.py`（45%）、`topics_handler.py`（39%）：导入文件、`Raw/` 归档、移动冲突、删除进废纸篓等文件副作用接口。
@@ -497,7 +507,7 @@
 - [ ] I2 双图谱：先做 K2 拆 `semantic-graph.ts` / 直接做 K1 合一画布 / 暂缓
 - [ ] I3 `answer_with_rag` 纯重构拆三块：同意排期 / 暂缓
 - [ ] I4 CSS 归位去重（带计算样式回归）/ 收紧 `api.ts` 与核心模块 `any`：选做 ______
-- [ ] I5 优先补测模块：____________
+- [x] I5 优先补测模块：已补 `llm_rewrite_apply`（行覆盖 100%，并修复改写链路真实缺陷）、`package_manager`（86.03%）、`transfer_handler`（94.18%）、`workspace_state`（85.71%）、`cli_agent/env.py`（70.55%）与 `move_file` 安全集成用例；全库实测 74.07%（1123 passed，CI `fail_under=68` 通过）
 
 ---
 
@@ -506,9 +516,10 @@
 供你在研究上述提案时对照「现在到底是什么样」：
 
 1. **检索旋钮数量与实验开关**：`AppConfig` 有 16 个 RAG/语义相关字段，其中 `rag_semantic_expand`（默认 False）、`rag_relation_paths`（默认 False）属实验性增强，`rag_semantic_objects_v2`（默认 True）是已完成迁移的版本名残留开关；`demo_seed.py --demo-config` 会为演示打开这些增强。建议产品稳定后把 `rag_semantic_objects_v2` 固定为 True 并删除旧分支代码（代码清理项，影响 `object_context` 降级回退路径，需配测试一起删）。
-2. **OpenCode prompt 示例硬编码个人主题路径**：见 G5，属 prompt 文案变更，留待确认。
+2. **OpenCode prompt 示例硬编码个人主题路径**：已由 G5 修复（`OPENCODE_WORKSPACE_PROMPT` 使用 `{path_example}` 运行时真实笔记路径 + 通用占位），仅保留历史记录。
 3. **组件管理设计局限**：`package_manager` 支持把 `rag` 依赖组安装到 `SYSTEM_APP_DATA_DIR/venv` 的独立 venv，但当前 sidecar 进程主解释器并不会自动把该 venv 的 `site-packages` 加进 `sys.path`——如果主环境没装 `zvec/fastembed` 而用户通过 UI 安装到了 `_APP_VENV_DIR`，`ensure_feature` 下次检测 `is_feature_available()` 仍查当前进程 `sys.path`（除非 `_app_python()` 路径恰好等于主解释器，但 `_target_python()` 优先选 `_app_python()` 去装包），存在「装到了另一个环境、当前进程仍然找不到」的逻辑裂缝。开发态默认 `uv sync --extra rag` 已把 `rag` 装进主 `.venv`（所以一般感知不到）；在打包态已禁止卸载内置依赖。若要正式支持「运行时按需安装可选依赖」，需要让 sidecar 重启并切换解释器到 app venv，或明确改成「用当前 sidecar 解释器安装 + 安装后重启 sidecar」。建议**在 PRD 把组件安装限定为开发态/非打包态高级功能，打包版依赖随包内置**（最简单可靠）。
 4. **macOS 凭据明文策略**：沿用 PRD 与 AGENTS 已记录的用户决策（0600 文件存于应用目录、不用钥匙串；`keyring_store` 里保留了旧版 macOS Keychain 的一次性只读迁移，迁移成功会删除钥匙串旧条目）。该逻辑保留未动。
 5. **`.env` / `NoteAI.egg-info` / 本地历史暂存目录**：`src-tauri/resources/release/`（8 月旧暂存残留，含已删的 `multi_source.py`/`pdf_utils.py` 等）和 `src-tauri/Notes/`、`src-tauri/My Paper/`（个人笔记误放源码目录）都在 `.gitignore` 中且不入库，本分支**没有删除你的本地未跟踪文件**。建议你确认不需要后自行删掉 `src-tauri/resources/release/`（已被新 `sidecar-python/` 流程取代），避免本地 `grep` 或工具扫描再次误命中旧代码。
 6. **文档归档中旧内容**：`docs/archive/` 内的历史 PRD 与脚本故意保持历史原样（ruff/mypy 已排除该目录），根目录移过去的 `重构建议-2026-11-10.md` 已加「内容过时、仅供追溯」头部提示。阅读历史文档时请只当史料。
 7. **语义物化失败的 Inbox 入口**：`materialize_documents` 写入实体/概念聚合页与主题语义页是 best-effort 原子替换，失败保留旧文件（各 writer 用临时文件 + replace），但当前**不会**向统一 Inbox 写入「语义物化失败、可点击重试」条目（`collect_pending_items` 8 类来源里没有这一项）。旧 PRD §10.6/§10.9.1 曾写「在统一 Inbox 记录可重试错误」，本次已改为如实描述；若希望补齐闭环，可新增一个 `semantic_materialize_fail` 类型失败队列 JSON（类似 `cascade_failures.json` 模式）接入 `pending_items.py` 并提供重试 RPC。
+8. **`import_files` 先复制后抢占任务锁的顺序**：`transfer_handler._import_files` 先把文件复制进 `Raw/`（重名加 `_1`），再调 `_start_task("file_import", ...)` 判重；若已有导入任务在跑导致 `_start_task` 返回 False，接口返回 `success: False`「导入任务正在进行中」，但已复制的文件已留在 `Raw/`（后续 `auto_convert` 可能扫到）。I5 已用测试如实锁定该现状（`test_import_files_no_copied_and_busy_task_side_effect`），未改产品行为；若要改为「先占位任务再复制文件」或改提示文案，需产品确认后单独调整。

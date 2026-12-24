@@ -1,6 +1,6 @@
 # NoteAI PRD — AI 原生个人知识库
 
-**版本**：v4.4.16（AI 改写双 frontmatter/base64 diff 缺陷修复）
+**版本**：v4.4.17（I5 高价值薄弱面补测落地，总覆盖率 74.07%）
 **日期**：2026-12-24
 **状态**：当前产品定义（唯一有效 PRD）
 
@@ -35,6 +35,8 @@
 > **2026-12-24 提案落地修订说明（v4.4.14）**：并入 G6 L-A（§7）：确认维持「链接后台自动确认、不进统一 Inbox」弱打扰方向，删除 `pending_items._PRIORITY` 的 `link`/`link_batch` 死键、`pending.ts` 不可达的链接卡片渲染/按钮/摘要分支与相关样式及 locale 键、`home.ts` 死 `links` 计数与 `tree.ts` 无调用方的 `togglePendingLinksPanel`；保留后台自动确认与语义工作台「双向链接」查看/确认/驳回入口。
 >
 > **2026-12-24 提案落地修订说明（v4.4.15）**：并入 I1 阶段 1（§3）：新增 `python/sidecar/rpc_schemas.py` 与 `RpcRouter` `params_model` 入参闸门，首批覆盖 `save_file_content`（含 `frontmatter_patch` 兼容）、`move_file`、`rag_chat`、`book_get`、`book_chapter`、`book_outline_save`、`book_generate_chapter`、`save_ui_config` 共 8 个高故障面方法；缺必填/空白串/错误类型在 handler 执行前返回 `INVALID_PARAMS`（零文件/任务副作用），`save_ui_config` 空 `{}` 正常通过且保留原有 `_coerce_*` 容错语义。I1 阶段 2 全量 IDL 代码生成暂缓；`scripts/sync_rpc_whitelist.py` 保持纯 stdlib。
+>
+> **2026-12-24 测试加固修订说明（v4.4.17）**：并入 I5 高价值薄弱面补测（不改产品行为）：新增 `test_package_manager.py`（86.03% 行覆盖，`subprocess.run` 全 mock）、`test_transfer_handler.py`（94.18%）、`test_workspace_state.py`（85.71%）、`test_cli_agent_env.py`（70.55%）及 `move_file` 冲突/越界/子目录安全集成用例；连同 v4.4.16 改写的 `_llm_rewrite_apply`（行覆盖 100%），全量 `--cov` 实测 **1123 passed、总覆盖率 74.07%**（CI 下限 `fail_under=68` 通过）。`_import_files` 先复制后抢占任务锁的现状副作用已测试锁定并记录在提案附录第 8 项。
 >
 > **2026-12-24 代码缺陷修复说明（v4.4.16）**：修复 AI 改写链路（§5）三处真实缺陷并修正 README 漂移：① `llm_rewrite.yaml` 原要求模型「输出包含 YAML frontmatter 的完整文档」，而 `_llm_rewrite_stream` 实际只送 `body`、`_llm_rewrite_apply` 又把磁盘 `fm` 直接拼在未剥离的模型输出前，导致双 frontmatter 块污染与空 frontmatter 写出 `---\n{}\n---`——现 prompt 对齐纯正文输入明确「不要输出 YAML frontmatter」，apply 端再防御剥离 `rewritten_text` 的 frontmatter 并用 `write_frontmatter` 合并非空原 `fm`（无 frontmatter 文件不注入 YAML 块），返回 `content`；② 前端 `rewrite.ts` diff 左栏原把 `readFileRaw` 的 base64 字符串直接 `marked.parse`（显示乱码），改为 `b64DecodeUtf8` 解码并剥离 frontmatter 与右栏正文同口径对比；③ 改写应用成功后同步 `TiptapEditor.originalContent` 为落盘 `content` 并清 `userEdited`，消除假未保存状态；README「流式改写选中段落」更正为「流式改写整篇正文（保留 frontmatter）」。
 

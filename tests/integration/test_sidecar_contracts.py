@@ -575,3 +575,31 @@ class TestRpcParamsModelContracts:
 
         bad_int = rpc_client.call("save_ui_config", {"rag_top_k": "abc"})
         assert bad_int["error"]["code"] == "INVALID_PARAMS"
+
+
+class TestMoveFileSafetyContracts:
+    def test_move_file_conflict_missing_folder_and_self_subdirectory(self, rpc_client) -> None:
+        ws = rpc_client.workspace
+        src = ws / "Notes" / "same.md"
+        src.write_text("source-body", encoding="utf-8")
+        dest_dir = ws / "Notes" / "Target"
+        dest_dir.mkdir()
+        (dest_dir / "same.md").write_text("dest-body", encoding="utf-8")
+
+        conflict = rpc_client.call("move_file", {"file_path": "Notes/same.md", "target_folder": "Notes/Target"})
+        assert conflict["result"]["success"] is False
+        assert src.read_text(encoding="utf-8") == "source-body"
+        assert (dest_dir / "same.md").read_text(encoding="utf-8") == "dest-body"
+
+        missing_dir = rpc_client.call("move_file", {"file_path": "Notes/same.md", "target_folder": "Notes/NoSuch"})
+        assert missing_dir["result"]["success"] is False
+        assert src.exists()
+
+        folder = ws / "Notes" / "FolderA"
+        (folder / "Sub").mkdir(parents=True)
+        self_sub = rpc_client.call(
+            "move_file",
+            {"file_path": "Notes/FolderA", "target_folder": "Notes/FolderA/Sub"},
+        )
+        assert self_sub["result"]["success"] is False
+        assert folder.is_dir() and (folder / "Sub").is_dir()

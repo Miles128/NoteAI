@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import threading
 from urllib.parse import urlparse
 
 from sidecar.rag.web_search import search_and_fetch
@@ -81,12 +82,23 @@ def _web_citation(index: int, title: str, url: str) -> dict:
     }
 
 
-def fetch_web_sources(question: str, *, max_sources: int = MAX_WEB_SOURCES) -> list[dict]:
-    """联网搜索问题并返回去重后的网页结果；引擎全部失败时抛给调用方统一记降级。"""
+def fetch_web_sources(
+    question: str,
+    *,
+    max_sources: int = MAX_WEB_SOURCES,
+    deadline: float | None = None,
+    cancel_event: threading.Event | None = None,
+) -> list[dict]:
+    """联网搜索问题并返回去重后的网页结果；引擎全部失败或超预算时抛给调用方统一记降级。"""
     query = (question or "").strip()
     if not query or not should_search_web(query):
         return []
-    rows = search_and_fetch(query, max_pages=max_sources, strict=True)
+    search_kwargs: dict = {}
+    if deadline is not None:
+        search_kwargs["deadline"] = deadline
+    if cancel_event is not None:
+        search_kwargs["cancel_event"] = cancel_event
+    rows = search_and_fetch(query, max_pages=max_sources, strict=True, **search_kwargs)
 
     results: list[dict] = []
     seen: set[str] = set()

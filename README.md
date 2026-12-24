@@ -251,7 +251,7 @@ Aligned with the active [PRD](./documents/PRD.md) §5; non-active candidate dire
 
 | Priority | Focus |
 |----------|-------|
-| 🔥 P0 / decision | 20-query golden-set evaluation of topic-first learning loop; remaining web-search latency review (12s client-fetch wait budget / optional weak-hit trigger — default-off privacy & sentence-level citations already landed in [proposal A](./docs/PROPOSALS.md)) |
+| 🔥 P0 / decision | 20-query golden-set evaluation of topic-first learning loop; optional web-search weak-hit trigger policy (default-off privacy, sentence-level citations, and a 3.5s deadline/cancellable client-fetch budget already landed in [proposal A](./docs/PROPOSALS.md)) |
 | 🟡 P1 | Apple Developer ID signing & notarization for public DMG distribution (ad-hoc build/smoke already works); single-chapter rewrite & user-profile entry decisions ([proposals C/B/H](./docs/PROPOSALS.md)) |
 | 🟢 P2 | RPC params schema validation & codegen; relation types / citation renumbering cleanup; CSS and large-module slimming ([proposal I](./docs/PROPOSALS.md)) |
 
@@ -530,7 +530,7 @@ python3 scripts/sync_rpc_whitelist.py
 
 | 优先级 | 方向 |
 |--------|------|
-| 🔥 P0 / 待决策 | 「10 分钟学懂主题」20 题黄金集实测验收；联网搜索剩余延迟取舍（客户端抓取 12s 等待预算收紧 / 可选弱命中触发——默认关闭隐私授权与句级引用标注已落地，见 [提案 A](./docs/PROPOSALS.md)） |
+| 🔥 P0 / 待决策 | 「10 分钟学懂主题」20 题黄金集实测验收；可选的联网触发策略（本地弱命中才联网——默认关闭隐私授权、句级引用标注与 3.5s 客户端抓取总预算已落地，见 [提案 A](./docs/PROPOSALS.md)） |
 | 🟡 P1 | macOS 对外分发 Developer ID 签名与公证（ad-hoc 打包与包内冒烟已通过）；单章重生成与画像入口取舍（[提案 C/B/H](./docs/PROPOSALS.md)） |
 | 🟢 P2 | RPC 参数 schema 校验与生成；关系类型/引用编号收口；CSS 与大模块瘦身（[提案 I](./docs/PROPOSALS.md)） |
 

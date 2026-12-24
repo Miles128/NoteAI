@@ -85,7 +85,7 @@ def test_answer_with_rag_injects_web_evidence_and_citations(monkeypatch, tmp_pat
     monkeypatch.setattr("sidecar.rag.retriever.retrieve", _empty_retrieval)
     monkeypatch.setattr(
         "sidecar.rag.chat_answer.fetch_web_sources",
-        lambda _question: [
+        lambda _question, **_kwargs: [
             {
                 "title": "最新发布",
                 "url": "https://example.com/news",
@@ -151,7 +151,7 @@ def test_answer_with_rag_numbers_web_after_local_evidence(monkeypatch, tmp_path)
     )
     monkeypatch.setattr(
         "sidecar.rag.chat_answer.fetch_web_sources",
-        lambda _question: [
+        lambda _question, **_kwargs: [
             {"title": "网页补充", "url": "https://example.com/x", "content": "网页正文"},
         ],
     )
@@ -184,7 +184,7 @@ def test_web_search_disabled_keeps_local_only(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr("sidecar.rag.retriever.retrieve", _empty_retrieval)
     monkeypatch.setattr(
         "sidecar.rag.chat_answer.fetch_web_sources",
-        lambda _question: (_ for _ in ()).throw(AssertionError("web search should be disabled")),
+        lambda _question, **_kwargs: (_ for _ in ()).throw(AssertionError("web search should be disabled")),
     )
 
     def fake_stream(prompt, **kwargs):
@@ -255,7 +255,9 @@ def test_answer_with_rag_uses_deepseek_native_web_tool(monkeypatch, tmp_path) ->
     monkeypatch.setattr("sidecar.rag.retriever.retrieve", _empty_retrieval)
     monkeypatch.setattr(
         "sidecar.rag.chat_answer.fetch_web_sources",
-        lambda _question: (_ for _ in ()).throw(AssertionError("native web tool should replace client search")),
+        lambda _question, **_kwargs: (_ for _ in ()).throw(
+            AssertionError("native web tool should replace client search")
+        ),
     )
 
     def fake_stream(prompt, **kwargs):
@@ -351,7 +353,9 @@ def test_web_search_switch_off_blocks_deepseek_native_tool(monkeypatch, tmp_path
     monkeypatch.setattr("sidecar.rag.retriever.retrieve", _empty_retrieval)
     monkeypatch.setattr(
         "sidecar.rag.chat_answer.fetch_web_sources",
-        lambda _q: (_ for _ in ()).throw(AssertionError("client web search must not run when switch is off")),
+        lambda _q, **_kwargs: (_ for _ in ()).throw(
+            AssertionError("client web search must not run when switch is off")
+        ),
     )
 
     def fake_stream(prompt, **kwargs):
@@ -416,7 +420,7 @@ def test_answer_with_rag_marks_web_degraded_in_retrieval_debug(monkeypatch, tmp_
     )
     monkeypatch.setattr(
         "sidecar.rag.chat_answer.fetch_web_sources",
-        lambda _q: (_ for _ in ()).throw(RuntimeError("search backend down")),
+        lambda _q, **_kwargs: (_ for _ in ()).throw(RuntimeError("search backend down")),
     )
     monkeypatch.setattr("utils.llm_utils.call_llm_raw_stream", lambda *_a, **_kw: "本地回答")
 
@@ -461,7 +465,7 @@ def test_cited_sources_ignore_suggestions_sentinel(monkeypatch, tmp_path) -> Non
     monkeypatch.setattr("sidecar.rag.retriever.retrieve", _empty_retrieval)
     monkeypatch.setattr(
         "sidecar.rag.chat_answer.fetch_web_sources",
-        lambda _q: [
+        lambda _q, **_kwargs: [
             {"title": "网页一", "url": "https://example.com/1", "content": "内容一"},
             {"title": "网页二", "url": "https://example.com/2", "content": "内容二"},
         ],
@@ -593,3 +597,199 @@ def test_selection_web_prompts_use_bracket_citations_not_raw_urls() -> None:
     assert "通用知识补充" in client_prompt
     assert "请使用联网搜索工具回答用户问题" in native_prompt
     assert "不要手写 [n]" in native_prompt
+
+
+def test_web_budget_counts_from_search_start_and_cancels_after_timeout(monkeypatch, tmp_path) -> None:
+    import time
+
+    config.workspace_path = str(tmp_path)
+    monkeypatch.setattr(config, "rag_web_search_enabled", True, raising=False)
+    monkeypatch.setattr(config, "rag_web_search_timeout_seconds", 1.0, raising=False)
+    events: list = []
+    handler = _handler(events)
+    captured: dict = {}
+
+    def fake_retrieve(*_args, **_kwargs):
+        time.sleep(1.2)
+        return _empty_retrieval()
+
+    def slow_fetch(_question, **kwargs):
+        captured["deadline"] = kwargs.get("deadline")
+        captured["cancel_event"] = kwargs.get("cancel_event")
+        time.sleep(5.0)
+        return []
+
+    monkeypatch.setattr("sidecar.rag.retriever.retrieve", fake_retrieve)
+    monkeypatch.setattr("sidecar.rag.chat_answer.fetch_web_sources", slow_fetch)
+    monkeypatch.setattr("utils.llm_utils.call_llm_raw_stream", lambda *_a, **_kw: "本地回答")
+
+    t0 = time.monotonic()
+    result = handler._answer_with_rag({}, "内部方案风险", "")
+    elapsed = time.monotonic() - t0
+
+    assert result["success"] is True
+    assert captured["deadline"] is not None
+    assert captured["cancel_event"] is not None and captured["cancel_event"].is_set()
+    # 检索已耗时 1.2s > 1.0s 总预算：不得在检索后额外再等 1s（旧逻辑会等 12s 或再等满预算）。
+    assert elapsed < 2.0, f"web budget waited after retrieval (elapsed={elapsed:.2f}s)"
+    meta = [e for e in events if e.get("result", {}).get("type") == "rag_retrieval"][0]["result"]["data"]
+    assert "web_search" in meta["degraded"]
+
+
+def test_web_budget_fast_search_uses_results_without_degrade(monkeypatch, tmp_path) -> None:
+    import time
+
+    config.workspace_path = str(tmp_path)
+    monkeypatch.setattr(config, "rag_web_search_enabled", True, raising=False)
+    monkeypatch.setattr(config, "rag_web_search_timeout_seconds", 3.5, raising=False)
+    events: list = []
+    handler = _handler(events)
+    captured: dict = {}
+    t0 = time.monotonic()
+
+    monkeypatch.setattr("sidecar.rag.retriever.retrieve", _empty_retrieval)
+
+    def quick_fetch(_question, **kwargs):
+        captured["deadline"] = kwargs.get("deadline")
+        captured["cancel_event"] = kwargs.get("cancel_event")
+        return [{"title": "快讯", "url": "https://example.com/fast", "content": "快讯正文"}]
+
+    monkeypatch.setattr("sidecar.rag.chat_answer.fetch_web_sources", quick_fetch)
+    monkeypatch.setattr("utils.llm_utils.call_llm_raw_stream", lambda *_a, **_kw: "回答[1]")
+
+    result = handler._answer_with_rag({}, "最新快讯", "")
+    assert result["success"] is True
+    assert captured["deadline"] is not None
+    assert t0 < captured["deadline"] <= t0 + 4.0
+    assert captured["cancel_event"].is_set()
+    meta = [e for e in events if e.get("result", {}).get("type") == "rag_retrieval"][0]["result"]["data"]
+    assert "web_search" not in meta["degraded"]
+
+
+def test_web_search_stops_before_new_http_when_budget_exhausted(monkeypatch) -> None:
+    import threading
+    import time
+
+    from sidecar.rag import web_search
+
+    calls: list[str] = []
+    monkeypatch.setattr(
+        web_search,
+        "bing_search",
+        lambda query, **_kw: calls.append(query) or [],
+    )
+
+    with pytest.raises(TimeoutError):
+        web_search.web_search("q", strict=True, deadline=time.monotonic() - 1, cancel_event=threading.Event())
+
+    assert calls == []
+
+
+def test_web_search_cancel_event_stops_fallback_chain(monkeypatch) -> None:
+    import threading
+    import time
+
+    from sidecar.rag import web_search
+
+    cancel_event = threading.Event()
+    ddg_calls: list[str] = []
+
+    def failing_bing(_query, **_kw):
+        cancel_event.set()
+        raise RuntimeError("network reset")
+
+    monkeypatch.setattr(web_search, "bing_search", failing_bing)
+    monkeypatch.setattr(web_search, "duckduckgo_search", lambda q, **_kw: ddg_calls.append(q) or [])
+
+    with pytest.raises(TimeoutError):
+        web_search.web_search("q", strict=True, deadline=time.monotonic() + 5, cancel_event=cancel_event)
+
+    assert ddg_calls == []
+
+
+def test_search_and_fetch_clamps_socket_timeout_to_deadline(monkeypatch) -> None:
+    import socket
+    import threading
+    import time
+
+    import requests as real_requests
+    from sidecar.rag import web_search
+
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda _host, port, *_a, **_kw: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port or 443))],
+    )
+    monkeypatch.setattr(web_search, "_is_safe_url", lambda _url: True)
+
+    timeouts: list[float] = []
+
+    class _Resp:
+        status_code = 200
+        headers = {"Content-Type": "text/html"}
+        apparent_encoding = "utf-8"
+        encoding = "utf-8"
+        url = "https://example.com/post"
+
+        def __init__(self, text: str):
+            self.text = text
+
+        def raise_for_status(self) -> None:
+            return None
+
+    def fake_get(url, **kwargs):
+        timeouts.append(float(kwargs["timeout"]))
+        if "bing.com" in url:
+            return _Resp(
+                '<li class="b_algo"><h2><a href="https://example.com/post">标题</a></h2>'
+                '<div class="b_caption"><p>摘要内容</p></div></li>'
+            )
+        return _Resp("<html><head><title>标题</title></head><body><article><p>正文内容</p></article></body></html>")
+
+    monkeypatch.setattr(real_requests, "get", fake_get)
+    deadline = time.monotonic() + 2.0
+
+    rows = web_search.search_and_fetch(
+        "测试查询", max_pages=1, strict=True, deadline=deadline, cancel_event=threading.Event()
+    )
+
+    assert rows and rows[0]["title"] == "标题"
+    assert len(timeouts) >= 2
+    assert all(0 < t <= 2.0 for t in timeouts), f"timeouts not clamped to deadline: {timeouts}"
+
+
+def test_answer_with_rag_real_engine_failures_record_single_degrade(monkeypatch, tmp_path) -> None:
+    import socket
+
+    import requests as real_requests
+    from sidecar.rag import degrade_stats, web_search
+
+    degrade_stats.reset()
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda _host, port, *_a, **_kw: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port or 443))],
+    )
+    monkeypatch.setattr(web_search, "_is_safe_url", lambda _url: True)
+    monkeypatch.setattr(
+        real_requests,
+        "get",
+        lambda *_a, **_kw: (_ for _ in ()).throw(real_requests.ConnectionError("engine unreachable")),
+    )
+
+    config.workspace_path = str(tmp_path)
+    monkeypatch.setattr(config, "rag_web_search_enabled", True, raising=False)
+    monkeypatch.setattr(config, "rag_web_search_timeout_seconds", 3.5, raising=False)
+    events: list = []
+    handler = _handler(events)
+
+    monkeypatch.setattr("sidecar.rag.retriever.retrieve", _empty_retrieval)
+    monkeypatch.setattr("utils.llm_utils.call_llm_raw_stream", lambda *_a, **_kw: "本地兜底回答")
+
+    result = handler._answer_with_rag({}, "查一个最新话题", "")
+
+    assert result["success"] is True
+    meta = [e for e in events if e.get("result", {}).get("type") == "rag_retrieval"][0]["result"]["data"]
+    assert "web_search" in meta["degraded"]
+    assert degrade_stats.snapshot()["web_search"]["count"] == 1
+    degrade_stats.reset()

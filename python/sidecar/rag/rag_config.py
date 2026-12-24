@@ -44,6 +44,18 @@ def web_search_enabled() -> bool:
     return bool(getattr(config, "rag_web_search_enabled", False))
 
 
+DEFAULT_WEB_SEARCH_TIMEOUT_SECONDS = 3.5
+
+
+def web_search_timeout_seconds() -> float:
+    """客户端联网抓取总预算（秒），夹在 [1.0, 12.0]，默认 3.5s。"""
+    try:
+        raw = float(getattr(config, "rag_web_search_timeout_seconds", DEFAULT_WEB_SEARCH_TIMEOUT_SECONDS))
+    except (TypeError, ValueError):
+        raw = DEFAULT_WEB_SEARCH_TIMEOUT_SECONDS
+    return _clamp(raw, 1.0, 12.0)
+
+
 # DeepSeek 服务端联网工具文档要求使用 deepseek-flash；保留历史 flash 模型名兼容。
 _DEEPSEEK_SERVER_SEARCH_MODELS = frozenset({"deepseek-flash", "deepseek-v4-flash"})
 

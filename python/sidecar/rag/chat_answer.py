@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from concurrent.futures import Future
 from concurrent.futures import TimeoutError as FutureTimeoutError
 from pathlib import Path
@@ -24,8 +25,8 @@ _SKELETON_SOURCE_TYPES = frozenset({"survey"})
 _SKIP_SOURCE_TYPES = frozenset({"backlink", "topic_tree"})
 # 图谱召回是整段上下文，没有可点开的原文；只作为背景，不进入 [n] 编号。
 _BACKGROUND_SOURCE_TYPES = frozenset({"lightrag_graph"})
-# 联网搜索与本地检索并行；等待上限避免搜索引擎无响应时拖垮问答。
-_WEB_SEARCH_WAIT_SECONDS = 12
+# 联网搜索与本地检索并行，共享 rag_web_search_timeout_seconds（默认 3.5s）绝对预算。
+_WEB_SEARCH_FALLBACK_WAIT_SECONDS = 3.5
 
 # 指向「面」而非「点」的措辞：这类问题更适合先给主题全景。
 _BROAD_QUESTION_MARKERS = (
@@ -76,13 +77,23 @@ def _next_numeric_citation_index(citations: list[dict], *, fallback: int) -> int
     return max(numeric_indexes, default=fallback) + 1
 
 
-def _start_web_search(question: str) -> Future:
+def _start_web_search(
+    question: str,
+    *,
+    deadline: float | None = None,
+    cancel_event: threading.Event | None = None,
+) -> Future:
     """用 daemon 线程并发联网搜索，避免非 daemon 线程拖住 sidecar 退出。"""
     future: Future = Future()
+    fetch_kwargs: dict = {}
+    if deadline is not None:
+        fetch_kwargs["deadline"] = deadline
+    if cancel_event is not None:
+        fetch_kwargs["cancel_event"] = cancel_event
 
     def _run() -> None:
         try:
-            future.set_result(fetch_web_sources(question))
+            future.set_result(fetch_web_sources(question, **fetch_kwargs))
         except BaseException as e:
             future.set_exception(e)
 
@@ -237,12 +248,16 @@ def answer_with_rag(
     # 优先用服务端联网工具 deepseek_web_search，其他 provider 回退客户端抓取。
     # 划词「问知识库」仍保持纯本地证据。
     web_future = None
+    web_deadline: float | None = None
+    web_cancel: threading.Event | None = None
     native_web = False
     if not params.get("selection_lookup") and rag_config.web_search_enabled():
         if rag_config.deepseek_web_search_available():
             native_web = True
         else:
-            web_future = _start_web_search(question)
+            web_deadline = time.monotonic() + rag_config.web_search_timeout_seconds()
+            web_cancel = threading.Event()
+            web_future = _start_web_search(question, deadline=web_deadline, cancel_event=web_cancel)
 
     retrieval_debug: dict | None = None
     hyde_enabled_flag = False
@@ -505,8 +520,11 @@ def answer_with_rag(
 
     web_results: list[dict] = []
     if web_future is not None:
+        remaining = (
+            max(0.0, web_deadline - time.monotonic()) if web_deadline is not None else _WEB_SEARCH_FALLBACK_WAIT_SECONDS
+        )
         try:
-            web_results = web_future.result(timeout=_WEB_SEARCH_WAIT_SECONDS) or []
+            web_results = web_future.result(timeout=remaining) or []
         except FutureTimeoutError as e:
             _mark_web_search_degraded(retrieval_debug)
             degrade_stats.record("web_search", e)
@@ -515,6 +533,10 @@ def answer_with_rag(
             _mark_web_search_degraded(retrieval_debug)
             degrade_stats.record("web_search", e)
             log_exception("[rag/web_augment] web search failed", e, level="warning", logger=logger)
+        finally:
+            # 无论拿到结果、超时还是失败，立即通知后台抓取线程停止后续请求并关闭剩余 socket。
+            if web_cancel is not None:
+                web_cancel.set()
 
     web_section = ""
     if web_results:

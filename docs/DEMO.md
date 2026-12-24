@@ -89,7 +89,7 @@ open "$(cargo metadata --format-version 1 --no-deps --manifest-path src-tauri/Ca
 
 - **提前备份**：演示前复制整个 `~/NoteAI-Demo` 到 `~/NoteAI-Demo.bak`；如果现场改乱了，删掉工作区后用备份替换，或重新跑一次 `--reset`。
 - **网络/API 不稳定**：问答最终答案需要 LLM，提前在应用「设置 → 模型」或环境变量确认 Key 可用；图谱、语义工作台、首页知识动态不依赖线上 LLM（已预编译）。
-- **联网补充干扰或拖慢演示**：当前 `rag_web_search_enabled`（「**联网 AI 搜索**」）默认关闭，常规问答默认只围绕本地笔记与语义骨架，不会发出公网搜索请求。如需演示联网补充效果，到 **设置 → 知识问答** 打开「联网 AI 搜索」开关（`#settings-rag-web-search-enabled`）后单独演示一题，演示完建议关回（非 DeepSeek 原生路径开启时在本地检索后最多等 12s 联网抓取）。
+- **联网补充干扰或拖慢演示**：当前 `rag_web_search_enabled`（「**联网 AI 搜索**」）默认关闭，常规问答默认只围绕本地笔记与语义骨架，不会发出公网搜索请求。如需演示联网补充效果，到 **设置 → 知识问答** 打开「联网 AI 搜索」开关（`#settings-rag-web-search-enabled`）后单独演示一题，演示完建议关回（非 DeepSeek 原生路径开启时客户端抓取总预算默认 3.5s、超时自动取消并降级本地证据，见 `rag_web_search_timeout_seconds`）。
 - **恢复原工作区**：在应用里切换回原来的工作区即可；`--activate` 会把旧的 `workspace_state.json` 备份为 `.bak`。
 - **重新跑 seed 不重置**：去掉 `--reset` 会覆盖生成的笔记与标记文件；语义抽取对未修改块是幂等跳过，索引自动增量更新。
 

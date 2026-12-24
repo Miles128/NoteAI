@@ -773,7 +773,7 @@ L2 送入模型的历史只包含当前会话最近 6 条消息（前端单次�
 - 文件操作统一交给已接通的外部 CLI Agent。
 - 云同步引擎与设置入口已全部移除；未来重新引入须先明确冲突策略、加密边界与恢复路径。
 - RSS 能力已整体移除，不引入后台静默轮询/抓取；问答联网搜索默认关闭，用户可在 设置 → 知识问答 开启「联网 AI 搜索」，开启后仅在提问时按设置执行。
-- 知识问答联网 AI 搜索默认关闭（`rag_web_search_enabled = False`），隐私预期冲突由设置开关显式授权治理：开关文案明示开启后提问文本会作为搜索词发送至搜索引擎或 DeepSeek 服务端联网工具，本地笔记正文不会整篇作为搜索词外发。开启后，DeepSeek 服务端工具仅在 `api_base` 主机为 `api.deepseek.com`、`model_name` 属于当前白名单 `{"deepseek-flash", "deepseek-v4-flash"}` 且配置了 Key 时声明 `deepseek_web_search` 工具，流结束后把 `annotations` 区间转为正文 `[n]` 与网页来源；其他 provider（含主机相同但模型名不在白名单者）回退客户端抓取（Bing → DuckDuckGo → Baidu，跳过极短寒暄词），结果放在独立「【联网搜索】」外部证据块参与回答，不冒充知识库原文；客户端搜索失败/超时会降级为本地证据并计入 `degrade_stats` 的 `web_search` 计数以及本次 `retrieval_debug.degraded`（前端显示降级徽章）。
+- 知识问答联网 AI 搜索默认关闭（`rag_web_search_enabled = False`），隐私预期冲突由设置开关显式授权治理：开关文案明示开启后提问文本会作为搜索词发送至搜索引擎或 DeepSeek 服务端联网工具，本地笔记正文不会整篇作为搜索词外发。开启后，DeepSeek 服务端工具仅在 `api_base` 主机为 `api.deepseek.com`、`model_name` 属于当前白名单 `{"deepseek-flash", "deepseek-v4-flash"}` 且配置了 Key 时声明 `deepseek_web_search` 工具，流结束后把 `annotations` 区间转为正文 `[n]` 与网页来源；其他 provider（含主机相同但模型名不在白名单者）回退客户端抓取（Bing → DuckDuckGo → Baidu，跳过极短寒暄词），结果放在独立「【联网搜索】」外部证据块参与回答，不冒充知识库原文；客户端抓取与本地检索并行，共享 `rag_web_search_timeout_seconds`（默认 3.5s，可配置范围夹取 1–12s）的绝对总预算（从提问发起联网时计，不在本地检索后再额外等待）；单次 HTTP socket 超时按剩余预算夹取，搜索/正文页抓取在预算耗尽或收到 `cancel_event` 时停止后续请求（超时的正文页在预算内退回 snippet），主流程取用结果或超时立即置位取消标志。客户端搜索失败/超时会降级为本地证据并计入一次 `degrade_stats` 的 `web_search` 计数以及本次 `retrieval_debug.degraded`（前端显示降级徽章）。
 
 ## 13. 书籍模块（v4.4，已实现）
 

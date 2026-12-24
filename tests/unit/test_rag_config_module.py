@@ -52,6 +52,24 @@ def test_web_search_defaults_off_when_unset(monkeypatch: pytest.MonkeyPatch) -> 
     assert rag_config.web_search_enabled() is False
 
 
+def test_web_search_timeout_seconds_default_and_clamp(monkeypatch: pytest.MonkeyPatch) -> None:
+    from config.app_config import AppConfig
+
+    assert AppConfig().rag_web_search_timeout_seconds == 3.5
+
+    monkeypatch.setattr(config, "rag_web_search_timeout_seconds", 3.5, raising=False)
+    assert rag_config.web_search_timeout_seconds() == 3.5
+
+    monkeypatch.setattr(config, "rag_web_search_timeout_seconds", 0.1, raising=False)
+    assert rag_config.web_search_timeout_seconds() == 1.0
+
+    monkeypatch.setattr(config, "rag_web_search_timeout_seconds", 99.0, raising=False)
+    assert rag_config.web_search_timeout_seconds() == 12.0
+
+    monkeypatch.setattr(config, "rag_web_search_timeout_seconds", "bad", raising=False)
+    assert rag_config.web_search_timeout_seconds() == 3.5
+
+
 def test_deepseek_web_search_available_requires_official_config(monkeypatch) -> None:
     monkeypatch.setattr(config, "rag_web_search_enabled", True)
     monkeypatch.setattr(config, "api_key", "sk-test-123456")

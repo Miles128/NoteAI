@@ -79,6 +79,8 @@ class AppConfig:
     rag_hyde_enabled: bool = True
     # 问答联网 AI 搜索：默认关闭（保护提问隐私），由用户在设置中显式开启后补充公开网页证据。
     rag_web_search_enabled: bool = False
+    # 常规问答客户端联网抓取的总时间预算（秒，从并行发起时计）：默认 3.5s，超时放弃网页增强并取消后台剩余抓取。
+    rag_web_search_timeout_seconds: float = 3.5
     rag_hyde_threshold: float = 0.33
     rag_rerank_enabled: bool = True
     rag_rerank_skip_score: float = 0.75

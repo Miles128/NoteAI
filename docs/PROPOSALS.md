@@ -2,7 +2,7 @@
 
 > **文档性质**：本文是供产品负责人研究、取舍的方案提案集合，**不是生效需求文档**。
 > - 唯一生效 PRD 仍为 [`documents/PRD.md`](../documents/PRD.md)；仓库不新增第二份名为 `PRD.md` 的文件（CI `check_prd_single_source.py` 强制）。
-> - 本文件中的产品策略、新 UI 入口、默认开关与交互取舍**均未在当前分支修改产品代码**。只有已判定为代码缺陷、安全缺口、打包断链、静态门禁或文档漂移的事项已单独修复并通过全量测试。
+> - 本文件中的产品策略、新 UI 入口与交互取舍，**除下文已明确标注「已拍板并落地」的提案 A 三项决策外，其余均未修改产品代码**（B–I 及 G1/G2/G3 流式扣留/G4/G5/G6 等仍为待评审提案）。已判定为代码缺陷、安全缺口、打包断链、静态门禁或文档漂移的事项已单独修复并通过全量测试。
 > - 评审方式：每个提案末尾有「决策栏」。确定采纳的方案，先把对应章节合并/改写进 `documents/PRD.md`（同时把状态从「提案」改为「当前需求」），再进入开发。
 >
 > **基线说明**：提案基于 2026-12-24 代码快照（分支 `feat/rag-web-chat-and-audit-fixes`）。代码行号引用以该分支修复后为准。
@@ -11,7 +11,7 @@
 
 | 编号 | 提案主题 | 建议优先级 | 推荐结论（供参考） | 决策栏 |
 |---|---|---|---|---|
-| A | 常规问答默认联网补充：隐私、延迟与触发策略 | P0（影响每次对话） | 默认关闭或改为「本地弱命中才触发」，不要对所有问题无条件联网 | `- [ ]` |
+| A | 联网搜索隐私治理、引用边界标注与默认模型 | P0（影响每次对话） | **已拍板落地（2026-12-24）**：联网 AI 搜索由设置开关显式授权（默认关闭）；句级/方面级引用标注 + 来源徽标；默认模型 `deepseek-flash` | `- [x]` |
 | B | L1 用户画像：补设置页维护入口，还是彻底下线 | P1 | 若保留 L1，补轻量设置页编辑器 + 独立 prompt 段落（约 1 天工作量） | `- [ ]` |
 | C | 书库单章重生成、失败重试与大纲编辑闭环 | P1 | 补 UI 入口（后端已就绪），重生成前保留旧稿快照，失败章节允许重写 | `- [ ]` |
 | D | CLI Agent 权限模式、人工批准桥与工作区安全边界 | P1（安全相关） | 短期 macOS `sandbox-exec` 统一沙箱 + 风险明示；中期再评估批准桥协议 | `- [ ]` |
@@ -23,53 +23,46 @@
 
 ---
 
-## 提案 A：常规问答默认联网补充策略（P0 决策）
+## 提案 A：联网搜索隐私治理、引用边界标注与默认模型（已拍板落地）
 
-### 现状（代码已实现，本分支保持默认 `True` 未改）
+> **状态**：2026-12-24 负责人针对本提案的「隐私预期冲突」「引用边界风险」「默认模型」三个点给出明确决策，已在本分支实现代码、补齐单测、更新生效 PRD 与相关文档，并逐项跑通全量测试后提交。
 
-- 配置：`AppConfig.rag_web_search_enabled = True`（`config/app_config.py`），`rag_config.web_search_enabled()` 读取。
-- 触发条件：`answer_with_rag()` 中，只要非 `selection_lookup`（非划词检索）且 `web_search_enabled()` 为真就启动联网分支；客户端抓取路径用 `should_search_web()` 跳过「你好 / 谢谢」等极短寒暄词。
-- 两条技术路径：
-  - **DeepSeek 原生服务端联网**：仅当 `api_base` 主机精确等于 `api.deepseek.com` 且 `model_name` 在 `{"deepseek-flash", "deepseek-v4-flash"}` 且配置了 `api_key` 时，声明工具 `{"type": "deepseek_web_search"}`，流结束后把 `annotations` 插入正文 `[n]`。
-  - **客户端抓取**：其他所有 provider（包括 `api.deepseek.com` 但模型名为 `deepseek-chat` 的常见配置）走 `Bing → DuckDuckGo → Baidu` 公共网页抓取（无官方 API Key），最多补 2 个网页、每页正文截断至 1200 字符。
-- 时延：`answer_with_rag` 先并行发起客户端抓取线程，完成本地检索和上下文拼装后，最多 `web_future.result(timeout=12)` **等待 12 秒**再开始 LLM 流式输出。本地 RAG 检索、对象/关系注入等串行耗时之外，最差首 token 时间额外增加 12s。
-- 本分支已完成的代码级修复（不属于本提案变更）：
-  - 抓取统一走 `utils/network_security.safe_get`（防 SSRF 重定向/DNS 内网穿透）。
-  - 抓取失败/超时现在会计一次 `degrade_stats`、写 `retrieval_debug["degraded"] = ["web_search"]`，前端「联网搜索」降级徽章真实生效。
-  - `answer_without_retrieval`（划词强制联网）客户端路径只展示正文实际引用的网页来源。
+### 决策结论与已实现内容
 
-### 问题与权衡
+1. **隐私预期冲突 → 用设置里「联网 AI 搜索」开关来做**（负责人原话：「隐私预期冲突用 设置里开关联网 AI 搜索来做」）：
+   - `rag_web_search_enabled` 默认改为 **`False`**，由 `设置 → 知识问答 →「联网 AI 搜索」` 显式开启（`AppConfig` 字段默认值、`rag_config.web_search_enabled()` 兜底值、`_save_ui_config` 的 `_coerce_bool` 缺省、`index.html` checkbox 去掉 `checked`、前端 `rag.ts` 回填 `uiConfig.rag_web_search_enabled === true` 全链一致）。
+   - 开关标签改为「联网 AI 搜索 / Web AI search」，描述常驻明示隐私边界：「默认关闭。开启后，提问文本会作为搜索词发送至搜索引擎（Bing / DuckDuckGo / Baidu）或 DeepSeek 服务端联网工具（deepseek_web_search）以补充回答；本地笔记正文不会整篇作为搜索词外发。」（英文同步）。
+   - 开关关闭时，常规问答**不启动客户端抓取线程，也不向 DeepSeek 声明 `deepseek_web_search` 工具**（`test_web_search_switch_off_blocks_deepseek_native_tool` 守护）。
+   - 划词菜单显式点击「联网搜索」（`selection_route == "web"`）属于用户单次主动指令，不受全局自动联网开关关闭影响，仍按原流程走联网回答（PRD §6、§8 已写明）。
+2. **引用边界风险 → 做引用标注：哪句话、哪几个方面来自哪里**（负责人原话：「引用边界风险 可以做 引用标注，那段话哪句话来自哪里或者哪几个方面」）：
+   - **Prompt 句级/方面级规则**（`prompts/yaml/rag_assistant.yaml`）：每个含事实/数据/观点/结论的句子在句末标点之前紧随 `[n]`，不只在段末挂一个编号；多源共同支撑并列 `[1][3]`；不同来源/不同方面分句写、分别标注，不跨来源共用句末编号；模型自有知识补充句注明「（通用知识补充）」且不挂 `[n]`。
+   - **双模式联网引用规则分流**：`RAG_CHAT_PROMPT` 新增 `{web_citation_rule}` 占位符，按是否声明 DeepSeek 原生工具注入 `RAG_CHAT_WEB_RULE_CLIENT`（手写【联网搜索】块 `[n]`）或 `RAG_CHAT_WEB_RULE_NATIVE`（本地 `[n]` 仍手写，网页不手写编号而由服务端 `annotations` 按 `start_index/end_index` Unicode 码点区间精确插入句末；引导一句聚焦一个网页方面、单独成句）。修复了原规则 11「声明工具时正文不要手写 [n]」把本地引用也一并禁掉的问题。
+   - **划词联网提示词修正**：`RAG_ASSISTANT_WEB_PROMPT` 原先写「标注来源网址」而后端只识别 `[n]`，已改为句末 `[n]` 标注并要求通用知识补充句不挂编号；`RAG_ASSISTANT_WEB_TOOL_PROMPT` 增加单句单信息点引导以便服务端区间落准。
+   - **服务端 `annotations` 准确落点与合流**：对照 DeepSeek 官方文档（`api-docs.deepseek.com/zh-cn/guides/web_tools/`），Chat Completions 的完整 `annotations` 在最后一个带 `finish_reason` 的 chunk `delta` 一次性下发、按 `content` 码点计区间；`_capture_stream_metadata` 增加按 `(url, start_index, end_index)` 幂等合并，兼容代理网关累计快照或增量分片而不丢/不重。插入从后往前进行，不与本地手写 `[1]` 的位置冲突（有本地 `[1]` + 网页 `[2]` 混合句级落点端到端单测）。
+   - **底部来源卡片只列正文真引用的来源**：`_cited_sources` 改为在剥离 `SUGGESTIONS_JSON` 哨兵后的正文上筛选，追问文本里的 `[n]` 不再把正文没引用的来源误拉进卡片；同时把哨兵解析改为行首锚定 + `json.JSONDecoder().raw_decode`，修复了原正则 `[^\]]*` 在追问含 `[1]` 时截断导致丢建议的问题（顺带完成原提案 G3 的附带修复项）。
+   - **前端可视化来源边界**：新增纯函数模块 `webui/js/citation-display.ts`（经 node + esbuild 在 pytest 中执行单测）；正文 `[n]` 角标按类型区分颜色（本地笔记=主题主色、网页=紫色系 `--color-link-outgoing`、结构化对象=点线下划线）并在 tooltip 显示「知识库笔记 / 网页来源 / 知识库对象」；底部来源卡片每项增加「笔记 / 网页 / 对象」徽标；代码块、行内代码、链接内的 `[n]` 不再被误转成引用按钮。点击跳转沿用原有能力：本地打开对应笔记小节/行高亮，网页新窗口打开 URL，对象打开语义工作台详情。
+3. **默认模型配置 `deepseek-flash`**（负责人原话：「默认配置就是 deepseek flash」）：
+   - `AppConfig` 默认 `api_base="https://api.deepseek.com"`、`model_name="deepseek-flash"`（`load_from_file` 的 `env_mappings` 兜底值同步）；`disable_thinking=True` 默认保留——官方文档确认非思考模式（`thinking: {"type": "disabled"}`）下 `deepseek_web_search` 走「模型自动判断搜索并附引用作答」，延迟更低；`max_tokens` 默认 32000 在官方 1~384K 范围内。
+   - `config_handler._save_api_config` / `_test_api_config` 与 `llm_utils.test_api_connection` 缺省值统一为 `https://api.deepseek.com` + `deepseek-flash`；`index.html` 设置页 placeholder、`settings-general.ts` 保存/回填/重置默认同步。
+   - **首启引导真实修复**：`onboarding.ts` 原先只把 `https://api.deepseek.com` 和 `deepseek-flash` 写进 `placeholder`（输入框 `.value` 为空），而 `_readApiForm` 空值回退却是 `api.openai.com`/`gpt-4`——新用户只填 Key 点测连必失败。现已预填输入框 `value`、默认高亮 DeepSeek 预设按钮、`_readApiForm` 回退改为 DeepSeek，并清掉 onboarding 残留的「本地加密存储」文案（改为 0600 权限文件如实描述）。
+   - **不覆盖既有用户配置**：已保存在 `config.json` / `api_config.json` 里的 `api_base`/`model_name` 与 `NOTEAI_API_BASE` / `NOTEAI_MODEL_NAME` 环境变量优先级更高（有专门单测验证自定义 `gpt-4o` 不被覆盖）；首启仍保留 OpenAI 兼容与 Ollama 预设供切换。白名单命中后，全新默认配置只要填入 DeepSeek API Key 并开启「联网 AI 搜索」即可走原生 `deepseek_web_search`（有单测验证 `deepseek_web_search_available() is True`）。
 
-1. **隐私预期冲突**：产品核心卖点是「数据在你手里、本地优先」。当前默认开启意味着用户问「我们公司的 XX 项目内部方案有什么风险」这类纯知识库问题时，原始问题文本会被拼进公网搜索 URL 发给 Bing/百度等第三方。即使用户没有开启自动上传笔记，问题本身往往已包含最敏感的关键词。
-2. **信噪比与引用边界风险**：本地证据明明充分时，模型仍可能把联网网页的新数据/冲突观点混进答案。`prompts/yaml/rag_assistant.yaml` 第 8–10 条规则允许「不足部分用你的知识补充」并标注联网来源，但普通用户看到流畅长文很难严格区分哪些是库内原文、哪些是公网二手信息。
-3. **延迟与稳定性**：公共搜索引擎 HTML 抓取没有 SLA，容易遇到验证码页、反爬空结果、慢连接；即便后台抓完了网页，也常因正文被 `readability` 判为非正文而退回一句摘要 snippet。12s 同步等待拖慢每一次提问的首 token。
-4. **DeepSeek 模型白名单偏窄**：默认配置 `model_name` 是 `gpt-4o`，常见 DeepSeek 用户配置 `deepseek-chat` 不会命中 `_DEEPSEEK_SERVER_SEARCH_MODELS`，静默回退到爬虫抓取。另外 `_capture_stream_metadata()` 对 `annotations` 采用按 chunk **覆盖** `sink[field]`（`utils/llm_utils.py`），尚未用真实 `deepseek-flash` 流式响应验证服务端是「整包一次性下发」还是「增量分片下发」；若是增量下发会丢前面的引用。
+### 验收与验证状态
 
-### 方案选项
+- 已落地并通过全量测试（当前 **1002 passed**）、mypy、ruff、前端 `tsc --noEmit` 与压缩构建：覆盖默认关闭与开关切换、开关关闭阻断原生工具与客户端抓取、本地 `[1]`+原生网页 `[2]` 混合句级落点、哨兵内 `[n]` 不污染来源列表、`raw_decode` 解析含方括号建议、增量/累计 `annotations` 合流去重、前端来源分类函数与 6 个新 i18n 键中英齐全、默认配置与 `load_from_file` 用户覆盖优先级、首启预填与 handler 缺省值。
+- **未用真实付费 API Key 实测的边界**：本机未发起真实 `deepseek-flash` 带 `deepseek_web_search` 的计费流式调用；`annotations` 的下发位置与码点语义以 DeepSeek 官方文档核对为准，并用官方字段结构 mock 做了端到端验证。首次真机验证建议在设置页填入真实 DeepSeek Key → 开启「联网 AI 搜索」→ 问一条需要最新外部信息的问题，检查网页角标是否落在对应句末、紫色「网页」徽标与点击跳转是否正确。
 
-- **方案 A1（推荐 · 保守隐私）**：`rag_web_search_enabled` 默认改为 **`False`**（已在设置 → 知识问答 中保留开关，用户显式开启后对所有常规问题补充联网）。首次开启开关时弹出一次性说明：「开启后，提问内容可能发送至搜索引擎或模型服务商联网工具；本地笔记正文不会作为搜索词整篇外发。」
-- **方案 A2（折中 · 按需触发，可与 A1 组合）**：保留开关，但常规问题只在**本地证据不足**时才联网：例如检索结果为空、或重排后 top `score < rag_hyde_threshold`、或题型为 `gap`（缺口型）。本地命中良好时零网络请求、零额外延迟。缺点：本地分数阈值本身不完全代表「用户想要外部最新信息」（如问「今天的汇率」但库里有旧汇率笔记），建议叠加显式时效词识别（今天/最新/刚刚/本周/新闻等）或界面「联网补充」快捷开关覆盖。
-- **方案 A3（现状保留）**：维持默认 `True` + 所有非寒暄问题触发，仅在 README/首启引导里明示默认联网。不推荐用于主打隐私本地知识库的产品默认形态。
+### 本提案中未采纳 / 留待后续单独决策的选项
 
-### 工程配套（无论选 A1/A2 都应做）
-
-1. **异步不阻塞首 token（可选 UX 增强，单独评审）**：本地 RAG 证据足够时先流式输出本地答案，联网结果回来后作为「追加联网补充」段落流式拼接；或把客户端总预算从 12s 收紧到 3–4s，超时直接放弃本次网页增强（当前超时后 daemon 线程仍继续跑到 HTTP 超时为止，不取消底层 socket）。
-2. **DeepSeek annotations 真实响应验证**：抓一条真实 `deepseek-flash` `stream=True` 带 `deepseek_web_search` 的原始 chunk JSON 序列，确认 `annotations` 字段是否每次全量。若增量下发，把 `_capture_stream_metadata` 改成按 `url` 累积合并、按 `start_index/end_index` 去重。补充测试：流中分 3 个 chunk 下发不同 annotation 时最终 citations 数为 3。
-3. **DeepSeek 模型支持范围核实**：以 DeepSeek 官方当前文档确认哪些模型支持 `deepseek_web_search` 工具（以及是否确为 `deepseek-flash` / `deepseek-v4-flash`，`deepseek-chat` 是否已支持），更新 `_DEEPSEEK_SERVER_SEARCH_MODELS` 并在设置页模型说明里写清哪些配置走原生工具、哪些走爬虫回退。
-4. **联网引用与本地引用隔离标识**：来源卡片上为网页来源显示「网页」徽标（`source_type == "web"` 时）并与本地笔记卡片分节或加色调区分（纯视觉标识，不改变证据链），减少用户把网页内容误当本地笔记的情况。
-
-### 验收标准（采纳 A1/A2 后）
-
-- 全新安装默认配置下（未手动开启联网），非划词提问不会发出任何对 `bing.com` / `duckduckgo.com` / `baidu.com` 或外部网页的 HTTP 请求（mock `requests.get` 断言零调用）。
-- 开启联网且本地命中良好时（选 A2），不触发客户端抓取；本地检索为空或显式点联网时正常补充，失败时本地答案照常流式输出并显示「已降级：联网搜索」徽章。
+- **A2（本地弱命中才联网 / 时效词触发）**：未做。当前开关开启后，常规非划词问题仍都进入联网分支（原生工具由模型判断是否真正发起搜索；客户端抓取跳过寒暄词）。
+- **客户端抓取 12s 等待预算收紧 / 异步追加联网段落**：未做。非 DeepSeek 原生路径开启开关后仍最多同步等 12s（`chat_answer._WEB_SEARCH_WAIT_SECONDS = 12`），超时降级为本地证据并显示降级徽章。
+- **DeepSeek 模型白名单扩充**：官方 `deepseek_web_search` 指南明确「请使用 `deepseek-flash` 模型」，Chat Completions 模型枚举为 `deepseek-flash` 与 `deepseek-v4-pro`。当前 `_DEEPSEEK_SERVER_SEARCH_MODELS = {"deepseek-flash", "deepseek-v4-flash"}` 保持不变（默认已是 `deepseek-flash`）；`deepseek-v4-pro` 是否稳定支持该工具及 `deepseek-chat` 兼容名未实测，暂不扩白名单。
+- **引用连续重编号 `[1..K]`（提案 G2）**：未选做，正文与卡片继续使用候选原编号，保证一一对应不错位。
 
 **决策栏（提案 A）**
-- [ ] 采纳 A1（默认关闭）
-- [ ] 采纳 A2（弱命中/时效问题触发）＋ A1 组合
-- [ ] 保留 A3 默认开启，但做工程配套 1–4
-- [ ] 其他：____________
-
----
+- [x] 自定义组合已拍板并落地：设置「联网 AI 搜索」开关默认关闭治理隐私 + 句级/方面级引用标注与来源边界标识 + 默认模型 `deepseek-flash`
+- [ ] 追加采纳 A2（开关开启后再按弱命中/时效过滤）
+- [ ] 追加采纳客户端抓取等待预算收紧（如 12s → 3–4s）或异步追加段落
 
 ## 提案 B：L1 用户画像闭环（补维护入口，或彻底移除）
 
@@ -301,7 +294,7 @@
 
 ### G2. 引用编号：保留候选编号 vs 最终子集连续 `[1..k]`
 
-- 现状（本分支代码行为，PRD §8 已如实记录）：`context_parts` 里的本地候选按 `1..N` 编号，网页候选排在本地候选之后继续编 `N+1...`；模型答完后 `_cited_sources` 只挑出正文实际引用的候选返回，**不重编号**；前端 `assistant.ts` 用 `cite.index` 同时渲染正文 `[n]` 按钮和底部来源卡片角标。
+- 现状（本分支代码行为，PRD §8 已如实记录）：`context_parts` 里的本地候选按 `1..N` 编号，网页候选排在本地候选之后继续编 `N+1...`；模型答完后 `_cited_sources` 在剥离 `SUGGESTIONS_JSON` 哨兵后的正文里挑出实际引用的候选返回，**不重编号**（提案 A 拍板落地时未选做 G2 重编号）；前端 `assistant.ts` 用 `cite.index` 同时渲染正文 `[n]` 按钮和底部来源卡片角标。
 - 结果：模型只引用了候选 `[3]` 和网页 `[7]` 时，正文写 `[3]`、`[7]`，底部来源卡片也标 `3` 和 `7`（不是连续的 `1, 2`）。优点是编号永不错位；缺点是阅读时角标跳跃（尤其本地候选没引、只有网页被引时，唯一一条来源卡片上写着 `[6]`）。
 - 方案选项：
   - **推荐方案（连续子集重编号）**：在 `_cited_sources` 选出实际引用子集后，按正文中 `[n]` 首次出现顺序给子集重编为 `1..K`（`O1/R1` 等结构化辅助编号不参与重编，或保持 `O1` 形式单独处理），并同步把正文里的旧编号按映射表替换为新编号。映射替换必须一次性正则 pass 完成（不能循环 `replace("[3]", "[1]")` 造成 `[1]` 被二次替换），补专门单测覆盖「旧 `[3]` 映射到新 `[1]`、旧 `[1]` 未引用消失」不串号。
@@ -315,7 +308,7 @@
   - 在 `RagChatChunkBatcher` 或专门的回答流过滤器里增加「哨兵前缀识别与尾部扣留」：维护一个短 pending 缓冲，若当前未发出文本尾部是 `"SUGGESTIONS_JSON"` 的任意前缀（如 `\nSUG`、`SUGGESTIONS_JSON:` 或其后半截 JSON），先不立即发出这部分；一旦后续字符不匹配哨兵模式则立即把缓冲原样发出（正常正文几乎不受影响）；确认进入哨兵段后停止向 UI 转发，完整 JSON 仍收进最终字符串供 `_strip_suggestions_sentinel` 解析。
   - 注意与 prompt 中「正文中不得提及或解释该机制」配合：只匹配独立一行/换行后的哨兵起始，避免误伤正文讨论 `SUGGESTIONS` 的代码内容（用 `\nSUGGESTIONS_JSON:` 作为哨兵锚点最稳）。
   - 同时 `_answer_selection_lookup` 第一阶段快速解释的 prompt 目前不要求输出哨兵，只有第二阶段要求，扣留过滤器放在第二阶段链路即可，避免两段衔接处判断混乱。
-  - 附带建议：`_SUGGESTIONS_SENTINEL_RE = re.compile(r"SUGGESTIONS_JSON:\s*(\[[^\]]*\])")` 无法匹配含 `]` 的追问文本（如「`[1]` 讲了什么」这类带方括号的追问会把数组在第一个 `]` 处截断，导致 JSON 解析失败退回模板建议）。把正则改为贪婪到行尾或允许字符串转义的 JSON 解析（从 `SUGGESTIONS_JSON:` 后第一个 `[` 起用 `json.JSONDecoder().raw_decode` 解析最稳——顺便作为代码修复候选，风险极低）。
+  - ~~附带建议：正则 `[^\]]*` 截断含 `]` 的追问~~ **已随提案 A 引用边界修复落地**：`chat_support._strip_suggestions_sentinel` 已改为行首锚定哨兵 + `json.JSONDecoder().raw_decode` 解析完整数组，追问含 `[1]` 不再截断丢建议。**本节剩余未做的只有上方「流式尾部扣留」一项**（正文出完后到 `rag_chat_done` 前屏幕末尾仍会短暂闪现 `SUGGESTIONS_JSON:[...]` 字符）。
 
 ### G4. 标签规则的现状与体验改进
 
@@ -350,7 +343,7 @@
 **决策栏（提案 G）**
 - [ ] G1：选 R1（收敛真实 9 类）/ 选 R2 / 暂缓
 - [ ] G2：引用对最终子集连续重编号 `[1..K]`（推荐）/ 保持候选编号不变
-- [ ] G3：加流式哨兵尾部扣留（推荐）＋ 用 `raw_decode` 修含 `]` 追问解析（强烈推荐）
+- [ ] G3：加流式哨兵尾部扣留（`raw_decode` 修含 `]` 追问解析已完成，不在此项内）
 - [ ] G4：标签选 T1（修冷启动 + 导入补全 + 可选编辑）/ 选 T2 / 另写规则：____
 - [ ] G5：OpenCode 示例改真实路径/通用占位：同意 / 暂缓
 - [ ] G6：链接 Inbox 选 L-A（清理死卡片、维持自动确认）/ 选 L-B（恢复批量链接卡进 Inbox）
@@ -467,7 +460,7 @@
 
 ### I5. 测试覆盖薄弱面补测（依据本分支 coverage 实测报告）
 
-- 全库覆盖率基线已纳入 CI（`fail_under = 68`，当前实测 **70.15%**，本分支新增单测与集成用例后全量 985 通过）。
+- 全库覆盖率基线已纳入 CI（`fail_under = 68`，当前实测 **70.15%**，本分支新增单测与集成用例后全量 1002 通过）。
 - 覆盖率报告暴露出的低覆盖集中区（不是要求立刻全补到 100%，而是优先补**容易出数据损坏/静默失败**的路径）：
   - `handlers/intel_handler.py`（10%）：`llm_rewrite_apply` 写回文件的路径权限、备份/原子替换与并发保存保护值得优先补测（用户原文被改写覆盖是高风险区！）。
   - `handlers/transfer_handler.py`（17%）、`files_handler.py`（45%）、`topics_handler.py`（39%）：导入文件、`Raw/` 归档、移动冲突、删除进废纸篓等文件副作用接口。

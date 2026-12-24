@@ -149,6 +149,7 @@ Q&A mode notes:
 
 - 💬 **Conversation history** — persisted per workspace in `.noteai/chat/chat.db` (max 100 conversations, messages >16KB zlib-compressed); reopen/rename/delete from the chat list and continue with limited L2 context (last 6 messages sent to the model)
 - 🌐 **Web AI search** — `rag_web_search_enabled` is **off by default** (privacy opt-in): enable **Web AI search** in Settings → Knowledge Q&A to send the question text to whitelisted DeepSeek models' server-side `deepseek_web_search` tool or client-side Bing → DuckDuckGo → Baidu search; full local note bodies are never sent as search queries (see [proposal A](./docs/PROPOSALS.md) for the decision record)
+- 📎 **Sentence-level citation boundary** — factual sentences carry `[n]` at sentence end (multi-source `[1][3]`, local and web aspects split into separate sentences); model general-knowledge supplements are labeled `(通用知识补充)` without `[n]`. Web citations render in a distinct violet accent with a "Web" badge vs local "Note" badges, so external info is visually separable from vault evidence
 - 💾 **Saving output** — weekly briefs can be saved as notes; answers can be copied manually. A dedicated "save chat answer as note / append to survey" button is **not** wired in the current UI
 - 🧠 **User profile (read-only reserved)** — if `<workspace>/.ai_memory/user_profile.json` exists, its `profile_md` is loaded read-only as background context; a settings editor is **not** wired yet (see [proposal B](./docs/PROPOSALS.md))
 
@@ -250,7 +251,7 @@ Aligned with the active [PRD](./documents/PRD.md) §5; non-active candidate dire
 
 | Priority | Focus |
 |----------|-------|
-| 🔥 P0 / decision | 20-query golden-set evaluation of topic-first learning loop; review default-on web search privacy/latency ([proposal A](./docs/PROPOSALS.md)) |
+| 🔥 P0 / decision | 20-query golden-set evaluation of topic-first learning loop; remaining web-search latency review (12s client-fetch wait budget / optional weak-hit trigger — default-off privacy & sentence-level citations already landed in [proposal A](./docs/PROPOSALS.md)) |
 | 🟡 P1 | Apple Developer ID signing & notarization for public DMG distribution (ad-hoc build/smoke already works); single-chapter rewrite & user-profile entry decisions ([proposals C/B/H](./docs/PROPOSALS.md)) |
 | 🟢 P2 | RPC params schema validation & codegen; relation types / citation renumbering cleanup; CSS and large-module slimming ([proposal I](./docs/PROPOSALS.md)) |
 
@@ -425,6 +426,7 @@ uv run python run.py
 
 - 💬 **会话历史** — 按工作区持久化到 `.noteai/chat/chat.db`（最多保留 100 个对话，单条 >16KB zlib 压缩）；可从对话列表重开续聊、重命名或删除，送入模型的历史限最近 6 条
 - 🌐 **联网 AI 搜索** — `rag_web_search_enabled` **默认关闭**（隐私优先、显式授权）：在 设置 → 知识问答 开启「联网 AI 搜索」后，提问文本会作为搜索词发给 DeepSeek 白名单模型的服务端 `deepseek_web_search` 工具或客户端 Bing → DuckDuckGo → Baidu 搜索；本地笔记正文不会整篇作为搜索词外发（决策记录见 [提案 A](./docs/PROPOSALS.md)）
+- 📎 **句级引用与来源边界** — 事实/观点句句末紧跟 `[n]`（多源 `[1][3]`、本地与网页不同方面分句标注）；模型通用知识补充句注明「（通用知识补充）」且不挂编号。正文角标与来源卡片用「笔记 / 网页 / 对象」徽标区分来源（网页引用为独立紫色系，点击打开网页；笔记点击定位原文小节/行号），一眼分清哪句话来自哪里
 - 💾 **输出保存现状** — 知识库周报可一键保存为笔记；对话回答可手动复制。「存回答为笔记 / 追加到综述」按钮**当前未接线**（旧的 `survey_append.py` 已删除）
 - 🧠 **用户画像（只读预留）** — 若 `<工作区>/.ai_memory/user_profile.json` 存在则只读读取 `profile_md` 作背景理解；设置页编辑入口**尚未接入**（见 [提案 B](./docs/PROPOSALS.md)）
 
@@ -528,7 +530,7 @@ python3 scripts/sync_rpc_whitelist.py
 
 | 优先级 | 方向 |
 |--------|------|
-| 🔥 P0 / 待决策 | 「10 分钟学懂主题」20 题黄金集实测验收；常规问答默认联网的隐私与延迟策略评审（[提案 A](./docs/PROPOSALS.md)） |
+| 🔥 P0 / 待决策 | 「10 分钟学懂主题」20 题黄金集实测验收；联网搜索剩余延迟取舍（客户端抓取 12s 等待预算收紧 / 可选弱命中触发——默认关闭隐私授权与句级引用标注已落地，见 [提案 A](./docs/PROPOSALS.md)） |
 | 🟡 P1 | macOS 对外分发 Developer ID 签名与公证（ad-hoc 打包与包内冒烟已通过）；单章重生成与画像入口取舍（[提案 C/B/H](./docs/PROPOSALS.md)） |
 | 🟢 P2 | RPC 参数 schema 校验与生成；关系类型/引用编号收口；CSS 与大模块瘦身（[提案 I](./docs/PROPOSALS.md)） |
 

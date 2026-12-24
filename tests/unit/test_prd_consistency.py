@@ -30,6 +30,17 @@ def test_docs_do_not_reintroduce_known_stale_claims() -> None:
     assert "Claude Code / OpenCode" not in readme and "Claude Code、OpenCode" not in readme
     assert "3 秒防抖" not in agents and "5 秒" in agents
     assert "暂存到 `src-tauri/resources/release/`" not in agents
+    assert "`rag_web_search_enabled` **默认关闭**" in readme
+    assert "`rag_web_search_enabled` is **off by default**" in readme
+    assert "默认开启联网搜索" not in prd and "默认开启联网搜索" not in readme
+    assert "`rag_web_search_enabled`（当前默认 True）" not in agents
+    assert "`rag_web_search_enabled`（当前默认 True）" not in prd
+    assert "已拍板落地" in proposals
+
+    app_config_src = (ROOT / "config" / "app_config.py").read_text(encoding="utf-8")
+    assert 'api_base: str = "https://api.deepseek.com"' in app_config_src
+    assert 'model_name: str = "deepseek-flash"' in app_config_src
+    assert "rag_web_search_enabled: bool = False" in app_config_src
 
     unit_modules = len(list((ROOT / "tests" / "unit").glob("test_*.py")))
     int_modules = len(list((ROOT / "tests" / "integration").glob("test_*.py")))

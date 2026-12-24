@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from config import config
 from config.settings import NOTES_FOLDER
 from sidecar.semantic.ids import content_hash, stable_id
 from sidecar.semantic.parser import parse_semantic_blocks
@@ -159,6 +160,7 @@ def compile_semantic_batch(
         "purge_orphans": {"entities": 0, "concepts": 0},
         "deactivate_orphans": {"entities": 0, "concepts": 0},
         "delete_inactive": {"entities": 0, "concepts": 0},
+        "relation_digest": None,
         "failures": [],
     }
     total = len(file_paths)
@@ -258,16 +260,42 @@ def compile_semantic_batch(
                     for pending in futures:
                         pending.cancel()
                     break
+    digest_touched: dict[str, Any] = {}
+    if config.relation_digest_enabled and not (cancelled and cancelled()):
+        try:
+            from sidecar.semantic.relation_digest import digest_relations
+
+            stats["relation_digest"] = digest_relations(
+                store,
+                auto_confirm=True,
+                min_documents=int(config.relation_digest_min_documents),
+                min_confidence=float(config.relation_digest_min_confidence),
+                materialize=False,
+                touched_out=digest_touched,
+            )
+        except Exception as exc:
+            from utils.error_handler import log_exception
+            from utils.logger import logger
+
+            log_exception("[semantic/digest] post-compile relation digest failed", exc, level="warning", logger=logger)
+            stats["failures"].append({"file": "<relation-digest>", "error": str(exc)})
+
     # Semantic pages are derived views, not another user task.  Refresh just
     # the documents processed in this run after all extraction transactions
     # have settled, so concurrent block workers never fight page generation.
-    if extract and compiled_documents and not (cancelled and cancelled()):
+    if extract and (compiled_documents or digest_touched.get("document_ids")) and not (cancelled and cancelled()):
         from sidecar.semantic.materializer import materialize_documents
 
+        merged_doc_ids = {item["document_id"] for item in compiled_documents} | set(
+            digest_touched.get("document_ids") or []
+        )
+        prev_objects = [obj for item in compiled_documents for obj in item["previous_objects"]] + list(
+            digest_touched.get("previous_objects") or []
+        )
         materialized = materialize_documents(
             store,
-            {item["document_id"] for item in compiled_documents},
-            previous_objects=[obj for item in compiled_documents for obj in item["previous_objects"]],
+            merged_doc_ids,
+            previous_objects=prev_objects,
             affected_topics=set(stats["affected_topics"]),
         )
         stats["materialized"] = materialized
@@ -306,7 +334,28 @@ def retry_failed_blocks(
             (limit,),
         ).fetchall()
     if not failed:
-        return {"success": True, "failed_blocks": 0, "documents": 0, "extracted_blocks": 0, "failures": []}
+        digest_info = None
+        if config.relation_digest_enabled:
+            try:
+                from sidecar.semantic.relation_digest import digest_relations
+
+                digest_info = digest_relations(
+                    store,
+                    auto_confirm=True,
+                    min_documents=int(config.relation_digest_min_documents),
+                    min_confidence=float(config.relation_digest_min_confidence),
+                    materialize=True,
+                )
+            except Exception as exc:
+                digest_info = {"error": str(exc)}
+        return {
+            "success": True,
+            "failed_blocks": 0,
+            "documents": 0,
+            "extracted_blocks": 0,
+            "failures": [],
+            "relation_digest": digest_info,
+        }
     # 同一文档的多个失败块一次抽取即可覆盖；失败块数量通常远小于文档数。
     doc_ids = sorted({row["document_id"] for row in failed})
     from sidecar.semantic.extractor import extract_document_semantics
@@ -340,6 +389,20 @@ def retry_failed_blocks(
         remaining = conn.execute(
             "SELECT count(*) FROM block_extractions ce JOIN blocks b ON b.id = ce.block_id WHERE ce.status = 'failed'"
         ).fetchone()[0]
+    digest_info = None
+    if config.relation_digest_enabled:
+        try:
+            from sidecar.semantic.relation_digest import digest_relations
+
+            digest_info = digest_relations(
+                store,
+                auto_confirm=True,
+                min_documents=int(config.relation_digest_min_documents),
+                min_confidence=float(config.relation_digest_min_confidence),
+                materialize=True,
+            )
+        except Exception as exc:
+            digest_info = {"error": str(exc)}
     return {
         "success": True,
         "failed_blocks": len(failed),
@@ -347,6 +410,7 @@ def retry_failed_blocks(
         "extracted_blocks": extracted,
         "remaining_failed": remaining,
         "failures": failures[:20],
+        "relation_digest": digest_info,
     }
 
 

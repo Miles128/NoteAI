@@ -603,3 +603,18 @@ class TestMoveFileSafetyContracts:
         )
         assert self_sub["result"]["success"] is False
         assert folder.is_dir() and (folder / "Sub").is_dir()
+
+
+class TestRelationDigestRpcContracts:
+    def test_digest_semantic_relations_rpc_validation_and_run(self, rpc_client) -> None:
+        bad = rpc_client.call("digest_semantic_relations", {"dry_run": "not-a-boolean"})
+        assert bad["error"]["code"] == "INVALID_PARAMS"
+
+        dry = rpc_client.call("digest_semantic_relations", {"dry_run": True})
+        assert "error" not in dry, dry
+        assert dry["result"]["success"] is True
+        assert dry["result"]["dry_run"] is True
+
+        ok = rpc_client.call("digest_semantic_relations", {})
+        assert ok["result"]["success"] is True, ok
+        assert "digest" in ok["result"]

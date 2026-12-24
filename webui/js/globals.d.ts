@@ -94,6 +94,7 @@ declare global {
         getSemanticRelationTypes(): Promise<any>;
         listSemanticPendingRelations(options?: any): Promise<any>;
         updateSemanticRelationStatus(relationId: string, status: string): Promise<any>;
+        digestSemanticRelations(options?: { dry_run?: boolean; auto_confirm?: boolean }): Promise<any>;
         exportSemanticGraph(options: any): Promise<any>;
         confirmLink(fromPath: string, toPath: string): Promise<any>;
         rejectLink(fromPath: string, toPath: string): Promise<any>;

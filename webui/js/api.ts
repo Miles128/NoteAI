@@ -372,6 +372,7 @@ var API_DEFS: ApiDef[] = [
     { name: 'getSemanticRelationTypes', method: 'get_semantic_relation_types', params: function() { return {}; } },
     { name: 'listSemanticPendingRelations', method: 'list_semantic_pending_relations', params: function(options) { return options || {}; } },
     { name: 'updateSemanticRelationStatus', method: 'update_semantic_relation_status', params: function(relationId, status) { return { relation_id: relationId, status: status }; } },
+    { name: 'digestSemanticRelations', method: 'digest_semantic_relations', params: function(options) { return options || {}; }, write: true },
     { name: 'exportSemanticGraph', method: 'export_semantic_graph', params: function(options) { return options || {}; }, write: true },
     { name: 'confirmLink', method: 'confirm_link', params: function(fromPath, toPath) { return { from: fromPath, to: toPath }; }, write: true },
     { name: 'rejectLink', method: 'reject_link', params: function(fromPath, toPath) { return { from: fromPath, to: toPath }; }, write: true },

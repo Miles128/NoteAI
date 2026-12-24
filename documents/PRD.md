@@ -1,6 +1,6 @@
 # NoteAI PRD — AI 原生个人知识库
 
-**版本**：v4.4.21（G1 拍板保留 13 类决策记录、文档漂移总核对与终验实测）
+**版本**：v4.4.22（关系整合消化自动引擎落地，保留 13 类定义不变）
 **日期**：2026-12-24
 **状态**：当前产品定义（唯一有效 PRD）
 
@@ -36,7 +36,9 @@
 >
 > **2026-12-24 提案落地修订说明（v4.4.15）**：并入 I1 阶段 1（§3）：新增 `python/sidecar/rpc_schemas.py` 与 `RpcRouter` `params_model` 入参闸门，首批覆盖 `save_file_content`（含 `frontmatter_patch` 兼容）、`move_file`、`rag_chat`、`book_get`、`book_chapter`、`book_outline_save`、`book_generate_chapter`、`save_ui_config` 共 8 个高故障面方法；缺必填/空白串/错误类型在 handler 执行前返回 `INVALID_PARAMS`（零文件/任务副作用），`save_ui_config` 空 `{}` 正常通过且保留原有 `_coerce_*` 容错语义。I1 阶段 2 全量 IDL 代码生成暂缓；`scripts/sync_rpc_whitelist.py` 保持纯 stdlib。
 >
-> **2026-12-24 决策与终验修订说明（v4.4.21）**：① G1 落档：负责人拍板保留 13 类关系、不改 `relation_types.py` 与关系总量代码约束（不采纳 R1 收敛 9 类、不改 R2 补写代码），关系总量变化由后续关系整合消化处理；§10.3/§10.7 相关说明同步。② 文档漂移总核对：README 中英文检查器标签编辑与 G4 T1 自动标签规则、CLI Agent 沙箱/目录边界（D3+D1+G5 已落地）更新为代码现状；PRD §5 CLI 权限说明与 §10 G1 后续方向、`docs/PROPOSALS.md` 总览表与各提案标题/决策栏按真实落地与拍板状态对齐。③ 终验实测（本机）：CI 同款 `pytest --cov --cov-report=term` 全量 **1130 passed、总覆盖率 74.15%**（`fail_under=68` 通过；126 个单元测试模块 + 2 个集成测试模块）；`ruff check`/`ruff format --check`/`mypy`/`tsc`/前端构建与 staging/`node --check`/Rust `fmt`/`clippy`/`cargo test --lib`（14 passed）/RPC 白名单对账/`check_prd_single_source.py` 全绿；全量测试前后真实 `config/config.json`、`api_config.json` 与 `credentials/api_key.dat` 的 SHA-256、mtime 与权限位完全不变。
+> **2026-12-25 关系整合消化修订说明（v4.4.22）**：按负责人拍板「关系整合消化直接做」落地关系自动整合消化引擎（§10.3，提案 G1 决策配套能力），`relation_types.py` 仍保持 13 类一字未动：① 新增 `python/sidecar/semantic/relation_digest.py` 与 `relation_decisions` 表，所有规则从 `relation_types.py` 元数据集合运行时读取、源码零硬编码关系类型代码字符串（AST 测试锁定），未来类型集合变化无需改消化代码即自动进入处理；② 自动触发点：批量语义编译抽取后（物化之前）、失败块重试后、后台维护任务（节流 ≥60s），另提供 RPC `digest_semantic_relations`（`slow=True`、超时 120s、pydantic 入参模型支持 `dry_run`/`auto_confirm`）与 设置 → 语义知识库 开关「关系自动整合消化」（默认开）及「立即整合消化关系」按钮；③ 修复块重抽先删再插导致人工确认/驳回状态被重置的真实缺陷（决策按块+规范三元组持久化并在块重抽、实体合并与同名自动合并时回放/重映射，手动挂起 `pending` 不被自动提升）；④ 统一查询闸门：`rejected` 边在语义星云图、对象详情、聚合页与检查器笔记语义区块全部隐藏；⑤ 待确认消化以证据吸收与跨独立文档佐证为准（遵循置信度不表示命题真伪概率），其余保留人工审阅不盲拒。终验本机 CI 同款 `pytest --cov` 实测 **1144 passed、总覆盖率 74.38%**（较 v4.4.21 提升 0.23 个百分点，`fail_under=68` 通过），全量测试前后真实用户配置与凭据文件 SHA-256/mtime 完全不变。
+>
+> **2026-12-24 决策与终验修订说明（v4.4.21）**：① G1 落档：负责人拍板保留 13 类关系、不改 `relation_types.py` 与关系总量代码约束（不采纳 R1 收敛 9 类、不改 R2 补写代码），关系总量变化由关系整合消化处理（该引擎已在 v4.4.22 落地，见 §10.3）；§10.3/§10.7 相关说明同步。② 文档漂移总核对：README 中英文检查器标签编辑与 G4 T1 自动标签规则、CLI Agent 沙箱/目录边界（D3+D1+G5 已落地）更新为代码现状；PRD §5 CLI 权限说明与 §10 G1 后续方向、`docs/PROPOSALS.md` 总览表与各提案标题/决策栏按真实落地与拍板状态对齐。③ 终验实测（本机）：CI 同款 `pytest --cov --cov-report=term` 全量 **1130 passed、总覆盖率 74.15%**（`fail_under=68` 通过；126 个单元测试模块 + 2 个集成测试模块）；`ruff check`/`ruff format --check`/`mypy`/`tsc`/前端构建与 staging/`node --check`/Rust `fmt`/`clippy`/`cargo test --lib`（14 passed）/RPC 白名单对账/`check_prd_single_source.py` 全绿；全量测试前后真实 `config/config.json`、`api_config.json` 与 `credentials/api_key.dat` 的 SHA-256、mtime 与权限位完全不变。
 >
 > **2026-12-24 打包与分发边界修订说明（v4.4.20）**：按负责人拍板「短期内不对外分发，但可以做瘦身」落地 H 的部分项：① 明确不做 Apple Developer ID 签名/公证、公开 Release 下载引导、Windows/Linux 跨平台；② `tauri.conf.json` `identifier` 改为 `app.noteai.desktop`（消除 `.app` 后缀冲突警告；后端数据目录与凭据路径不随 identifier 变化）；③ `bundle_sidecar_python.sh` 安全裁剪孤儿 `py.py`/`ast_serialize`、按被删开发包与保留包 `RECORD` 顶层条目差集清理 mypy 残留 `<hash>__mypyc.so`（保留 `charset_normalizer`/`chardet` 的 mypyc 运行时 `.so`，严禁按文件名一刀切）、包内 `tests/` 与 `*.pyi`（保留 `*.dist-info`/`py.typed`/`numpy/testing`）及 `jieba/lac_small`；④ 冒烟脚本改用 `-B` + `PYTHONDONTWRITEBYTECODE=1` 防把 `.pyc` 烤进包内并在末尾复清，冒烟新增 `pdfplumber`/`pdfminer`/cmap/jieba 分词断言。实测同代码受控对比：`.app` 353.02→279.54 MiB（-20.8%）、DMG 137.59→106.53 MiB（-22.6%），`codesign --verify --deep --strict`、`hdiutil verify`、包内冒烟与包内 PDF 转换实测全通过。`strip` 符号剥离与换 standalone Python 未做。
 >
@@ -423,7 +425,7 @@ RAG 定位为知识问答的检索层；图谱可视化已实现，语义邻域�
 **对称与派生集合**：
 
 - `directed=False` 的对称类型（`SAME_AS` / `COMPARES_WITH` / `CONTRADICTS`）查询时双向展开（存储与去重由存储层处理；新增/修改以 `relation_types.py` 的 `SYMMETRIC_RELATION_TYPES` 为准）。
-- 常用派生集合（全部由 `relation_types.py` 导出，禁止在业务代码写死）：`RELATION_TYPE_CODES`、`RELATION_TYPE_LABELS`、`LLM_RELATION_TYPES`（8 类）、`SYMMETRIC_RELATION_TYPES`、`PENDING_RELATION_TYPES`（含 `CAUSES`）、`SHORTEST_PATH_RELATION_TYPES`、`CLOSURE_RELATION_TYPES`、`RAG_EVIDENCE_RELATION_TYPES`。新增/调整类型规则：负责人已拍板 G1 保留 13 类、不改 `relation_types.py` 总量约束代码（不收敛 9 类、不补写代码入口），且所有类型集合仍从 `relation_types.py` 单一事实源导出；关系总量的后续变化由关系整合消化处理。
+- 常用派生集合（全部由 `relation_types.py` 导出，禁止在业务代码写死）：`RELATION_TYPE_CODES`、`RELATION_TYPE_LABELS`、`LLM_RELATION_TYPES`（8 类）、`SYMMETRIC_RELATION_TYPES`、`PENDING_RELATION_TYPES`（含 `CAUSES`）、`SHORTEST_PATH_RELATION_TYPES`、`CLOSURE_RELATION_TYPES`、`RAG_EVIDENCE_RELATION_TYPES`。新增/调整类型规则：负责人已拍板 G1 保留 13 类、不改 `relation_types.py` 总量约束代码（不收敛 9 类、不补写代码入口），且所有类型集合仍从 `relation_types.py` 单一事实源导出；关系类型集合后续若变化，由关系整合消化引擎（本节下方，已落地）按元数据自动承接处理，无需改消化代码。
 
 **写入分级与校验（对应 `extractor.py` 实测逻辑）**：
 
@@ -449,6 +451,16 @@ RAG 定位为知识问答的检索层；图谱可视化已实现，语义邻域�
 - 两节点最短路：`SHORTEST_PATH_RELATION_TYPES` 排除 4 个 `manual` 类型（`SAME_AS`、`COMPARES_WITH`、`CONTRADICTS`、`SUPPORTS` 的 `shortest_path=False`），保留其余 9 类。
 - 传递闭包：`CLOSURE_RELATION_TYPES` 仅 `IS_A`、`PART_OF`（`transitive=True`）；最大深度不超过 5 层。
 - RAG 证据扩展：`RAG_EVIDENCE_RELATION_TYPES` = `MENTIONED_IN` + 8 个 `LLM_RELATION_TYPES`（结合 `active` 状态过滤）；问答正文中关系证据用独立 `R` 编号作辅助推理，`relation_context` 单跳展示时排除 `MENTIONED_IN` 纯结构边，不以关系证据替代 `[n]` Notes 原文。
+- **`rejected` 查询闸门统一（v4.4.22 起）**：`edge_status = 'rejected'` 的边在语义关系星云图（`graph_data._load_relation_edges`）、对象详情（`detail.py`）、对象聚合页（`object_wiki.py`）与检查器笔记语义区块（`workbench.py`）一律隐藏，与最短路/邻居默认排除及 RAG 仅读 `active` 保持一致；`pending` 边仍在图上淡化展示并在待确认面板列出供人工审阅。
+
+**关系自动整合消化（已落地，`python/sidecar/semantic/relation_digest.py`）**：
+
+- **零类型硬编码、承接类型变化**：引擎运行时用 `RELATION_TYPE_CODES`、`SYMMETRIC_RELATION_TYPES`、`PENDING_RELATION_TYPES`（均源自 `relation_types.py`）判断合法类型、对称方向与默认状态，模块源码不含任何具体关系类型代码字符串（`test_relation_digest.py` AST 校验）。未来 `relation_types.py` 元数据集合或类型增减时自动进入整合消化，不需要在消化代码里逐类型补分支。
+- **规范整合（纯 SQLite 单事务，不调 LLM、不改 Notes）**：清理未注册类型行、自环边与端点已删除/非 active 的悬空边（合法端点域包含 active 实体/概念及 `documents`，保留规则结构边）；对称关系统一 `source_id < target_id` 规范序；同「块 + 证据键 + 规范三元组」的重复/反向重复行合并为一条（`confidence` 取最大、状态按 `rejected > active > pending` 保护人工驳回），**保留不同块证据行**以维持图谱 `weight = COUNT(DISTINCT block_id)` 权重。支持 `only_object_ids` 限定范围（实体合并只清理本次 keeper 相关边，绝不清除无关自环或无关边）。
+- **人工审核决策持久化（`relation_decisions` 表）**：`update_semantic_relation_status` 更新 `active`/`rejected`/`pending` 时，按「`COALESCE(block_id,'')` + 规范三元组」写入决策；`save_block_extraction` 块重抽插入新边后同事务回放决策（修复原先 `DELETE WHERE block_id` 重插导致人工驳回/确认在下次编译被重置的缺陷）；`entity_merge` 显式合并与 `merge_duplicate_entities` 同名自动合并同步重映射决策并重算规范三元组键（自环决策丢弃）。
+- **待确认自动消化（`pending` 类型按元数据识别，不做全局盲确认）**：仅对 `edge_status = 'pending'` 且未被人工显式挂起（决策 `pending`）的行：同规范三元组在本轮运行前已有 `active` 行 → 吸收为 `active`（保留该块证据行，计入 `absorbed_into_active`）；否则跨 `relation_digest_min_documents`（默认 2，配置可调 1–20）个独立源文档且 `confidence >= relation_digest_min_confidence`（默认 0.6）→ 提升为 `active`（计入 `corroborated_promoted`）。单次运行提升上限 `max_promotions`（默认 500）防长事务，达到上限置 `promotions_capped=True` 留待下轮。其余未达门槛的 `pending` 边原样保留在待确认列表供人工审阅，不自动驳回（遵循置信度表示抽取可靠程度而非命题真伪概率）。
+- **触发点、开关与 RPC**：自动在批量语义编译抽取后、物化之前运行（结果写入 `compile_semantic_batch` 返回的 `stats["relation_digest"]`，受影响文档并入本轮一次物化，异常仅记入 `stats["failures"]` 不拖垮编译）、`retry_failed_blocks` 末尾（含无失败块时的消化）以及后台维护 `run_pending_cleanups_if_due` 调用的 `run_relation_digest_if_due`（每工作区节流 ≥60s，仅在有实际边变更时才触发物化）。`relation_digest_enabled`（默认 True）可在 设置 → AI 功能 → 语义知识库「关系自动整合消化」关闭；同卡片提供「立即整合消化关系」按钮手动执行并刷新星云图。RPC `digest_semantic_relations`（`slow=True`、`method_timeouts` 120s、参数模型 `RelationDigestParams` 支持 `dry_run`、`auto_confirm`）支持 `dry_run=True` 经 SAVEPOINT 完整试算后回滚、零落盘。每次非试算运行后把摘要写入 `schema_meta` 键 `relation_digest_last_run` 供查询，有变更时触发受影响聚合页 best-effort 原子物化。
+- **实体合并自身修复**：`entity_merge` 改写边端点后现在先按 `SYMMETRIC_RELATION_TYPES` 规范端点顺序再按原键去重，并在提交后对 keeper 范围做一次 `auto_confirm=False` 的结构整合，消除原先合并产生的反向重复对称边。
 
 **历史已合并下线类型**：早期 `DEFINED_BY` / `INSTANCE_OF` / `MADE_OF` / `MEMBER_OF` / `STEP_OF` / `DEPENDS_ON` / `CAPABLE_OF` / `USED_FOR` / `ENABLES` / `MOTIVATED_BY` / `BASED_ON` / `EXTENDS` / `IMPLIES` / `REPLACES` / `SYNONYM_OF` / `ALIAS_OF` / `CLOSE_MATCH` / `CONTRASTS_WITH` / `OPPOSITE_OF` 等已按下表思想并入现有 13 类或交由链接索引/字段承担，不再是当前合法抽取类型（以 `LLM_RELATION_TYPES` 校验为准）：`DEFINED_BY→MENTIONED_IN 来源提及`、`INSTANCE_OF→IS_A`、`MADE_OF/MEMBER_OF/STEP_OF→PART_OF`、`DEPENDS_ON/CAPABLE_OF→USES`、`USED_FOR→APPLIES_TO`、`ENABLES/MOTIVATED_BY→CAUSES`、`BASED_ON/EXTENDS/IMPLIES/REPLACES→DERIVES_FROM`、`SYNONYM_OF/ALIAS_OF/CLOSE_MATCH→SAME_AS/别名表`、`CONTRASTS_WITH/OPPOSITE_OF→COMPARES_WITH`、`CITES→链接索引`。
 
@@ -513,7 +525,7 @@ Scan → Normalize → Parse → Semantic Extract → Resolve → Link
 
 **后续方向**：
 
-- 4 个 `manual` 关系类型已拍板保留在 13 类枚举中（G1 不收敛 9 类、不改补写代码，见提案 G1 决策记录）；关系总量的后续变化交由关系整合消化处理。
+- 4 个 `manual` 关系类型已拍板保留在 13 类枚举中（G1 不收敛 9 类、不改补写代码，见提案 G1 决策记录）；关系类型集合或总量后续若变化，由已落地的关系自动整合消化机制（§10.3）按元数据自动承接，无需逐类型改代码。
 - Graph-RAG 更深一层的查询意图规划与多索引路由：现阶段按需组合已有向量/FTS、对象、关系与可选路径通道即可，不为“图谱完整”强建全连接图。
 
 ### 10.8.1 物化页面与门槛（与 `object_wiki.py` / `wiki.py` 对齐）

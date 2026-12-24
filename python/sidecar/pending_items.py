@@ -123,6 +123,12 @@ def run_pending_cleanups_if_due(
             auto_fix_broken_links(ws)
         except Exception:
             pass
+        try:
+            from sidecar.semantic.relation_digest import run_relation_digest_if_due
+
+            run_relation_digest_if_due(ws, interval_seconds=max(60.0, float(interval_seconds)))
+        except Exception:
+            pass
     return True
 
 

@@ -53,7 +53,15 @@ class BookOutlineSaveParams(_RpcParamsModel):
     toc: list[Any]
 
 
+class RelationDigestParams(_RpcParamsModel):
+    dry_run: bool = False
+    auto_confirm: bool | None = None
+
+
 class UiConfigPatchParams(_RpcParamsModel):
+    relation_digest_enabled: bool | str | int | None = None
+    relation_digest_min_documents: int | None = None
+    relation_digest_min_confidence: float | None = None
     auto_topic: bool | str | int | None = None
     topic_auto_assign_threshold: float | None = None
     merge_preset: str | None = None

@@ -13,6 +13,7 @@ cross-kind duplicates where the same name lives in both tables).
 from __future__ import annotations
 
 from sidecar.semantic.ids import stable_id
+from sidecar.semantic.relation_types import SYMMETRIC_RELATION_TYPES
 from sidecar.semantic.store import SemanticStore
 
 _KIND_TABLE = {"entity": "entities", "concept": "concepts"}
@@ -106,18 +107,21 @@ def merge_entities(store: SemanticStore, source_id: str, target_id: str, *, rebu
         )
         deduplicated_relations: dict[tuple, dict] = {}
         for relation in touched_relations:
-            if relation["source_id"] == relation["target_id"]:
+            item = dict(relation)
+            if item["source_id"] == item["target_id"]:
                 continue
+            if item["relation_type"] in SYMMETRIC_RELATION_TYPES and item["source_id"] > item["target_id"]:
+                item["source_id"], item["target_id"] = item["target_id"], item["source_id"]
             key = (
-                relation["source_id"],
-                relation["relation_type"],
-                relation["target_id"],
-                relation.get("evidence_id"),
-                relation.get("block_id"),
+                item["source_id"],
+                item["relation_type"],
+                item["target_id"],
+                item.get("evidence_id"),
+                item.get("block_id"),
             )
             current = deduplicated_relations.get(key)
-            if current is None or float(relation["confidence"]) > float(current["confidence"]):
-                deduplicated_relations[key] = relation
+            if current is None or float(item["confidence"]) > float(current["confidence"]):
+                deduplicated_relations[key] = item
         for relation in deduplicated_relations.values():
             origin_id = relation.get("block_id") or relation.get("evidence_id") or relation["id"]
             relation_id = stable_id(
@@ -156,6 +160,9 @@ def merge_entities(store: SemanticStore, source_id: str, target_id: str, *, rebu
             (f'%"entity_id": "{source_id}"%',),
         )
         conn.execute(f"DELETE FROM {source_table} WHERE id = ?", (source_id,))
+        from sidecar.semantic.relation_digest import remap_decisions_for_merge
+
+        remap_decisions_for_merge(conn, source_id, target_id)
         affected_topics = {
             row["topic"]
             for row in conn.execute(
@@ -201,6 +208,16 @@ def merge_entities(store: SemanticStore, source_id: str, target_id: str, *, rebu
             before=before,
             after=after,
         )
+    try:
+        from sidecar.semantic.relation_digest import digest_relations
+
+        digest_relations(store, auto_confirm=False, materialize=False, only_object_ids={target_id})
+    except Exception as exc:
+        from utils.error_handler import log_exception
+        from utils.logger import logger
+
+        log_exception("[entity_merge] post-merge relation digest failed", exc, level="warning", logger=logger)
+
     materialized = []
     if not rebuild:
         return {

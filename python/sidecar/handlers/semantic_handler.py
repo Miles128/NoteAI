@@ -624,7 +624,34 @@ class SemanticHandler(BaseHandler):
         router.register("get_semantic_path", self._get_semantic_path)
         router.register("list_semantic_pending_relations", self._list_pending_relations)
         router.register("update_semantic_relation_status", self._update_relation_status)
+        from sidecar.rpc_schemas import RelationDigestParams
+
+        router.register(
+            "digest_semantic_relations", self._digest_relations, slow=True, params_model=RelationDigestParams
+        )
         router.register("export_semantic_graph", self._export_semantic_graph)
+
+    def _digest_relations(self, params):
+        """手动触发一次关系整合消化（支持 dry_run 试算）。"""
+        from config import config
+        from sidecar.semantic.relation_digest import digest_relations
+
+        params = params or {}
+        store = self._store()
+        if store is None:
+            return {"success": False, "message": "未设置工作区"}
+        dry_run = params.get("dry_run") is True
+        raw_auto = params.get("auto_confirm")
+        auto_confirm = bool(raw_auto) if raw_auto is not None else bool(config.relation_digest_enabled)
+        summary = digest_relations(
+            store,
+            auto_confirm=auto_confirm,
+            min_documents=int(config.relation_digest_min_documents),
+            min_confidence=float(config.relation_digest_min_confidence),
+            dry_run=dry_run,
+            materialize=not dry_run,
+        )
+        return {"success": True, "dry_run": dry_run, "digest": summary}
 
     def _get_relation_types(self, _params):
         """固定 13 类语义关系定义（只读）。"""

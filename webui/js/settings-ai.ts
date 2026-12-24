@@ -49,6 +49,8 @@ function applyToForm(cfg: any) {
         var input = _el(item.inputId);
         if (input) input.checked = saved[item.configKey] !== false;
     });
+    var relDigest = _el('settings-relation-digest-enabled');
+    if (relDigest) relDigest.checked = cfg.relation_digest_enabled !== false;
     _syncFeatureDisabledState(master ? master.checked : true);
 
     var hideStatusbar = _el('settings-ui-hide-statusbar');
@@ -83,6 +85,45 @@ function init() {
             _save(partial);
         });
     });
+
+    const relDigestToggle = _el('settings-relation-digest-enabled');
+    if (relDigestToggle) {
+        relDigestToggle.addEventListener('change', function () {
+            _save({ relation_digest_enabled: relDigestToggle.checked });
+        });
+    }
+
+    const digestRunBtn = document.getElementById('relation-digest-run-btn') as HTMLButtonElement | null;
+    if (digestRunBtn) {
+        const btn: HTMLButtonElement = digestRunBtn;
+        btn.addEventListener('click', function () {
+            var statusEl = document.getElementById('relation-digest-run-status');
+            btn.disabled = true;
+            if (statusEl) statusEl.textContent = window.t('settings.relationDigestRunning');
+            window.api.digestSemanticRelations({ auto_confirm: true }).then(function (result: any) {
+                if (!result || !result.success || !result.digest) {
+                    throw new Error((result && result.message) || window.t('pending.operationFailed'));
+                }
+                var d = result.digest;
+                var cleaned = (d.removed_invalid_type || 0) + (d.removed_dangling_or_selfloop || 0);
+                if (statusEl) {
+                    statusEl.textContent = window.t('settings.relationDigestDone', {
+                        promoted: d.promoted_pending || 0,
+                        merged: d.merged_duplicates || 0,
+                        cleaned: cleaned,
+                    });
+                }
+                if (window.SemanticGraphModule && window.SemanticGraphModule.refresh) {
+                    window.SemanticGraphModule.refresh();
+                }
+            }).catch(function (e: any) {
+                var msg = (e && e.message) ? e.message : String(e || '');
+                if (statusEl) statusEl.textContent = window.t('settings.relationDigestFailed', { error: msg });
+            }).finally(function () {
+                btn.disabled = false;
+            });
+        });
+    }
 
     const hideStatusbar = _el('settings-ui-hide-statusbar');
     if (hideStatusbar) {

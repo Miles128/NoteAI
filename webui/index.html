@@ -1452,6 +1452,18 @@
                                             <span class="switch-slider"></span>
                                         </span>
                                     </label>
+                                    <label class="settings-toggle-row" style="margin-top:10px">
+                                        <span class="settings-toggle-label" data-i18n="settings.relationDigestLabel"></span>
+                                        <span class="settings-toggle-desc" data-i18n="settings.relationDigestDesc"></span>
+                                        <span class="switch-container">
+                                            <input type="checkbox" id="settings-relation-digest-enabled" class="switch-input">
+                                            <span class="switch-slider"></span>
+                                        </span>
+                                    </label>
+                                    <div style="margin-top:12px; display:flex; align-items:center; gap:10px; flex-wrap:wrap">
+                                        <button type="button" class="btn btn-secondary" id="relation-digest-run-btn" data-i18n="settings.relationDigestRunBtn"></button>
+                                        <span class="settings-hint" id="relation-digest-run-status" style="margin:0"></span>
+                                    </div>
                                 </div>
                                 <div class="card" id="settings-semantic-tabs-card">
                                     <div class="card-title" data-i18n="settings.semanticTabsTitle"></div>

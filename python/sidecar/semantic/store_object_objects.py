@@ -222,6 +222,9 @@ class ObjectCoreMixin(SemanticStoreBase):
                                WHERE target_id = ? AND source_id != ?""",
                             (keeper_id, dup_id, keeper_id),
                         )
+                        from sidecar.semantic.relation_digest import remap_decisions_for_merge
+
+                        remap_decisions_for_merge(conn, dup_id, keeper_id)
                         # 转移别名到 keeper（dup 行保留为 inactive，CASCADE 不会触发）
                         conn.execute(
                             f"UPDATE {alias_table} SET {alias_column} = ? WHERE {alias_column} = ?",

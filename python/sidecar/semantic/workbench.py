@@ -140,7 +140,7 @@ def note_semantic_context(store: SemanticStore, path: str) -> dict:
         for row in conn.execute(
             """SELECT DISTINCT r.id, r.source_id, r.target_id, r.relation_type, r.confidence
                FROM relations r JOIN blocks b ON b.id = r.block_id
-               WHERE b.document_id = ? ORDER BY r.relation_type, r.id""",
+               WHERE b.document_id = ? AND r.edge_status != 'rejected' ORDER BY r.relation_type, r.id""",
             (doc["id"],),
         ):
             if row["source_id"] in labels and row["target_id"] in labels:

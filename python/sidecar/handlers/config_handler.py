@@ -180,6 +180,9 @@ class ConfigHandler(BaseHandler):
             "typography": self.config.typography if isinstance(self.config.typography, dict) else {},
             "ingest_auto_enabled": self.config.ingest_auto_enabled,
             "semantic_compile_enabled": self.config.semantic_compile_enabled,
+            "relation_digest_enabled": self.config.relation_digest_enabled,
+            "relation_digest_min_documents": self.config.relation_digest_min_documents,
+            "relation_digest_min_confidence": self.config.relation_digest_min_confidence,
             "ai_enabled": self.config.ai_enabled,
             "ai_chat_enabled": self.config.ai_chat_enabled,
             "ai_writing_enabled": self.config.ai_writing_enabled,
@@ -269,6 +272,16 @@ class ConfigHandler(BaseHandler):
                 self.config.ingest_auto_enabled = bool(params["ingest_auto_enabled"])
             if "semantic_compile_enabled" in params:
                 self.config.semantic_compile_enabled = bool(params["semantic_compile_enabled"])
+            if "relation_digest_enabled" in params:
+                self.config.relation_digest_enabled = self._coerce_bool(params["relation_digest_enabled"], True)
+            if "relation_digest_min_documents" in params:
+                self.config.relation_digest_min_documents = self._coerce_int(
+                    params["relation_digest_min_documents"], 2, 1, 20
+                )
+            if "relation_digest_min_confidence" in params:
+                self.config.relation_digest_min_confidence = self._coerce_float(
+                    params["relation_digest_min_confidence"], 0.6, 0.0, 1.0
+                )
             if "ai_enabled" in params:
                 self.config.ai_enabled = bool(params["ai_enabled"])
             if "ai_chat_enabled" in params:

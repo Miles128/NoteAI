@@ -115,6 +115,7 @@ uv run python run.py
 |---------|-------------|
 | ↔️ Bidirectional links | Local filter + AI relevance; pending / confirmed |
 | 🕸️ Graph views | Classic note/topic/tag graph & mind map (G3), plus semantic entity/concept graph with multiple layouts, path search and SVG/PNG export |
+| 🔗 Relation integration & digestion | Metadata-driven consolidation (no type-count code edits): canonicalizes symmetric & dedups same-block edges (keeps cross-block weights), prunes invalid edges, preserves manual approve/reject/hold decisions across re-extraction and merges, digests corroborated pending relations into active evidence. Runs automatically after semantic compile/retry and in background maintenance (toggle in Settings → AI → Semantic KB, plus manual run button) |
 | 🔍 Full-text search | Titles & body across workspace |
 
 #### ✍️ Read & Edit
@@ -253,7 +254,7 @@ Aligned with the active [PRD](./documents/PRD.md) §5; non-active candidate dire
 |----------|-------|
 | 🔥 P0 / decision | 20-query golden-set evaluation of topic-first learning loop; optional web-search weak-hit trigger policy (default-off privacy, sentence-level citations, and a 3.5s deadline/cancellable client-fetch budget already landed in [proposal A](./docs/PROPOSALS.md)) |
 | 🟡 P1 | Apple Developer ID signing & notarization for public DMG distribution (ad-hoc build/smoke already works); public DMG signing ([proposal H](./docs/PROPOSALS.md)) |
-| 🟢 P2 | RPC params schema validation & codegen; relation types / citation renumbering cleanup; CSS and large-module slimming ([proposal I](./docs/PROPOSALS.md)) |
+| 🟢 P2 | RPC IDL phase 2 codegen (deferred); CSS ownership & `any` tightening (I4 unspecified); unified dual-graph canvas (K1 pending confirmation). Landed: I1 phase 1 param validation, citation renumbering, I3/K2 splits, G1 relation integration & digestion ([proposal I](./docs/PROPOSALS.md)) |
 
 ### 🤝 Contributing
 
@@ -393,6 +394,7 @@ uv run python run.py
 |------|------|
 | ↔️ 双向链接 | 本地粗筛 + AI 精判；待确认 / 已确认 |
 | 🕸️ 图谱视图 | 经典笔记/主题/标签力导向图与思维导图（G3）+ 语义实体/概念关系图（多布局、路径查找、SVG/PNG 导出） |
+| 🔗 关系整合消化 | 元数据驱动的自动整合（不改类型数量代码）：对称边规范化与同块去重（保留跨块权重）、清理无效边、人工确认/驳回/挂起决策跨重抽与合并保留；待确认关系按「已有 active 吸收 + 跨文档佐证」消化为可用证据，其余留人工审阅。语义编译/重试后与后台维护自动执行，可在 设置 → AI 功能 → 语义知识库 关闭开关或手动点「立即整合消化关系」 |
 | 🔍 全文搜索 | 工作区内标题与正文检索 |
 
 #### ✍️ 阅读与编辑
@@ -533,7 +535,7 @@ python3 scripts/sync_rpc_whitelist.py
 |--------|------|
 | 🔥 P0 / 待决策 | 「10 分钟学懂主题」20 题黄金集实测验收；可选的联网触发策略（本地弱命中才联网——默认关闭隐私授权、句级引用标注与 3.5s 客户端抓取总预算已落地，见 [提案 A](./docs/PROPOSALS.md)） |
 | 🟡 P1 | macOS 对外分发 Developer ID 签名与公证（ad-hoc 打包与包内冒烟已通过）；对外 DMG 签名公证（[提案 H](./docs/PROPOSALS.md)） |
-| 🟢 P2 | RPC 参数 schema 校验与生成；关系类型/引用编号收口；CSS 与大模块瘦身（[提案 I](./docs/PROPOSALS.md)） |
+| 🟢 P2 | RPC IDL 阶段 2 代码生成（暂缓）；CSS 归位与 `any` 收紧（I4 未指定）；双图谱合一画布（K1 待确认）。已落地：I1 阶段 1 入参校验、引用编号重编、I3/K2 大文件拆分、G1 关系整合消化（[提案 I](./docs/PROPOSALS.md)） |
 
 ### 🤝 贡献
 

@@ -51,6 +51,7 @@ static ALLOWED_PYTHON_METHODS: &[&str] = &[
     "create_topic",
     "delete_file",
     "delete_topic",
+    "digest_semantic_relations",
     "dismiss_cascade_failure",
     "dismiss_convert_failure",
     "enqueue_cross_kind_semantic_merges",

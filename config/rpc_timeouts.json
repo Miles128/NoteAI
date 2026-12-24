@@ -2,6 +2,7 @@
   "default_timeout_secs": 60,
   "method_timeouts": {
     "cancel_ingest": 120,
+    "digest_semantic_relations": 120,
     "ensure_ingest": 120,
     "llm_rewrite_stream": 210,
     "rag_rebuild_index": 120,

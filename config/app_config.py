@@ -68,6 +68,9 @@ class AppConfig:
     # 合并重复笔记与合并主题会删除或批量改写笔记，仍保留人工确认。
     pending_auto_enabled: bool = True
     semantic_compile_enabled: bool = True
+    relation_digest_enabled: bool = True
+    relation_digest_min_documents: int = 2
+    relation_digest_min_confidence: float = 0.6
     # AI 总开关：关闭后不再发起任何 LLM 请求，前端隐藏 AI 入口。
     ai_enabled: bool = True
     # AI 分项开关（仅在总开关开启时生效）。

@@ -167,6 +167,7 @@ def _load_relation_edges(conn, objects) -> list[dict[str, Any]]:
         FROM relations r
         WHERE r.source_id IN ({placeholders}) AND r.target_id IN ({placeholders})
           AND r.relation_type != 'MENTIONED_IN'
+          AND r.edge_status != 'rejected'
         GROUP BY r.source_id, r.target_id, r.relation_type
         """,
         ids + ids,

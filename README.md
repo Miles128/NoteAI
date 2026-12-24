@@ -86,7 +86,7 @@ uv run python run.py
 | 📁 Folder sidebar | Show folders only; click to filter note list |
 | 📄 Note list | All notes by default; folder's direct files when selected |
 | ✍️ Editor | Tiptap WYSIWYG with autosave |
-| 🔍 Inspector | Three tabs: AI (Q&A / CLI switch), Properties (incl. read-only tags), Relations (backlinks + semantic entities/concepts/relations) |
+| 🔍 Inspector | Three tabs: AI (Q&A / CLI switch), Properties (tags view & inline editing), Relations (backlinks + semantic entities/concepts/relations) |
 | ↔️ Resizers | 1px flat dividers; drag to resize sidebar & note list |
 
 #### 📥 Capture & Convert
@@ -104,7 +104,7 @@ uv run python run.py
 | Feature | Description |
 |---------|-------------|
 | 📁 3-tier topics | `L1 > L2 > L3` → `Notes/` folders + frontmatter |
-| 🏷️ Auto tags | Filename jieba tokens recurring in >3 workspace filenames (stopwords/generic words filtered); applied on document conversion & web download; indexed in `WIKI.md` (no `wiki/tags.md`) |
+| 🏷️ Auto tags | Filename jieba tokens (stopwords/generic words filtered): cold start (<20 workspace MD filenames) skips cross-file threshold (up to 5 tags), otherwise >3 co-occurrences required; applied on conversion & web download; imported Markdown gets missing/empty tags filled (existing non-empty tags preserved); inline editable in Inspector Properties; indexed in `WIKI.md` (no `wiki/tags.md`) |
 | 🧠 Topic suggestions | LLM proposes new / merged topics |
 | 📚 WIKI index | `wiki/WIKI.md` + `{topic}_survey.md` |
 | 📋 schema.md | Workspace rules: AI write scope, topic levels, conflicts |
@@ -294,7 +294,7 @@ Contributions are welcome! Please read our [Contributing Guide](./CONTRIBUTING.m
 | [highlight.js](https://highlightjs.org/) | Code block highlighting |
 | [uv](https://docs.astral.sh/uv/) | Python dependency management |
 
-External CLI agents supported by the bridge (OpenCode, Codex, Gemini, Kimi) are invoked as user-installed tools and are not bundled with NoteAI. `skip_permissions` currently defaults to `true` (auto-approval flags); model override input is passed to all four CLIs. Sandbox/boundary strength varies by agent — see [proposal D](./docs/PROPOSALS.md).
+External CLI agents supported by the bridge (OpenCode, Codex, Gemini, Kimi) are invoked as user-installed tools and are not bundled with NoteAI. `skip_permissions` currently defaults to `true` (auto-approval flags); model override input is passed to all four CLIs. Workspace directory is constrained to the current vault (`resolve_workspace_within_vault` rejects escapes and symlink jumps); on macOS non-native-sandbox CLIs (Kimi/Gemini/OpenCode) run under `sandbox-exec` write sandbox with explicit degraded-mode notice in the UI (`sandbox_enforced`), and Codex uses its native `--sandbox workspace-write` (D3+D1+G5 landed; D2 approval bridge not built).
 
 ---
 
@@ -364,7 +364,7 @@ uv run python run.py
 | 📁 文件夹侧栏 | 仅显示文件夹；点击筛选中间笔记列表 |
 | 📄 笔记列表 | 默认展示所有笔记；选中文件夹后仅显示该文件夹直接子文件 |
 | ✍️ 编辑器 | Tiptap 所见即所得，自动保存 |
-| 🔍 检查器 | 三个 Tab：AI（内切知识问答 / CLI）、属性（含只读标签展示）、关联（上半反向链接 + 下半笔记语义区块） |
+| 🔍 检查器 | 三个 Tab：AI（内切知识问答 / CLI）、属性（含标签展示与 `tags` 行内编辑）、关联（上半反向链接 + 下半笔记语义区块） |
 | ↔️ 分隔线 | 1px 扁平分隔，可拖拽调整侧栏与笔记列表宽度 |
 
 #### 📥 采集与转换
@@ -382,7 +382,7 @@ uv run python run.py
 | 功能 | 说明 |
 |------|------|
 | 📁 三级主题 | `一级 > 二级 > 三级`，对应 `Notes/` 目录与 frontmatter |
-| 🏷️ 自动标签 | 文件名 jieba 分词中取在工作区文件名共现 >3 次的词（过滤停用词与泛词）；在文档转换与网页下载时生成，直接导入 Markdown 默认写空标签；标签汇入 `WIKI.md`（不另建 `tags.md`） |
+| 🏷️ 自动标签 | 文件名 jieba 分词（过滤停用词与泛词）：冷启动（工作区 Markdown 文件名 `<20`）取消共现门槛、最多 5 个标签，达到 20 篇后恢复共现 >3 次规则；文档转换与网页下载时生成；直接导入 Markdown 时若 `tags` 缺失/为空则按原文件名补标签、已有非空标签保留原样；检查器属性 Tab 可行内编辑；标签汇入 `WIKI.md`（不另建 `tags.md`） |
 | 🧠 主题建议 | LLM 分析结构，建议新建 / 合并主题 |
 | 📚 WIKI 索引 | 自动维护 `wiki/WIKI.md` 与 `{主题}_综述.md` |
 | 📋 schema.md | 工作区规范：AI 可写范围、主题层级、冲突策略 |
@@ -517,7 +517,7 @@ NoteAI/
 
 ```bash
 uv sync --extra dev --extra rag --extra ingest
-uv run pytest                       # 全量测试（约 20s，无覆盖率开销）
+uv run pytest                       # 全量测试（无覆盖率开销；模型缓存重置重载时约 30s–5min）
 uv run pytest --cov --cov-report=term  # CI 覆盖率门禁（fail_under=68）
 npx tsc --noEmit -p webui/js/tsconfig.json
 python3 scripts/sync_rpc_whitelist.py
@@ -574,4 +574,4 @@ python3 scripts/sync_rpc_whitelist.py
 | [highlight.js](https://highlightjs.org/) | 代码块高亮 |
 | [uv](https://docs.astral.sh/uv/) | Python 依赖管理 |
 
-CLI Agent 桥接支持的 OpenCode、Codex、Gemini、Kimi 均为用户自行安装的外部工具，不随 NoteAI 分发。当前 `skip_permissions` 默认为开启（自动批准工具参数）；四家均支持模型覆盖输入透传。不同 agent 的沙箱/目录边界强度不一致，详见 [提案 D](./docs/PROPOSALS.md)。
+CLI Agent 桥接支持的 OpenCode、Codex、Gemini、Kimi 均为用户自行安装的外部工具，不随 NoteAI 分发。当前 `skip_permissions` 默认为开启（自动批准工具参数）；四家均支持模型覆盖输入透传。目录边界已强约束在当前工作区内（`resolve_workspace_within_vault` 拒绝越界与 symlink 逃逸）；macOS 上 Kimi/Gemini/OpenCode 经 `sandbox-exec` 外层写沙箱运行并在降级时给出界面警告（`sandbox_enforced`），Codex 沿用原生 `--sandbox workspace-write`（D3+D1+G5 已落地；D2 人工批准桥未做）。

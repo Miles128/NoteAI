@@ -1,6 +1,6 @@
 # NoteAI PRD — AI 原生个人知识库
 
-**版本**：v4.4.20（H 包瘦身与 identifier 修正落地；明确短期不对外分发）
+**版本**：v4.4.21（G1 拍板保留 13 类决策记录、文档漂移总核对与终验实测）
 **日期**：2026-12-24
 **状态**：当前产品定义（唯一有效 PRD）
 
@@ -35,6 +35,8 @@
 > **2026-12-24 提案落地修订说明（v4.4.14）**：并入 G6 L-A（§7）：确认维持「链接后台自动确认、不进统一 Inbox」弱打扰方向，删除 `pending_items._PRIORITY` 的 `link`/`link_batch` 死键、`pending.ts` 不可达的链接卡片渲染/按钮/摘要分支与相关样式及 locale 键、`home.ts` 死 `links` 计数与 `tree.ts` 无调用方的 `togglePendingLinksPanel`；保留后台自动确认与语义工作台「双向链接」查看/确认/驳回入口。
 >
 > **2026-12-24 提案落地修订说明（v4.4.15）**：并入 I1 阶段 1（§3）：新增 `python/sidecar/rpc_schemas.py` 与 `RpcRouter` `params_model` 入参闸门，首批覆盖 `save_file_content`（含 `frontmatter_patch` 兼容）、`move_file`、`rag_chat`、`book_get`、`book_chapter`、`book_outline_save`、`book_generate_chapter`、`save_ui_config` 共 8 个高故障面方法；缺必填/空白串/错误类型在 handler 执行前返回 `INVALID_PARAMS`（零文件/任务副作用），`save_ui_config` 空 `{}` 正常通过且保留原有 `_coerce_*` 容错语义。I1 阶段 2 全量 IDL 代码生成暂缓；`scripts/sync_rpc_whitelist.py` 保持纯 stdlib。
+>
+> **2026-12-24 决策与终验修订说明（v4.4.21）**：① G1 落档：负责人拍板保留 13 类关系、不改 `relation_types.py` 与关系总量代码约束（不采纳 R1 收敛 9 类、不改 R2 补写代码），关系总量变化由后续关系整合消化处理；§10.3/§10.7 相关说明同步。② 文档漂移总核对：README 中英文检查器标签编辑与 G4 T1 自动标签规则、CLI Agent 沙箱/目录边界（D3+D1+G5 已落地）更新为代码现状；PRD §5 CLI 权限说明与 §10 G1 后续方向、`docs/PROPOSALS.md` 总览表与各提案标题/决策栏按真实落地与拍板状态对齐。③ 终验实测（本机）：CI 同款 `pytest --cov --cov-report=term` 全量 **1130 passed、总覆盖率 74.15%**（`fail_under=68` 通过；126 个单元测试模块 + 2 个集成测试模块）；`ruff check`/`ruff format --check`/`mypy`/`tsc`/前端构建与 staging/`node --check`/Rust `fmt`/`clippy`/`cargo test --lib`（14 passed）/RPC 白名单对账/`check_prd_single_source.py` 全绿；全量测试前后真实 `config/config.json`、`api_config.json` 与 `credentials/api_key.dat` 的 SHA-256、mtime 与权限位完全不变。
 >
 > **2026-12-24 打包与分发边界修订说明（v4.4.20）**：按负责人拍板「短期内不对外分发，但可以做瘦身」落地 H 的部分项：① 明确不做 Apple Developer ID 签名/公证、公开 Release 下载引导、Windows/Linux 跨平台；② `tauri.conf.json` `identifier` 改为 `app.noteai.desktop`（消除 `.app` 后缀冲突警告；后端数据目录与凭据路径不随 identifier 变化）；③ `bundle_sidecar_python.sh` 安全裁剪孤儿 `py.py`/`ast_serialize`、按被删开发包与保留包 `RECORD` 顶层条目差集清理 mypy 残留 `<hash>__mypyc.so`（保留 `charset_normalizer`/`chardet` 的 mypyc 运行时 `.so`，严禁按文件名一刀切）、包内 `tests/` 与 `*.pyi`（保留 `*.dist-info`/`py.typed`/`numpy/testing`）及 `jieba/lac_small`；④ 冒烟脚本改用 `-B` + `PYTHONDONTWRITEBYTECODE=1` 防把 `.pyc` 烤进包内并在末尾复清，冒烟新增 `pdfplumber`/`pdfminer`/cmap/jieba 分词断言。实测同代码受控对比：`.app` 353.02→279.54 MiB（-20.8%）、DMG 137.59→106.53 MiB（-22.6%），`codesign --verify --deep --strict`、`hdiutil verify`、包内冒烟与包内 PDF 转换实测全通过。`strip` 符号剥离与换 standalone Python 未做。
 >
@@ -201,7 +203,7 @@ RAG 定位为知识问答的检索层；图谱可视化已实现，语义邻域�
 - 原始终端控制符、协议 JSON 和系统噪声不得混入最终回答；过程信息与最终回答必须视觉分层。
 - 不主动展示模型私有 chain-of-thought；仅展示 CLI 明确返回的可见 reasoning/progress 摘要。
 - CLI 单次运行固定采用 Answer First 顺序：`Final` 默认展开并位于最前，`Reasoning` 与 `Tools` 位于其后且默认折叠；事件到达顺序不得改变这一层级。
-- 当前注册的外部 CLI 只有 **OpenCode、Codex、Gemini、Kimi** 四家（无 Claude Code）。模型覆盖输入（`model`）四家均透传；`skip_permissions` 当前默认为 `true`（子进程 `stdin` 为 `DEVNULL` 非交互执行，权限边界现状与收紧方案见提案 D）。
+- 当前注册的外部 CLI 只有 **OpenCode、Codex、Gemini、Kimi** 四家（无 Claude Code）。模型覆盖输入（`model`）四家均透传；`skip_permissions` 当前默认为 `true`（子进程 `stdin` 为 `DEVNULL` 非交互执行；工作区强约束与 macOS `sandbox-exec` 写沙箱等安全边界已按 D3+D1+G5 落地，见 §12.7 与 §5 下方 CLI 说明；D2 人工批准桥未做）。
 
 ## 6. 划词智能检索（已实现）
 
@@ -421,7 +423,7 @@ RAG 定位为知识问答的检索层；图谱可视化已实现，语义邻域�
 **对称与派生集合**：
 
 - `directed=False` 的对称类型（`SAME_AS` / `COMPARES_WITH` / `CONTRADICTS`）查询时双向展开（存储与去重由存储层处理；新增/修改以 `relation_types.py` 的 `SYMMETRIC_RELATION_TYPES` 为准）。
-- 常用派生集合（全部由 `relation_types.py` 导出，禁止在业务代码写死）：`RELATION_TYPE_CODES`、`RELATION_TYPE_LABELS`、`LLM_RELATION_TYPES`（8 类）、`SYMMETRIC_RELATION_TYPES`、`PENDING_RELATION_TYPES`（含 `CAUSES`）、`SHORTEST_PATH_RELATION_TYPES`、`CLOSURE_RELATION_TYPES`、`RAG_EVIDENCE_RELATION_TYPES`。新增类型规则：在方案收敛前保持 `RELATION_TYPES` 总量与既有集合单一事实源约束（提案 G1 讨论把总量收敛到真实 9 类或补写入口）。
+- 常用派生集合（全部由 `relation_types.py` 导出，禁止在业务代码写死）：`RELATION_TYPE_CODES`、`RELATION_TYPE_LABELS`、`LLM_RELATION_TYPES`（8 类）、`SYMMETRIC_RELATION_TYPES`、`PENDING_RELATION_TYPES`（含 `CAUSES`）、`SHORTEST_PATH_RELATION_TYPES`、`CLOSURE_RELATION_TYPES`、`RAG_EVIDENCE_RELATION_TYPES`。新增/调整类型规则：负责人已拍板 G1 保留 13 类、不改 `relation_types.py` 总量约束代码（不收敛 9 类、不补写代码入口），且所有类型集合仍从 `relation_types.py` 单一事实源导出；关系总量的后续变化由关系整合消化处理。
 
 **写入分级与校验（对应 `extractor.py` 实测逻辑）**：
 
@@ -511,7 +513,7 @@ Scan → Normalize → Parse → Semantic Extract → Resolve → Link
 
 **后续方向**：
 
-- 4 个 `manual` 关系类型的去留（收敛真实 9 类或补明确写入链）见提案 G1。
+- 4 个 `manual` 关系类型已拍板保留在 13 类枚举中（G1 不收敛 9 类、不改补写代码，见提案 G1 决策记录）；关系总量的后续变化交由关系整合消化处理。
 - Graph-RAG 更深一层的查询意图规划与多索引路由：现阶段按需组合已有向量/FTS、对象、关系与可选路径通道即可，不为“图谱完整”强建全连接图。
 
 ### 10.8.1 物化页面与门槛（与 `object_wiki.py` / `wiki.py` 对齐）

@@ -619,7 +619,7 @@ def answer_with_rag(
 
     native_meta: dict | None = {} if native_web else None
     try:
-        batcher = RagChatChunkBatcher(handler._send_response)
+        batcher = RagChatChunkBatcher(handler._send_response, hold_sentinel=True)
         try:
             if native_web:
                 answer = call_llm_raw_stream(

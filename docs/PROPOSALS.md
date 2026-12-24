@@ -324,7 +324,7 @@
     5. 返回给前端的 `answer` 与 `citations[].index` 已经同步替换，前端 `_linkifyCitationRefs` 与来源卡片无需改动即可一一对应；原生 DeepSeek `annotations` 插入的候选编号与本地手写跳号（如本地只写 `[2]`）也在此步统一压成连续 `1..K`。
   - 与配套 4 分节的配合：底部卡片按「笔记 / 网页 / 对象」分节时保留每条重编后的 `cite.index`（组内按首现顺序递增、跨组以角标数字对应正文，不强行改成每节各自 1..k 以免与正文 `[n]` 错位）。
 - 测试覆盖：编号互换防串号（`[2][1]` → `[1][2]`）、跳过未引候选连续化（`[3][1]` → `[1][2]`）、越界剔除、`O1` 保留、入参 dict 不变、追问同步映射/去旧号、哨兵内 `[n]` 不误拉来源、本地跳号 + 原生网页标注合并重编。
-### G3. 流式过程中追问哨兵 `SUGGESTIONS_JSON` 短暂裸奔
+### G3. 流式过程中追问哨兵 `SUGGESTIONS_JSON` 短暂裸奔（已采纳扣留并落地）
 
 - 现状：模型被要求在最后另起一行输出 `SUGGESTIONS_JSON:[...]`（`rag_assistant.yaml` 第 14 条）。后端 `RagChatChunkBatcher` 原样把所有 token 通过 `rag_chat_chunk` 推给前端 `_streamRawText` 实时渲染，直到 `rag_chat_done` 才由 `_strip_suggestions_sentinel` 剥掉哨兵。
 - 用户体感：回答正文刚出完，屏幕末尾会短暂闪现 `SUGGESTIONS_JSON:[{"...` 等机器 JSON 字符（最长可能上百字，尤其模型把 JSON 写长时），几十毫秒到几百毫秒后才被替换消失，看着像程序出错漏出了内部协议。
@@ -332,7 +332,7 @@
   - 在 `RagChatChunkBatcher` 或专门的回答流过滤器里增加「哨兵前缀识别与尾部扣留」：维护一个短 pending 缓冲，若当前未发出文本尾部是 `"SUGGESTIONS_JSON"` 的任意前缀（如 `\nSUG`、`SUGGESTIONS_JSON:` 或其后半截 JSON），先不立即发出这部分；一旦后续字符不匹配哨兵模式则立即把缓冲原样发出（正常正文几乎不受影响）；确认进入哨兵段后停止向 UI 转发，完整 JSON 仍收进最终字符串供 `_strip_suggestions_sentinel` 解析。
   - 注意与 prompt 中「正文中不得提及或解释该机制」配合：只匹配独立一行/换行后的哨兵起始，避免误伤正文讨论 `SUGGESTIONS` 的代码内容（用 `\nSUGGESTIONS_JSON:` 作为哨兵锚点最稳）。
   - 同时 `_answer_selection_lookup` 第一阶段快速解释的 prompt 目前不要求输出哨兵，只有第二阶段要求，扣留过滤器放在第二阶段链路即可，避免两段衔接处判断混乱。
-  - ~~附带建议：正则 `[^\]]*` 截断含 `]` 的追问~~ **已随提案 A 引用边界修复落地**：`chat_support._strip_suggestions_sentinel` 已改为行首锚定哨兵 + `json.JSONDecoder().raw_decode` 解析完整数组，追问含 `[1]` 不再截断丢建议。**本节剩余未做的只有上方「流式尾部扣留」一项**（正文出完后到 `rag_chat_done` 前屏幕末尾仍会短暂闪现 `SUGGESTIONS_JSON:[...]` 字符）。
+  - ~~附带建议：正则 `[^\]]*` 截断含 `]` 的追问~~ **已随提案 A 引用边界修复落地**：`chat_support._strip_suggestions_sentinel` 已改为行首锚定哨兵 + `json.JSONDecoder().raw_decode` 解析完整数组，追问含 `[1]` 不再截断丢建议。流式尾部扣留也已落地（`RagChatChunkBatcher(hold_sentinel=True)`，仅第二阶段 RAG 开启，默认 False 不影响旧调用）。
 
 ### G4. 标签规则的现状与体验改进
 
@@ -367,7 +367,7 @@
 **决策栏（提案 G）**
 - [ ] G1：选 R1（收敛真实 9 类）/ 选 R2 / 暂缓
 - [x] G2：引用对最终子集连续重编号 `[1..K]`（已采纳推荐并落地）
-- [ ] G3：加流式哨兵尾部扣留（`raw_decode` 修含 `]` 追问解析已完成，不在此项内）
+- [x] G3：流式哨兵尾部扣留 + `raw_decode` 修含 `]` 追问解析——两项均已落地
 - [ ] G4：标签选 T1（修冷启动 + 导入补全 + 可选编辑）/ 选 T2 / 另写规则：____
 - [x] G5：OpenCode 示例改真实路径/通用占位：同意（已改为运行时真实笔记路径 + 通用占位）
 - [ ] G6：链接 Inbox 选 L-A（清理死卡片、维持自动确认）/ 选 L-B（恢复批量链接卡进 Inbox）

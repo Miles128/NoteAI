@@ -394,3 +394,96 @@ def test_force_retry_bypasses_and_clears_cooldown(tmp_path, monkeypatch) -> None
     handler2._emit_rag_error("[冷却] test", cooldown=True)
     assert events[-1]["result"]["type"] == "rag_error"
     assert events[-1]["result"]["cooldown"] is True
+
+
+def test_sentinel_holdback_hides_sentinel_across_arbitrary_splits() -> None:
+    from sidecar.rag.chat_stream import RagChatChunkBatcher
+
+    full = '这是正文第一段。\n第二句[1]。\nSUGGESTIONS_JSON:["追问 [1] 细节", "再讲讲"]'
+    splits = [
+        list(full),
+        ["这是正文第一段。\n第二句[1]。\nSU", "GGESTIONS", '_JSON:["追问 [1] 细节", "再讲讲"]'],
+        ["这是正文第一段。\n第二句[1]。", "\nSUGGESTIONS_JSON:", '["a"]'],
+    ]
+    for tokens in splits:
+        sent: list[str] = []
+        b = RagChatChunkBatcher(
+            lambda r, _s=sent: _s.append(r["result"]["token"]),
+            flush_interval=60,
+            max_chars=10000,
+            hold_sentinel=True,
+        )
+        for t in tokens:
+            b.append(t)
+        b.flush()
+        assert "".join(sent) == "这是正文第一段。\n第二句[1]。", f"sentinel leaked or body lost: {''.join(sent)!r}"
+
+
+def test_sentinel_holdback_releases_false_prefix_and_timer_does_not_flush_holdback() -> None:
+    import time
+
+    from sidecar.rag.chat_stream import RagChatChunkBatcher
+
+    sent: list[str] = []
+    b = RagChatChunkBatcher(
+        lambda r: sent.append(r["result"]["token"]),
+        flush_interval=0.02,
+        max_chars=10000,
+        hold_sentinel=True,
+    )
+    b.append("正文\nSUG")
+    time.sleep(0.07)
+    assert "".join(sent) == "正文", f"timer must not flush partial sentinel prefix: {''.join(sent)!r}"
+
+    b.append("普通文字\nSUGGESTION")
+    b.append("S 单词也安全\n")
+    b.append("结尾")
+    b.append("\n")
+    b.flush()
+    assert "".join(sent) == "正文\nSUG普通文字\nSUGGESTIONS 单词也安全\n结尾\n"
+
+
+def test_answer_with_rag_stream_chunks_hide_sentinel_but_done_parses_suggestions(monkeypatch, tmp_path) -> None:
+    from types import SimpleNamespace
+
+    from sidecar.handlers.rag_handler import RagHandler
+
+    monkeypatch.setattr(config, "workspace_path", str(tmp_path), raising=False)
+    monkeypatch.setattr(config, "rag_web_search_enabled", False, raising=False)
+    events: list[dict] = []
+    handler = RagHandler(
+        SimpleNamespace(_ctx=SimpleNamespace(config=config, logger=None), _send_response=lambda r: events.append(r))
+    )
+    monkeypatch.setattr(
+        "sidecar.rag.retriever.retrieve",
+        lambda *_a, **_kw: {
+            "results": [
+                {
+                    "content": "原文",
+                    "file_path": "Notes/a.md",
+                    "file_name": "a.md",
+                    "source_type": "vector",
+                    "score": 0.9,
+                }
+            ],
+            "retrieval_debug": {},
+        },
+    )
+    tokens = ["正文结论", "[1]", "。", "\n", "SUGGESTIONS_", 'JSON:["后续 [1] 问题", "再展开"]']
+
+    def fake_stream(prompt, **kwargs):
+        cb = kwargs.get("chunk_callback")
+        for t in tokens:
+            cb(t)
+        return "".join(tokens)
+
+    monkeypatch.setattr("utils.llm_utils.call_llm_raw_stream", fake_stream)
+    result = handler._answer_with_rag({}, "问题", "")
+    assert result["success"] is True
+
+    streamed = "".join(e["result"]["token"] for e in events if e.get("result", {}).get("type") == "rag_chat_chunk")
+    assert streamed == "正文结论[1]。"
+    assert "SUGGESTIONS_JSON" not in streamed
+    done = next(e["result"] for e in events if e.get("result", {}).get("type") == "rag_chat_done")
+    assert done["answer"] == "正文结论[1]。"
+    assert done["suggestions"] == ["后续 [1] 问题", "再展开"]

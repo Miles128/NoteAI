@@ -7,10 +7,12 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import threading
+import time
 from pathlib import Path
 
-from prompts import BOOK_CHAPTER_PROMPT, BOOK_OUTLINE_PROMPT, BOOK_STYLE_PROMPT
+from prompts import BOOK_CHAPTER_PROMPT, BOOK_DEFAULT_STYLE_BIBLE, BOOK_OUTLINE_PROMPT, BOOK_STYLE_PROMPT
 from utils.atomic_write import atomic_write_text
 from utils.llm_utils import call_llm_raw
 from utils.logger import logger
@@ -245,13 +247,7 @@ def _default_style_bible(manifest: dict) -> str:
     title = manifest.get("title") or "本书"
     audience = manifest.get("audience") or "入门到进阶读者"
     style = manifest.get("style") or "教材体"
-    return (
-        f"《{title}》面向{audience}，采用{style}。\n"
-        "叙述使用第三人称、克制而清晰；术语首次出现时给出定义。\n"
-        "章节结构：问题引入 → 概念解释 → 方法/示例 → 小结。\n"
-        "引用格式：`[^1]: 素材相对路径 · 小节标题`，路径必须来自给定素材。\n"
-        "禁止编造来源，禁止大段复制素材原文。"
-    )
+    return BOOK_DEFAULT_STYLE_BIBLE.format(title=title, audience=audience, style=style)
 
 
 def _build_style_bible(manifest: dict, progress_cb=None) -> str:
@@ -448,7 +444,7 @@ def generate_book(
             return {"status": "paused", "generated": index, "failed_items": failures}
 
         existing = _existing_chapter(book_dir, entry["id"])
-        if existing and existing["content"].strip():
+        if entry.get("status") == "done" and existing and existing["content"].strip():
             entry["status"] = "done"
             prev_summary = _chapter_summary(existing["content"])
             progress = (index + 1) / total
@@ -529,27 +525,137 @@ def generate_chapter(workspace: str | Path, book_id: str, chapter_id: str, progr
             if existing:
                 prev_summary = _chapter_summary(existing["content"])
     write_state(book_dir, stage="writing", status="running", current_chapter=entry["id"])
-    body, refs, used_refs = _compose_chapter(workspace, manifest, entry, materials, style_bible, prev_summary)
-    _write_chapter(book_dir, manifest, entry, body, used_refs, refs)
+    workspace_path = Path(workspace)
+    backup_rel: str | None = None
+    try:
+        body, refs, used_refs = _compose_chapter(workspace, manifest, entry, materials, style_bible, prev_summary)
+        body_text = (body or "").strip()
+        if not body_text:
+            raise ValueError("模型未生成有效章节正文（正文为空），已保留原章节文件")
+
+        # 覆盖前把旧稿复制到 .noteai/book_backups（不进 books/，不污染素材与链接索引）
+        existing = _existing_chapter(book_dir, entry["id"])
+        if existing and Path(existing["path"]).is_file():
+            safe_cid = re.sub(r"[^a-zA-Z0-9_-]", "_", str(entry["id"])) or "chapter"
+            backup_dir = workspace_path / ".noteai" / "book_backups" / book_id
+            backup_dir.mkdir(parents=True, exist_ok=True)
+            backup_target = backup_dir / f"{safe_cid}-{time.time_ns()}.md"
+            shutil.copy2(str(existing["path"]), str(backup_target))
+            backup_rel = str(backup_target.relative_to(workspace_path))
+
+        # _write_chapter 内部走 atomic_write_text 原子替换；任何异常旧正文不被破坏
+        _write_chapter(book_dir, manifest, entry, body_text, used_refs, refs)
+    except Exception as exc:
+        entry["status"] = "failed"
+        manifest["toc"] = toc
+        _save_manifest(book_dir, manifest)
+        prev_failed = [f for f in (read_state(book_dir).get("failed_items") or []) if isinstance(f, dict)]
+        failures = [f for f in prev_failed if f.get("chapter_id") != entry["id"]]
+        failures.append({"chapter_id": entry["id"], "title": entry["title"], "message": str(exc)[:300]})
+        write_state(
+            book_dir,
+            stage="writing",
+            status="failed",
+            current_chapter=entry["id"],
+            failed_items=failures,
+        )
+        logger.warning("[books] 单章生成失败已保留原稿 %s/%s: %s", book_id, entry["id"], exc)
+        raise
+
     entry["status"] = "done"
     manifest["status"] = "review"
     manifest["toc"] = toc
     _save_manifest(book_dir, manifest)
-    write_state(book_dir, stage="writing", status="done", progress=1.0, current_chapter="")
+    prev_failed = [f for f in (read_state(book_dir).get("failed_items") or []) if isinstance(f, dict)]
+    remaining_failures = [f for f in prev_failed if f.get("chapter_id") != entry["id"]]
+    write_state(
+        book_dir,
+        stage="writing",
+        status="done" if not remaining_failures else "failed",
+        progress=1.0,
+        current_chapter="",
+        failed_items=remaining_failures,
+    )
     if progress_cb:
         progress_cb(1.0, f"章节已生成：{entry['title']}")
-    return {"status": "done", "chapter_id": chapter_id}
+    result: dict = {"status": "done", "chapter_id": chapter_id}
+    if backup_rel is not None:
+        result["backup_path"] = backup_rel
+    return result
+
+
+def _new_outline_id(old_ids: set[str], used_ids: set[str]) -> str:
+    seq = len(old_ids) + 1
+    while True:
+        candidate = f"c{seq:02d}"
+        if candidate not in old_ids and candidate not in used_ids:
+            return candidate
+        seq += 1
 
 
 def save_outline(workspace: str | Path, book_id: str, toc: list) -> list[dict]:
-    """保存人工修改后的大纲。"""
+    """保存人工修改后的大纲：保留已有章状态、同步新顺序/标题到章节 frontmatter、移除章移入备份。"""
+    from utils.text_utils import parse_frontmatter, write_frontmatter
+
     book_dir = _book_dir(workspace, book_id)
     manifest = _load_manifest(book_dir, book_dir.name)
     if not isinstance(toc, list) or not toc:
         raise ValueError("大纲不能为空")
-    normalized = _normalize_outline(toc, set(), int(manifest.get("target_words") or 30000), filter_refs=False)
+
+    old_toc = [e for e in (manifest.get("toc") or []) if isinstance(e, dict)]
+    old_by_id = {str(e.get("id")): e for e in old_toc if e.get("id")}
+    old_ids = set(old_by_id.keys())
+    used_ids: set[str] = set()
+
+    prepared: list[dict] = []
+    for raw in toc[:MAX_CHAPTERS]:
+        if not isinstance(raw, dict) or not str(raw.get("title") or "").strip():
+            continue
+        item = dict(raw)
+        raw_id = str(raw.get("id") or "").strip()
+        if not re.match(r"^[a-zA-Z0-9_-]{1,32}$", raw_id):
+            raw_id = ""
+        if raw_id and raw_id not in used_ids:
+            chosen_id = raw_id
+        else:
+            chosen_id = _new_outline_id(old_ids, used_ids)
+        item["id"] = chosen_id
+        used_ids.add(chosen_id)
+        prepared.append(item)
+
+    normalized = _normalize_outline(prepared, set(), int(manifest.get("target_words") or 30000), filter_refs=False)
     if not normalized:
         raise ValueError("大纲没有有效章节")
+
+    for entry in normalized:
+        old = old_by_id.get(entry["id"])
+        entry["status"] = str(old.get("status")) if old and old.get("status") else "pending"
+
+    workspace_path = Path(workspace)
+    # 同步已有章节文件 frontmatter 的 order / title，使 store._merge_toc 按新顺序呈现
+    for entry in normalized:
+        existing = _existing_chapter(book_dir, entry["id"])
+        if existing and Path(existing["path"]).is_file():
+            ch_path = Path(existing["path"])
+            text = ch_path.read_text(encoding="utf-8")
+            fm, fm_body = parse_frontmatter(text)
+            new_fm = dict(fm or {})
+            new_fm["order"] = int(entry["order"])
+            new_fm["title"] = entry["title"]
+            atomic_write_text(ch_path, write_frontmatter(new_fm, fm_body))
+
+    # 被移除章节的已写文件移入备份目录（不物理删除，也避免被 _merge_toc 当孤儿章拼回目录）
+    removed_ids = old_ids - {e["id"] for e in normalized}
+    for rid in sorted(removed_ids):
+        existing = _existing_chapter(book_dir, rid)
+        if existing and Path(existing["path"]).is_file():
+            src = Path(existing["path"])
+            safe_rid = re.sub(r"[^a-zA-Z0-9_-]", "_", rid) or "chapter"
+            backup_dir = workspace_path / ".noteai" / "book_backups" / book_id
+            backup_dir.mkdir(parents=True, exist_ok=True)
+            dest = backup_dir / f"removed-{safe_rid}-{time.time_ns()}-{src.name}"
+            shutil.move(str(src), str(dest))
+
     manifest["toc"] = normalized
     if manifest.get("status") not in ("generating", "review", "published"):
         manifest["status"] = "draft"

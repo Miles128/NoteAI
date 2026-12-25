@@ -186,7 +186,7 @@ function showSettings() {
         window.TreeModule.initTreeFileCountSetting();
     }
     if (window.SettingsModule && window.SettingsModule.switchSettingsTab) {
-        window.SettingsModule.switchSettingsTab('general');
+        window.SettingsModule.switchSettingsTab('model');
     }
 }
 

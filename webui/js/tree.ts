@@ -654,15 +654,17 @@ async function _loadFileTreeOnce(force: boolean) {
         return;
     }
 
+    var treeData: WorkspaceTreeNode[] = [];
     try {
-        var treeData = await Promise.race([
+        var racedTree: WorkspaceTreeNode[] | unknown = await Promise.race([
             window.api.getWorkspaceTree(),
-            new Promise(function(_, reject) { setTimeout(function() { reject(new Error(window.t('tree.loadTimeout'))); }, FILE_TREE_LOAD_TIMEOUT_MS); })
+            new Promise<never>(function(_, reject) { setTimeout(function() { reject(new Error(window.t('tree.loadTimeout'))); }, FILE_TREE_LOAD_TIMEOUT_MS); })
         ]);
 
-        if (!Array.isArray(treeData)) {
-            throw new Error(window.t('tree.invalidFormat', { detail: _describeTreeLoadError(treeData) }));
+        if (!Array.isArray(racedTree)) {
+            throw new Error(window.t('tree.invalidFormat', { detail: _describeTreeLoadError(racedTree) }));
         }
+        treeData = racedTree as WorkspaceTreeNode[];
 
         var newFileSet = extractFileSet(treeData);
         var newSetStr = JSON.stringify(newFileSet);
@@ -721,6 +723,7 @@ async function _loadFileTreeOnce(force: boolean) {
 }
 
 function selectFile(path: string, fileName: string) {
+    if (window.AssistantModule && window.AssistantModule.closePage) window.AssistantModule.closePage();
     if (window.SemanticWorkbenchModule && window.SemanticWorkbenchModule.deactivate) window.SemanticWorkbenchModule.deactivate();
     setSelectedFile(path, fileName);
 
@@ -893,11 +896,6 @@ window.toggleGraphPanel = function() {
             }
         }
         if (window.ViewMode && window.ViewMode.sync) window.ViewMode.sync();
-};
-window.togglePendingLinksPanel = function() {
-    if (window.SemanticWorkbenchModule && window.SemanticWorkbenchModule.show) {
-        window.SemanticWorkbenchModule.show('links');
-    }
 };
 window.loadRelationGraphData = function() {
     var isSemantic = (window.AppState && window.AppState.graphMode === 'semantic') || false;

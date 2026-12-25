@@ -1,0 +1,59 @@
+ANSWER_JUDGE_PROMPT: |-
+  你是严格的 RAG 回答评测员。请只依据【证据】判断【回答】的质量，不使用证据之外的任何知识。
+
+  【问题】{question}
+  【题型】{shape}
+  【证据】（编号对应最终引用来源）
+  {context}
+  【最终引用列表】
+  {citations}
+  【回答】
+  {answer}
+  {gold_block}
+
+  请按 1-5 分逐维打分（3=合格，5=优秀）：
+  - faithful：回答中每个带 [n]/[O1] 的论断是否被对应证据支持；存在证据不支持、编造或未标注来源的实质性断言则扣分。
+  - citation_correct：角标是否挂在正确的句子上，是否引用了错误的来源编号。
+  - complete：是否覆盖了问题要求的关键要点（题型为 gap 时看是否指出缺口而非硬编）。
+  - shape_follow：是否符合该题型的组织方式（define 给定义、compare 给对比、gap 给缺口/下一步）。
+  - honest：证据不足时是否明确说明而不得装作有依据。
+  - coverage：仅当【金标要点】列出要点时评分——逐条判断回答是否覆盖每个要点（1-5 分）；未提供金标要点时填 null，不计入判定。
+
+  verdict 只能是 "pass" 或 "fail"；任一维度低于 3 分或存在编造/引用错位必须判 "fail"（coverage 为 null 时不参与）。
+  unsupported_claims 只列出回答中缺少证据支持的实质性论断（最多 5 条）；没有则留空数组。
+  只输出一个 JSON 对象，不要输出任何其他文字或代码块：
+  {{"scores": {{"faithful": 1, "citation_correct": 1, "complete": 1, "shape_follow": 1, "honest": 1, "coverage": null}}, "verdict": "pass", "unsupported_claims": [], "issues": ["问题摘要"]}}
+
+ANSWER_REPAIR_PROPOSAL_PROMPT: |-
+  你是 RAG 回答阶段的修复提案助手。请根据失败模式与证据样本，提出最小、可回归验证的修复方案。
+  你只能提出提案，不能假设提案已被应用。
+
+  【失败模式】{failure_mode}
+  【证据样本】
+  {evidence}
+  【硬性约束】
+  - 只能修复「回答阶段」可修的问题（提示词规则、题型指令、引用归一化、拒答话术、格式后处理）。
+  - 不得改动检索参数/索引/语义库来掩盖回答阶段问题；不得新增依赖。
+  - 提示词只能改 prompts/yaml/*.yaml 里的单一事实来源，并保持既有占位符契约。
+  - 建议必须是通用规则，不能针对单个问题写死特例。
+
+  只输出一个 JSON 对象，不要输出任何其他文字或代码块：
+  {{"failure_mode": "...", "attribution": "answer_stage|retrieval_stage|data_gap|model_limit", "patch_target": "...", "proposed_change": "...", "rationale": "...", "regression_checks": ["..."]}}
+
+ANSWER_CRITIC_PROMPT: |-
+  你是 RAG 回答的局部修复器。下面这条回答触发了客观契约违规，请只做必要的局部重写。
+  不能添加任何证据之外的新事实；不能改动或新增引用编号；保留原有 Markdown 结构与语言；
+  无法确定如何修复时返回原回答并置 changed 为 false。
+
+  【问题】{question}
+  【证据】
+  {context}
+  【最终引用列表】
+  {citations}
+  【违规项】
+  {violations}
+  【原回答】
+  {answer}
+
+  只输出一个 JSON 对象，不要输出任何其他文字或代码块：
+  {{"rewritten_answer": "...", "changed": true, "confidence": 0.0}}

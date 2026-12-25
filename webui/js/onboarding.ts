@@ -22,7 +22,7 @@ var PROVIDER_PRESETS = [
         id: 'deepseek',
         label: 'DeepSeek',
         apiBase: 'https://api.deepseek.com',
-        modelName: 'deepseek-chat',
+        modelName: 'deepseek-flash',
         keyPlaceholder: 'sk-...'
     },
     {
@@ -256,22 +256,28 @@ async function _chooseWorkspace() {
 
 function renderStep1(container: any) {
     container.appendChild(el('div', 'onb-desc',
-        '配置一个大模型 API Key（本地加密存储）。也可以先用 Ollama 本地模型，或稍后在设置中补充。'));
+        '配置一个大模型 API Key（默认 DeepSeek deepseek-flash，保存在本机应用数据目录）。也可以先用 Ollama 本地模型，或稍后在设置中补充。'));
 
     var presets = el('div', 'onb-presets');
     PROVIDER_PRESETS.forEach(function(p) {
         var b = btn('onb-preset-btn', p.label, function() { _applyPreset(p, presets); });
         b.setAttribute('data-preset', p.id);
+        if (p.id === 'deepseek') b.classList.add('active');
         presets.appendChild(b);
     });
     container.appendChild(presets);
 
     var fKey = _field('API Key', 'onb-api-key', 'password', 'sk-...');
     var fBase = _field('API Base', 'onb-api-base', 'text', 'https://api.deepseek.com');
-    var fModel = _field('模型名称', 'onb-model-name', 'text', 'deepseek-chat');
+    var fModel = _field('模型名称', 'onb-model-name', 'text', 'deepseek-flash');
     container.appendChild(fKey);
     container.appendChild(fBase);
     container.appendChild(fModel);
+
+    var defaultBaseEl = document.getElementById('onb-api-base') as HTMLInputElement | null;
+    var defaultModelEl = document.getElementById('onb-model-name') as HTMLInputElement | null;
+    if (defaultBaseEl) defaultBaseEl.value = 'https://api.deepseek.com';
+    if (defaultModelEl) defaultModelEl.value = 'deepseek-flash';
 
     var status = el('div', 'onb-status info', '');
     container.appendChild(status);
@@ -283,7 +289,7 @@ function renderStep1(container: any) {
     row.appendChild(saveBtn);
     container.appendChild(row);
 
-    container.appendChild(_footer('凭据仅保存在本地加密存储中', '', null, true, false));
+    container.appendChild(_footer('凭据仅保存在本机应用数据目录（0600 权限文件保护）', '', null, true, false));
     state._apiSaveBtn = saveBtn;
     state._apiStatus = status;
 
@@ -334,8 +340,8 @@ function _readApiForm() {
     };
     return {
         api_key: v('onb-api-key'),
-        api_base: v('onb-api-base') || 'https://api.openai.com/v1',
-        model_name: v('onb-model-name') || 'gpt-4'
+        api_base: v('onb-api-base') || 'https://api.deepseek.com',
+        model_name: v('onb-model-name') || 'deepseek-flash'
     };
 }
 

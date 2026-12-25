@@ -21,7 +21,7 @@ from sidecar.rag.rag_config import (
 from sidecar.rag.rag_config import (
     top_k as rag_top_k,
 )
-from sidecar.rag.retrieval_policy import limit_unique_sources, select_dynamic_top_k
+from sidecar.rag.retrieval_policy import limit_unique_sources, make_cache_key, mmr_select, select_dynamic_top_k
 from utils.error_handler import log_exception
 from utils.logger import logger
 from utils.ttl_cache import TTLCache
@@ -59,11 +59,21 @@ def _get_reranker():
     return get_reranker()
 
 
-def _cache_key(query: str, topics, tags, current_file: str = "", doc_kinds: list[str] | None = None) -> str:
-    from ragkit.cache import make_cache_key
-
+def _cache_key(
+    query: str,
+    topics,
+    tags,
+    current_file: str = "",
+    doc_kinds: list[str] | None = None,
+    include_qa_archive: bool = False,
+    workspaces: list[str] | None = None,
+) -> str:
+    if workspaces:
+        workspace_key = "|".join(sorted(workspaces))
+    else:
+        workspace_key = config.workspace_path or ""
     key = make_cache_key(
-        config.workspace_path or "",
+        workspace_key,
         query,
         sorted(topics or []),
         sorted(tags or []),
@@ -74,16 +84,34 @@ def _cache_key(query: str, topics, tags, current_file: str = "", doc_kinds: list
     # 否则切换后 5 分钟内仍命中旧结果。
     mode = lightrag_mode()
     key = key if mode == "off" else f"{key}::lr={mode}"
-    return key if not graph_expand_enabled() else f"{key}::gx=1"
+    base = key if not graph_expand_enabled() else f"{key}::gx=1"
+    return f"{base}::qa=1" if include_qa_archive else base
 
 
-def _get_cached(query: str, topics, tags, current_file: str = "", doc_kinds: list[str] | None = None):
-    key = _cache_key(query, topics, tags, current_file, doc_kinds)
+def _get_cached(
+    query: str,
+    topics,
+    tags,
+    current_file: str = "",
+    doc_kinds: list[str] | None = None,
+    include_qa_archive: bool = False,
+    workspaces: list[str] | None = None,
+):
+    key = _cache_key(query, topics, tags, current_file, doc_kinds, include_qa_archive, workspaces)
     return _query_cache.get(key)
 
 
-def _set_cached(query: str, topics, tags, current_file: str, value, doc_kinds: list[str] | None = None):
-    key = _cache_key(query, topics, tags, current_file, doc_kinds)
+def _set_cached(
+    query: str,
+    topics,
+    tags,
+    current_file: str,
+    value,
+    doc_kinds: list[str] | None = None,
+    include_qa_archive: bool = False,
+    workspaces: list[str] | None = None,
+):
+    key = _cache_key(query, topics, tags, current_file, doc_kinds, include_qa_archive, workspaces)
     _query_cache.set(key, value)
 
 
@@ -94,64 +122,60 @@ def _matches_doc_kinds(item: dict, doc_kinds: list[str] | None) -> bool:
     return kind in doc_kinds
 
 
-def retrieve(
+def _normalize_workspaces(workspaces: list[str] | None) -> list[str]:
+    from sidecar.rag.knowledge_scope import normalize_workspace_path, resolve_rag_workspaces
+
+    if workspaces is None:
+        return resolve_rag_workspaces()
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in workspaces:
+        norm = normalize_workspace_path(raw)
+        if norm and norm not in seen:
+            seen.add(norm)
+            out.append(norm)
+    return out
+
+
+def _tag_workspace(item: dict, workspace: str) -> dict:
+    row = dict(item)
+    row["workspace"] = workspace
+    return row
+
+
+def _mark_degraded(debug: dict[str, Any], channel: str) -> None:
+    degraded = debug.setdefault("degraded", [])
+    if channel not in degraded:
+        degraded.append(channel)
+
+
+def _retrieve_candidates_for_workspace(
+    workspace: str,
     query: str,
-    topics: list | None = None,
-    tags: list | None = None,
-    current_file: str = "",
-    progress_callback=None,
-    doc_kinds: list[str] | None = None,
-) -> dict[str, Any]:
-    """Run the hybrid retrieval pipeline.
-
-    Returns {"results": [...chunks...], "retrieval_debug": {...}} so callers
-    can inspect the pipeline while still getting the chunk list directly.
-    """
-    workspace = config.workspace_path
-    debug: dict[str, Any] = {
-        "hyde_enabled": False,
-        "hyde_query": None,
-        "raw_hits": 0,
-        "mmr_kept": 0,
-        "final": 0,
-        "cached": False,
-        "lightrag_added": 0,
-        "graph_expand_added": 0,
-        "graph_expand_enabled": graph_expand_enabled(),
-        "degraded": [],
-    }
-    if not workspace:
-        return {"results": [], "retrieval_debug": debug}
-
-    cached = _get_cached(query, topics, tags, current_file, doc_kinds)
-    if cached is not None:
-        cached_results, cached_debug = cached
-        if isinstance(cached_debug, dict) and cached_debug:
-            debug = dict(cached_debug)
-        else:
-            # Cache entry predates debug capture: pipeline stats unavailable.
-            debug["legacy_cache"] = True
-        debug["cached"] = True
-        return {"results": cached_results, "retrieval_debug": debug}
-
-    from sidecar.rag.embedder import encode_query
-    from sidecar.rag.index import filter_usable_chunks, hybrid_search
-
-    query_emb = encode_query(query)
-    if not query_emb.get("dense_vec"):
-        return {"results": [], "retrieval_debug": debug}
-
-    configured_top_k = rag_top_k()
-    candidate_k = min(max(configured_top_k * 3, 12), 24)
+    query_dense: list[float],
+    *,
+    topics,
+    tags,
+    current_file: str,
+    candidate_k: int,
+    configured_top_k: int,
+    include_qa_archive: bool,
+    progress_callback,
+    debug: dict[str, Any],
+) -> list[dict]:
+    """Run recall channels for a single workspace and return tagged candidates."""
+    from sidecar.rag.index import hybrid_search
+    from sidecar.rag.qa_archive import filter_qa_archive
 
     results = hybrid_search(
         workspace,
-        query_dense=query_emb["dense_vec"],
+        query_dense=query_dense,
         query_text=query,
         top_k=candidate_k,
         topics=topics,
         tags=tags,
     )
+    results = filter_qa_archive(results, include_qa_archive=include_qa_archive)
 
     # The open note is not privileged evidence.  Retrieve its best chunks with
     # the same query vector, then let normal ranking/MMR/reranking decide
@@ -159,7 +183,7 @@ def retrieve(
     if current_file:
         current_hits = hybrid_search(
             workspace,
-            query_dense=query_emb["dense_vec"],
+            query_dense=query_dense,
             query_text="",
             top_k=3,
             file_paths=[current_file],
@@ -183,11 +207,11 @@ def retrieve(
         try:
             extra = _lightrag_recall_items(query, workspace, configured_top_k)
             results, lightrag_added = _merge_extra_recall(results, extra, candidate_k)
-            debug["lightrag_added"] = lightrag_added
+            debug["lightrag_added"] = int(debug.get("lightrag_added") or 0) + lightrag_added
             debug["lightrag_status"] = "ok"
         except Exception as e:
             debug["lightrag_status"] = "error"
-            debug.setdefault("degraded", []).append("lightrag")
+            _mark_degraded(debug, "lightrag")
             degrade_stats.record("lightrag", e)
             log_exception("[rag/retriever] LightRAG recall failed", e, level="debug", logger=logger)
 
@@ -195,20 +219,21 @@ def retrieve(
     # 与 LightRAG 一样只补候选，排序仍交给 MMR / 精排 / 动态 top_k。
     if graph_expand_enabled():
         try:
-            extra = _graph_expand_items(query, workspace, query_emb["dense_vec"], results)
+            extra = _graph_expand_items(query, workspace, query_dense, results)
             results, graph_added = _merge_extra_recall(results, extra, candidate_k)
-            debug["graph_expand_added"] = graph_added
+            debug["graph_expand_added"] = int(debug.get("graph_expand_added") or 0) + graph_added
             debug["graph_expand_status"] = "ok"
         except Exception as e:
             debug["graph_expand_status"] = "error"
-            debug.setdefault("degraded", []).append("graph_expand")
+            _mark_degraded(debug, "graph_expand")
             degrade_stats.record("graph_expand", e)
             log_exception("[rag/retriever] graph expand failed", e, level="debug", logger=logger)
 
     # HyDE only if enabled and the original search is weak, avoiding a mandatory LLM call.
     if hyde_enabled() and (not results or results[0].get("score", 0) < hyde_threshold()):
         debug["hyde_enabled"] = True
-        debug["hyde_query"] = query
+        if not debug.get("hyde_query"):
+            debug["hyde_query"] = query
         try:
             hyde_results = _hyde_search(workspace, query, topics, tags, candidate_k, progress_callback)
             if hyde_results:
@@ -222,37 +247,185 @@ def retrieve(
             debug["hyde_status"] = "ok"
         except Exception as e:
             debug["hyde_status"] = "error"
-            debug.setdefault("degraded", []).append("hyde")
+            _mark_degraded(debug, "hyde")
             degrade_stats.record("hyde", e)
             log_exception("[rag/retriever] HyDE search failed", e, level="debug", logger=logger)
 
+    results = filter_qa_archive(results, include_qa_archive=include_qa_archive)
     if len(results) > _MMR_CANDIDATE_CAP:
         results = results[:_MMR_CANDIDATE_CAP]
+    return [_tag_workspace(item, workspace) for item in results if isinstance(item, dict)]
 
-    debug["raw_hits"] = len(results)
 
-    dynamic_top_k = select_dynamic_top_k(query, results)
-    if len(results) >= 2:
-        results = _mmr_dedup(results, top_k=dynamic_top_k)
+def _select_with_kb_fairness(results: list[dict], limit: int, active_workspace: str) -> list[dict]:
+    """Reserve at least one slot per contributing knowledge base, then fill by rank."""
+    if limit <= 0:
+        return []
+    if len(results) <= limit:
+        return results[:limit]
+    order: list[str] = []
+    first_by_ws: dict[str, int] = {}
+    for idx, row in enumerate(results):
+        ws = str(row.get("workspace") or active_workspace)
+        if ws not in first_by_ws:
+            first_by_ws[ws] = idx
+            order.append(ws)
+    if len(order) <= 1:
+        return results[:limit]
+    chosen: set[int] = set()
+    for ws in order:
+        if len(chosen) >= limit:
+            break
+        chosen.add(first_by_ws[ws])
+    for idx in range(len(results)):
+        if len(chosen) >= limit:
+            break
+        chosen.add(idx)
+    return [results[i] for i in sorted(chosen)][:limit]
 
-    debug["mmr_kept"] = len(results)
 
-    if len(results) >= 2 and rerank_enabled():
-        results = _rerank(query, results[:_RERANK_CANDIDATE_CAP], top_k=dynamic_top_k)
-        dynamic_top_k = select_dynamic_top_k(query, results)
+def retrieve(
+    query: str,
+    topics: list | None = None,
+    tags: list | None = None,
+    current_file: str = "",
+    progress_callback=None,
+    doc_kinds: list[str] | None = None,
+    include_qa_archive: bool = False,
+    workspaces: list[str] | None = None,
+) -> dict[str, Any]:
+    """Run the hybrid retrieval pipeline across the active + extra knowledge bases."""
+    workspace_list = _normalize_workspaces(workspaces)
+    debug: dict[str, Any] = {
+        "hyde_enabled": False,
+        "hyde_query": None,
+        "raw_hits": 0,
+        "mmr_kept": 0,
+        "final": 0,
+        "cached": False,
+        "lightrag_added": 0,
+        "graph_expand_added": 0,
+        "graph_expand_enabled": graph_expand_enabled(),
+        "workspaces": list(workspace_list),
+        "degraded": [],
+    }
+    if not workspace_list:
+        return {"results": [], "retrieval_debug": debug}
 
-    results = filter_usable_chunks(results)[:dynamic_top_k]
-    results = [item for item in results if _matches_doc_kinds(item, doc_kinds)]
+    from sidecar.rag.qa_archive import filter_qa_archive
+
+    cached = _get_cached(query, topics, tags, current_file, doc_kinds, include_qa_archive, workspace_list)
+    if cached is not None:
+        cached_results, cached_debug = cached
+        if isinstance(cached_debug, dict) and cached_debug:
+            debug = dict(cached_debug)
+        else:
+            # Cache entry predates debug capture: pipeline stats unavailable.
+            debug["legacy_cache"] = True
+        debug["cached"] = True
+        return {"results": cached_results, "retrieval_debug": debug}
+
+    from sidecar.rag.embedder import encode_query
+    from sidecar.rag.index import filter_usable_chunks, index_exists
+
+    query_emb = encode_query(query)
+    if not query_emb.get("dense_vec"):
+        return {"results": [], "retrieval_debug": debug}
+
+    configured_top_k = rag_top_k()
+    candidate_k = min(max(configured_top_k * 3, 12), 24)
+    active_workspace = workspace_list[0]
+
+    per_workspace: dict[str, list[dict]] = {}
+    skipped: list[str] = []
+    for ws in workspace_list:
+        is_extra = ws != active_workspace
+        if is_extra and not index_exists(ws):
+            # Extra knowledge bases are read-only and may be added before their index exists.
+            skipped.append(ws)
+            per_workspace[ws] = []
+            continue
+        try:
+            per_workspace[ws] = _retrieve_candidates_for_workspace(
+                ws,
+                query,
+                query_emb["dense_vec"],
+                topics=topics,
+                tags=tags,
+                current_file=current_file if ws == active_workspace else "",
+                candidate_k=candidate_k,
+                configured_top_k=configured_top_k,
+                include_qa_archive=include_qa_archive,
+                progress_callback=progress_callback,
+                debug=debug,
+            )
+        except Exception as e:
+            if not is_extra:
+                raise
+            _mark_degraded(debug, "index_query")
+            degrade_stats.record("index_query", e)
+            log_exception(f"[rag/retriever] extra workspace retrieval failed: {ws}", e, level="warning", logger=logger)
+            per_workspace[ws] = []
+
+    debug["kb_hits"] = {ws: len(rows) for ws, rows in per_workspace.items()}
+    if skipped:
+        debug["skipped_workspaces"] = skipped
+    debug["raw_hits"] = sum(len(rows) for rows in per_workspace.values())
+    dynamic_top_k = select_dynamic_top_k(query, [row for ws in workspace_list for row in per_workspace.get(ws, [])])
+
+    kept: list[dict] = []
+    for ws in workspace_list:
+        rows = per_workspace.get(ws, [])
+        if len(rows) >= 2:
+            rows = _mmr_dedup(rows, top_k=dynamic_top_k)
+        kept.extend(rows)
+    if len(workspace_list) > 1 and len(kept) >= 2:
+        kept.sort(key=lambda x: x.get("score", 0), reverse=True)
+    debug["mmr_kept"] = len(kept)
+
+    if len(kept) >= 2 and rerank_enabled():
+        rerank_cap = _RERANK_CANDIDATE_CAP * max(1, len(workspace_list))
+        rerank_pool = kept[:rerank_cap]
+        kept = _rerank(query, rerank_pool, top_k=len(rerank_pool))
+
+    kept = filter_usable_chunks(kept)
+    kept = [item for item in kept if _matches_doc_kinds(item, doc_kinds)]
+    contributing = {str(row.get("workspace") or active_workspace) for row in kept}
+    final_limit = max(dynamic_top_k, len(contributing))
+    selected = _select_with_kb_fairness(kept, final_limit, active_workspace)
 
     from sidecar.rag.context_expand import expand_retrieval_context
 
-    expanded = expand_retrieval_context(results, topics=topics, workspace=workspace)
+    selected_by_ws: dict[str, list[dict]] = {}
+    ws_order: list[str] = []
+    for row in selected:
+        ws = str(row.get("workspace") or active_workspace)
+        if ws not in selected_by_ws:
+            selected_by_ws[ws] = []
+            ws_order.append(ws)
+        selected_by_ws[ws].append(row)
+
+    expanded: list[dict] = []
+    for ws in ws_order:
+        rows = selected_by_ws[ws]
+        ws_expanded = expand_retrieval_context(rows, topics=topics, workspace=ws)
+        expanded.extend(_tag_workspace(item, ws) for item in ws_expanded if isinstance(item, dict))
     expanded = [item for item in expanded if _matches_doc_kinds(item, doc_kinds)]
     expanded = filter_usable_chunks(expanded)
-    expanded = limit_unique_sources(expanded, dynamic_top_k)
+    expanded = filter_qa_archive(expanded, include_qa_archive=include_qa_archive)
+    expanded = limit_unique_sources(expanded, final_limit)
 
     debug["final"] = len(expanded)
-    _set_cached(query, topics, tags, current_file, (expanded, debug), doc_kinds)
+    _set_cached(
+        query,
+        topics,
+        tags,
+        current_file,
+        (expanded, debug),
+        doc_kinds,
+        include_qa_archive,
+        workspace_list,
+    )
     return {"results": expanded, "retrieval_debug": debug}
 
 
@@ -332,12 +505,10 @@ def _merge_extra_recall(results: list, extra: list | None, candidate_k: int) -> 
 
 
 def _mmr_dedup(results: list, top_k: int = 5, lambda_param: float = 0.5) -> list:
-    """MMR 去重：有 dense_vec 用余弦，缺向量时由 ragkit 退化为词集合 Jaccard。"""
+    """MMR 去重：有 dense_vec 用余弦，缺向量时退化为本地词集合 Jaccard。"""
     if len(results) <= top_k:
         return results
     try:
-        from ragkit.mmr import mmr_select
-
         return mmr_select(
             results,
             top_k,

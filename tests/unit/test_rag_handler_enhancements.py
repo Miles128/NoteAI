@@ -1,9 +1,11 @@
 """单元测试：rag_handler 的 P4/P9 增强（哨兵剥离、主题锚定、模板追问、流式攒批）。"""
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
 from sidecar.handlers.rag_handler import RagHandler
 
 from config import config
@@ -13,36 +15,30 @@ from config import config
 # ---------------------------------------------------------------------------
 
 
-def test_strip_sentinel_parses_suggestions():
-    answer = '这是回答正文。\nSUGGESTIONS_JSON:["再讲讲细节", "有例子吗"]'
+@pytest.mark.parametrize(
+    ("answer", "expected_body", "expected_suggestions"),
+    [
+        (
+            '这是回答正文。\nSUGGESTIONS_JSON:["再讲讲细节", "有例子吗"]',
+            "这是回答正文。",
+            ["再讲讲细节", "有例子吗"],
+        ),
+        ("正文\nSUGGESTIONS_JSON:[]", "正文", []),
+        ("只有正文", "只有正文", []),
+        ("正文\nSUGGESTIONS_JSON:[not json]", "正文", []),
+        ('正文\nSUGGESTIONS_JSON:["a","b","c","d"]', "正文", ["a", "b", "c"]),
+        (
+            '正文\nSUGGESTIONS_JSON:["来源 [1] 讲了什么？","对比 [A] 与 [B]"]',
+            "正文",
+            ["来源 [1] 讲了什么？", "对比 [A] 与 [B]"],
+        ),
+    ],
+)
+def test_strip_suggestions_sentinel(answer: str, expected_body: str, expected_suggestions: list[str]) -> None:
     body, suggestions = RagHandler._strip_suggestions_sentinel(answer)
-    assert "这是回答正文" in body
+    assert body.strip() == expected_body
     assert "SUGGESTIONS_JSON" not in body
-    assert suggestions == ["再讲讲细节", "有例子吗"]
-
-
-def test_strip_sentinel_empty_array():
-    body, suggestions = RagHandler._strip_suggestions_sentinel("正文\nSUGGESTIONS_JSON:[]")
-    assert body == "正文"
-    assert suggestions == []
-
-
-def test_strip_sentinel_missing_returns_unchanged():
-    body, suggestions = RagHandler._strip_suggestions_sentinel("只有正文")
-    assert body == "只有正文"
-    assert suggestions == []
-
-
-def test_strip_sentinel_invalid_json_is_dropped():
-    body, suggestions = RagHandler._strip_suggestions_sentinel("正文\nSUGGESTIONS_JSON:[not json]")
-    assert body == "正文"
-    assert suggestions == []
-
-
-def test_strip_sentinel_caps_at_three():
-    body, suggestions = RagHandler._strip_suggestions_sentinel('正文\nSUGGESTIONS_JSON:["a","b","c","d"]')
-    assert body == "正文"
-    assert suggestions == ["a", "b", "c"]
+    assert suggestions == expected_suggestions
 
 
 # ---------------------------------------------------------------------------
@@ -108,7 +104,7 @@ def test_answer_with_rag_pipeline_injects_anchors(tmp_path, monkeypatch):
 
     captured: dict = {}
 
-    def fake_retrieve(query, topics=None, tags=None, current_file=""):
+    def fake_retrieve(query, topics=None, tags=None, current_file="", **_kwargs):
         captured["query"] = query
         return {"results": [], "retrieval_debug": {}}
 
@@ -291,3 +287,203 @@ def test_chat_gate_cleans_up_idle_entries():
         assert "session-tmp" not in RagHandler._session_gates
     with RagHandler._session_gates_guard:
         RagHandler._session_gates.clear()
+
+
+def _setup_cooldown_env(tmp_path, monkeypatch):
+    ws = tmp_path / "ws"
+    ws.mkdir(exist_ok=True)
+    monkeypatch.setattr(config, "workspace_path", str(ws), raising=False)
+    monkeypatch.setattr(config, "api_key", "sk-cooldown-secret-123", raising=False)
+    monkeypatch.setattr(config, "api_base", "https://api.deepseek.com", raising=False)
+    monkeypatch.setattr(config, "model_name", "deepseek-flash", raising=False)
+    monkeypatch.setattr(config, "rag_error_cooldown_seconds", 180, raising=False)
+    RagHandler._clear_error_reset()
+    return ws
+
+
+def test_cooldown_only_for_auth_quota_and_60s_expiry(tmp_path, monkeypatch) -> None:
+    import json as _json
+    import time
+
+    ws = _setup_cooldown_env(tmp_path, monkeypatch)
+
+    for msg in (
+        "LLM错误: Connection reset by peer",
+        "LLM调用失败: Read timed out",
+        "检索失败: zvec collection lock busy",
+        "LLM错误: Error code: 503 Service Unavailable",
+        "LLM错误: 429 rate limit exceeded, retry later",
+        "Error code: 1401 or timeout 4010ms",
+    ):
+        RagHandler._record_error(msg)
+        _msg, active = RagHandler._check_error_reset()
+        assert active is False, f"non-auth error must not lock cooldown: {msg}"
+
+    for msg in (
+        "LLM错误: Error code: 401 - Invalid API key",
+        "LLM错误: Error code: 403 - Forbidden",
+        "LLM错误: insufficient_quota, please top up",
+        "API 错误：余额不足",
+    ):
+        RagHandler._clear_error_reset()
+        RagHandler._record_error(msg)
+        got_msg, active = RagHandler._check_error_reset()
+        assert active is True, f"auth/quota error should cool down: {msg}"
+        assert got_msg
+
+        state_path = Path(config.workspace_path) / ".noteai" / "rag_index" / "error_state.json"
+        raw = state_path.read_text(encoding="utf-8")
+        assert "sk-cooldown-secret-123" not in raw
+        data = _json.loads(raw)
+        assert data.get("fp") or data.get("fingerprint")
+        data["ts"] = time.time() - 61
+        state_path.write_text(_json.dumps(data), encoding="utf-8")
+        _m, still_active = RagHandler._check_error_reset()
+        assert still_active is False, "auth cooldown must expire after 60s even if legacy config says 180s"
+
+
+def test_cooldown_invalidated_on_key_base_or_model_change(tmp_path, monkeypatch) -> None:
+    _setup_cooldown_env(tmp_path, monkeypatch)
+
+    for field, new_value in (
+        ("api_key", "sk-rotated-key-999"),
+        ("api_base", "https://api.openai.com/v1"),
+        ("model_name", "other-model"),
+    ):
+        monkeypatch.setattr(config, "api_key", "sk-original-key", raising=False)
+        monkeypatch.setattr(config, "api_base", "https://api.deepseek.com", raising=False)
+        monkeypatch.setattr(config, "model_name", "deepseek-flash", raising=False)
+        RagHandler._clear_error_reset()
+        RagHandler._record_error("401 invalid_api_key")
+        assert RagHandler._check_error_reset()[1] is True
+
+        monkeypatch.setattr(config, field, new_value, raising=False)
+        assert RagHandler._check_error_reset()[1] is False, f"changing {field} must invalidate cooldown"
+
+
+def test_force_retry_bypasses_and_clears_cooldown(tmp_path, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    _setup_cooldown_env(tmp_path, monkeypatch)
+    monkeypatch.setattr("sidecar.rag.model_preload.ModelWarmupManager.ensure_preload", lambda: None)
+    RagHandler._record_error("401 unauthorized")
+
+    handler = RagHandler(
+        SimpleNamespace(_ctx=SimpleNamespace(config=config, logger=None), _send_response=lambda _r: None)
+    )
+    normal = handler._do_rag_chat_inner({"question": "测试问题"})
+    assert normal["success"] is False and normal.get("cooldown") is True
+    assert normal["message"].startswith("[冷却]")
+
+    monkeypatch.setattr("utils.llm_utils.check_api_config", lambda: (True, ""))
+    called: list[str] = []
+    monkeypatch.setattr(
+        handler,
+        "_answer_with_rag",
+        lambda _p, q, _h, **_kw: called.append(q) or {"success": True, "answer": "恢复回答"},
+    )
+    forced = handler._do_rag_chat_inner({"question": "测试问题", "force_retry": True})
+    assert forced["success"] is True
+    assert called == ["测试问题"]
+    assert RagHandler._check_error_reset()[1] is False
+
+    events: list = []
+    handler2 = RagHandler(
+        SimpleNamespace(_ctx=SimpleNamespace(config=config, logger=None), _send_response=lambda r: events.append(r))
+    )
+    handler2._emit_rag_error("[冷却] test", cooldown=True)
+    assert events[-1]["result"]["type"] == "rag_error"
+    assert events[-1]["result"]["cooldown"] is True
+
+
+def test_sentinel_holdback_hides_sentinel_across_arbitrary_splits() -> None:
+    from sidecar.rag.chat_stream import RagChatChunkBatcher
+
+    full = '这是正文第一段。\n第二句[1]。\nSUGGESTIONS_JSON:["追问 [1] 细节", "再讲讲"]'
+    splits = [
+        list(full),
+        ["这是正文第一段。\n第二句[1]。\nSU", "GGESTIONS", '_JSON:["追问 [1] 细节", "再讲讲"]'],
+        ["这是正文第一段。\n第二句[1]。", "\nSUGGESTIONS_JSON:", '["a"]'],
+    ]
+    for tokens in splits:
+        sent: list[str] = []
+        b = RagChatChunkBatcher(
+            lambda r, _s=sent: _s.append(r["result"]["token"]),
+            flush_interval=60,
+            max_chars=10000,
+            hold_sentinel=True,
+        )
+        for t in tokens:
+            b.append(t)
+        b.flush()
+        assert "".join(sent) == "这是正文第一段。\n第二句[1]。", f"sentinel leaked or body lost: {''.join(sent)!r}"
+
+
+def test_sentinel_holdback_releases_false_prefix_and_timer_does_not_flush_holdback() -> None:
+    import time
+
+    from sidecar.rag.chat_stream import RagChatChunkBatcher
+
+    sent: list[str] = []
+    b = RagChatChunkBatcher(
+        lambda r: sent.append(r["result"]["token"]),
+        flush_interval=0.02,
+        max_chars=10000,
+        hold_sentinel=True,
+    )
+    b.append("正文\nSUG")
+    time.sleep(0.07)
+    assert "".join(sent) == "正文", f"timer must not flush partial sentinel prefix: {''.join(sent)!r}"
+
+    b.append("普通文字\nSUGGESTION")
+    b.append("S 单词也安全\n")
+    b.append("结尾")
+    b.append("\n")
+    b.flush()
+    assert "".join(sent) == "正文\nSUG普通文字\nSUGGESTIONS 单词也安全\n结尾\n"
+
+
+def test_answer_with_rag_stream_chunks_hide_sentinel_but_done_parses_suggestions(monkeypatch, tmp_path) -> None:
+    from types import SimpleNamespace
+
+    from sidecar.handlers.rag_handler import RagHandler
+
+    monkeypatch.setattr(config, "workspace_path", str(tmp_path), raising=False)
+    monkeypatch.setattr(config, "rag_web_search_enabled", False, raising=False)
+    events: list[dict] = []
+    handler = RagHandler(
+        SimpleNamespace(_ctx=SimpleNamespace(config=config, logger=None), _send_response=lambda r: events.append(r))
+    )
+    monkeypatch.setattr(
+        "sidecar.rag.retriever.retrieve",
+        lambda *_a, **_kw: {
+            "results": [
+                {
+                    "content": "原文",
+                    "file_path": "Notes/a.md",
+                    "file_name": "a.md",
+                    "source_type": "vector",
+                    "score": 0.9,
+                }
+            ],
+            "retrieval_debug": {},
+        },
+    )
+    tokens = ["正文结论", "[1]", "。", "\n", "SUGGESTIONS_", 'JSON:["后续 [1] 问题", "再展开"]']
+
+    def fake_stream(prompt, **kwargs):
+        cb = kwargs.get("chunk_callback")
+        for t in tokens:
+            cb(t)
+        return "".join(tokens)
+
+    monkeypatch.setattr("utils.llm_utils.call_llm_raw_stream", fake_stream)
+    result = handler._answer_with_rag({}, "问题", "")
+    assert result["success"] is True
+
+    streamed = "".join(e["result"]["token"] for e in events if e.get("result", {}).get("type") == "rag_chat_chunk")
+    assert streamed == "正文结论[1]。"
+    assert "SUGGESTIONS_JSON" not in streamed
+    done = next(e["result"] for e in events if e.get("result", {}).get("type") == "rag_chat_done")
+    assert done["answer"] == "正文结论[1]。"
+    assert done["suggestions"] == ["后续 [1] 问题", "再展开"]

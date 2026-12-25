@@ -7,7 +7,7 @@ from utils.logger import logger
 
 
 class FilePreviewer:
-    SUPPORTED_PREVIEW_TYPES = [".md", ".markdown", ".txt", ".doc", ".docx"]
+    SUPPORTED_PREVIEW_TYPES = [".md", ".markdown", ".txt", ".doc", ".docx", ".pdf"]
 
     def __init__(self, workspace_path: str | None = None):
         self.workspace_path = workspace_path
@@ -36,6 +36,8 @@ class FilePreviewer:
                 return self._preview_docx(full_path, file_size)
             if ext == ".doc":
                 return self._preview_doc_legacy(full_path, file_size)
+            if ext == ".pdf":
+                return self._preview_pdf(full_path, file_size)
             return {"success": False, "error": f"不支持预览此文件类型: {ext}"}
         except Exception as e:
             logger.error(f"预览失败 {full_path}: {e}")
@@ -169,6 +171,25 @@ class FilePreviewer:
                 "error": f"Word 文档解析失败: {str(e)}",
             }
 
+    def _preview_pdf(self, file_path: str, file_size: int) -> dict[str, Any]:
+        """PDF 只读预览提取后的文字层 Markdown（不内嵌 pdf.js，不做 OCR）。"""
+        from modules.pdf_markdown import pdf_to_markdown
+
+        try:
+            markdown_content = pdf_to_markdown(file_path)
+        except (ValueError, RuntimeError) as e:
+            return {"success": False, "error": str(e), "message": str(e)}
+        return {
+            "success": True,
+            "type": "docx",
+            "content_kind": "markdown",
+            "preview_delivery": "semantic_b64",
+            "file_name": os.path.basename(file_path),
+            "file_size": file_size,
+            "metadata": {"type": "PDF", "size": file_size},
+            **self._utf8_transport(markdown_content or ""),
+        }
+
     @staticmethod
     def _escape_html(text: str) -> str:
         return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
@@ -181,5 +202,6 @@ def get_file_type_display_name(ext: str) -> str:
         ".txt": "文本文件",
         ".doc": "Word文档",
         ".docx": "Word文档",
+        ".pdf": "PDF文档",
     }
     return type_map.get(ext.lower(), "未知类型")

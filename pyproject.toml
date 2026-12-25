@@ -1,6 +1,6 @@
 [project]
 name = "NoteAI"
-version = "0.1.0"
+version = "1.1.0"
 description = "AI驱动的Markdown笔记知识库管理桌面应用"
 requires-python = ">=3.12"
 license = { text = "MIT" }
@@ -18,18 +18,19 @@ dependencies = [
     "watchdog>=4.0.0",
     "send2trash>=1.8.0",
     "numpy>=1.24.0",
-    "shibei-ragkit>=0.1.0",
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
+    "pytest-cov>=5.0",
     "ruff>=0.4.0",
     "mypy>=1.0",
 ]
-# 文档/网页采集转换链（DOCX/PPTX/HTML → Markdown）。应用内均为惰性导入，
-# 缺失时仅对应导入/预览功能报错，核心笔记与 RAG 不受影响。
+# 文档/网页采集转换链（PDF（仅内嵌文字层，不做 OCR）/DOCX/PPTX/HTML → Markdown）。应用内均为惰性导入，
+# 缺失时仅对应导入/预览功能报错，核心笔记与 RAG 不受影响。pdfplumber 为 MIT 许可（传递依赖同为 MIT/Apache/BSD）。
 ingest = [
+    "pdfplumber>=0.11.0",
     "mammoth>=1.0.0",
     "python-docx>=1.0.0",
     "python-pptx>=1.0.0",
@@ -51,16 +52,13 @@ all = [
     "NoteAI[rag,ingest,lightrag]",
 ]
 
-[tool.uv.sources]
-shibei-ragkit = { git = "https://github.com/Miles128/shibei-ragkit.git", tag = "v0.1.0" }
-
 [build-system]
 requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["config*", "modules*", "prompts*", "sidecar*", "utils*", "tests*"]
+include = ["config*", "modules*", "prompts*", "sidecar*", "utils*"]
 
 # Maps import name `sidecar` → directory python/sidecar (Tauri sidecar package).
 [tool.setuptools.package-dir]
@@ -132,3 +130,20 @@ warn_unused_configs = true
 ignore_missing_imports = true
 check_untyped_defs = true
 exclude = ["src-tauri/target", "docs/archive"]
+
+[tool.coverage.run]
+source = ["python/sidecar", "utils", "modules", "config"]
+branch = false
+
+[tool.coverage.report]
+skip_covered = true
+show_missing = false
+# 2026-12-24 实测基线 70.15%（22450 statements）；仅在带 --cov 时生效（CI 强制），
+# 留出约 2 点正常重构余量，拦截靠大规模删测试把 pytest 刷绿的回退。不要放进 pytest addopts，
+# 否则本地单跑部分测试文件会误触全库覆盖率下限且让每次调试慢 8 倍。
+fail_under = 68
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "pragma: no cover",
+]

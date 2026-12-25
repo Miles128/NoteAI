@@ -1,0 +1,15 @@
+{
+  "default_timeout_secs": 60,
+  "method_timeouts": {
+    "answer_repair_propose": 180,
+    "cancel_ingest": 120,
+    "digest_semantic_relations": 120,
+    "ensure_ingest": 120,
+    "llm_rewrite_stream": 210,
+    "rag_rebuild_index": 120,
+    "resolve_cross_kind_merges": 1800,
+    "retry_ingest": 120,
+    "start_ingest": 120,
+    "uninstall_component": 330
+  }
+}

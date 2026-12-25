@@ -36,8 +36,8 @@ class AppConfig:
     RAG_INDEX_FOLDER: str = RAG_INDEX_FOLDER
 
     api_key: str = ""
-    api_base: str = "https://api.openai.com/v1"
-    model_name: str = "gpt-4o"
+    api_base: str = "https://api.deepseek.com"
+    model_name: str = "deepseek-flash"
     temperature: float = 0.7
     max_tokens: int = 32000
     disable_thinking: bool = True
@@ -68,6 +68,9 @@ class AppConfig:
     # 合并重复笔记与合并主题会删除或批量改写笔记，仍保留人工确认。
     pending_auto_enabled: bool = True
     semantic_compile_enabled: bool = True
+    relation_digest_enabled: bool = True
+    relation_digest_min_documents: int = 2
+    relation_digest_min_confidence: float = 0.6
     # AI 总开关：关闭后不再发起任何 LLM 请求，前端隐藏 AI 入口。
     ai_enabled: bool = True
     # AI 分项开关（仅在总开关开启时生效）。
@@ -77,14 +80,22 @@ class AppConfig:
     cli_agent_id: str = ""
     rag_enabled: bool = True
     rag_hyde_enabled: bool = True
+    # 问答联网 AI 搜索：默认关闭（保护提问隐私），由用户在设置中显式开启后补充公开网页证据。
+    rag_web_search_enabled: bool = False
+    # 附加只读知识库（工作区绝对路径列表）：知识问答同时检索并引用这些工作区的
+    # Notes/、已发布书籍章节与语义库；不会写入或修改这些工作区。
+    rag_extra_workspaces: list[str] = field(default_factory=list)
+    # 常规问答客户端联网抓取的总时间预算（秒，从并行发起时计）：默认 3.5s，超时放弃网页增强并取消后台剩余抓取。
+    rag_web_search_timeout_seconds: float = 3.5
+    # 回答阶段在线 critic 自修复：默认关闭；开启后仅对确定性检查失败的最终答案做一次局部重写，超时/低置信放行原答案。
+    answer_eval_critic_enabled: bool = False
+    # 回答阶段 LLM judge 模型覆盖（留空跟随主模型；建议与回答模型解耦以便校准）。
+    answer_eval_judge_model: str = ""
     rag_hyde_threshold: float = 0.33
     rag_rerank_enabled: bool = True
     rag_rerank_skip_score: float = 0.75
     rag_dense_weight: float = 0.7
     rag_top_k: int = 5
-    # 对象层 v2：结构化对象独立成「【结构化知识】」O 段，不再占用 [n] 原文编号。
-    # 关闭后回退为把对象描述混入「【可引用原文】」的旧行为。
-    rag_semantic_objects_v2: bool = True
     # 图谱扩展召回：用语义库一跳关系反查邻居对象所在文档，作为补充候选进候选池。
     # 默认关闭；需先编译语义库（schema 版本匹配）才会产生候选。
     rag_semantic_expand: bool = False
@@ -94,6 +105,7 @@ class AppConfig:
     # 主题全景：全局性提问时注入「主题 / 文档数 / 代表对象 / 已有综述」聚合段，
     # 确定性查询、无额外 LLM 调用；语义库缺失时自动跳过。
     rag_topic_overview: bool = True
+    # 兼容保留的旧字段；E1 起仅鉴权/配额类错误固定冷却 60s，网络/5xx/限流不再写全局冷却。
     rag_error_cooldown_seconds: int = 180
     # ONNX 推理线程上限：0=自动（min(4, CPU 核数)），可设 2/4/8 省电优先。
     rag_onnx_threads: int = 0
@@ -116,41 +128,6 @@ class AppConfig:
         # Plain attribute reads/writes elsewhere are atomic under CPython's
         # GIL and intentionally left unlocked.
         self._lock = threading.RLock()
-
-    def is_workspace_set(self) -> bool:
-        if not self.workspace_path:
-            return False
-        return Path(self.workspace_path).exists()
-
-    def get_notes_folder(self) -> str:
-        if not self.workspace_path:
-            return ""
-        return str(Path(self.workspace_path) / NOTES_FOLDER)
-
-    def get_organized_folder(self) -> str:
-        if not self.workspace_path:
-            return ""
-        return str(Path(self.workspace_path) / ABSTRACT_FOLDER)
-
-    def get_raw_folder(self) -> str:
-        if not self.workspace_path:
-            return ""
-        return str(Path(self.workspace_path) / RAW_FOLDER)
-
-    def get_books_folder(self) -> str:
-        if not self.workspace_path:
-            return ""
-        return str(Path(self.workspace_path) / BOOKS_FOLDER)
-
-    def get_workspace_app_folder(self) -> str:
-        if not self.workspace_path:
-            return ""
-        return str(Path(self.workspace_path) / WORKSPACE_APP_FOLDER)
-
-    def get_rag_index_folder(self) -> str:
-        if not self.workspace_path:
-            return ""
-        return str(Path(self.workspace_path) / WORKSPACE_APP_FOLDER / RAG_INDEX_FOLDER)
 
     def setup_workspace_folders(self) -> tuple[bool, str]:
         if not self.workspace_path:
@@ -184,26 +161,6 @@ class AppConfig:
         except Exception as e:
             return False, f"创建文件夹失败：{str(e)}"
 
-    def validate_api_config(self) -> bool:
-        from utils.helpers import validate_api_key
-
-        if not validate_api_key(self.api_key):
-            return False
-        if not self.api_base or not self.api_base.strip():
-            return False
-        if not self.model_name or not self.model_name.strip():
-            return False
-        if not (0.0 <= self.temperature <= 2.0):
-            return False
-        if self.max_tokens < 100 or self.max_tokens > 128000:
-            return False
-        return True
-
-    def validate_context_config(self) -> bool:
-        if self.max_context_tokens < 1000 or self.max_context_tokens > 1000000:
-            return False
-        return True
-
     @classmethod
     def load_from_file(cls, config_path: str | None = None) -> "AppConfig":
         if config_path is None:
@@ -229,7 +186,7 @@ class AppConfig:
             except Exception as e:
                 _logger.warning("加载API配置时发生未知错误: %s", e)
 
-        # Load the API key from NoteAI's encrypted application-data directory.
+        # Load the API key from NoteAI's local application-data credentials directory.
         # NOTEAI_API_KEY remains a read-only, higher-priority override below.
         try:
             from utils.keyring_store import load_api_key
@@ -256,9 +213,12 @@ class AppConfig:
             "api_key": ("NOTEAI_API_KEY", api_data.get("api_key", file_data.get("api_key", ""))),
             "api_base": (
                 "NOTEAI_API_BASE",
-                api_data.get("api_base", file_data.get("api_base", "https://api.openai.com/v1")),
+                api_data.get("api_base", file_data.get("api_base", "https://api.deepseek.com")),
             ),
-            "model_name": ("NOTEAI_MODEL_NAME", api_data.get("model_name", file_data.get("model_name", "gpt-4"))),
+            "model_name": (
+                "NOTEAI_MODEL_NAME",
+                api_data.get("model_name", file_data.get("model_name", "deepseek-flash")),
+            ),
             "temperature": ("NOTEAI_TEMPERATURE", api_data.get("temperature", file_data.get("temperature", 0.7))),
             "max_tokens": ("NOTEAI_MAX_TOKENS", api_data.get("max_tokens", file_data.get("max_tokens", 32000))),
             "max_context_tokens": (
@@ -333,20 +293,16 @@ class AppConfig:
             "max_context_tokens",
             "disable_thinking",
         }
+        field_names = {f.name for f in fields(self)}
         runtime_fields = {"workspace_path"}
-        _skip_keys = {"_lock"}
 
         with self._lock:
-            snapshot = dict(self.__dict__)
+            snapshot = {k: v for k, v in self.__dict__.items() if k in field_names}
 
         try:
             Path(config_path).parent.mkdir(parents=True, exist_ok=True)
 
-            non_api_config = {
-                k: v
-                for k, v in snapshot.items()
-                if k not in api_fields and k not in runtime_fields and k not in _skip_keys
-            }
+            non_api_config = {k: v for k, v in snapshot.items() if k not in api_fields and k not in runtime_fields}
 
             atomic_write_text(config_path, json.dumps(non_api_config, ensure_ascii=False, indent=2))
 
@@ -365,12 +321,13 @@ class AppConfig:
             SYSTEM_APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
 
             api_config = {k: v for k, v in snapshot.items() if k in api_fields}
-            if "api_key" in api_config and api_config["api_key"]:
+            if api_config.get("api_key"):
                 from utils.keyring_store import store_api_key
 
                 if not store_api_key(api_config["api_key"]):
-                    raise OSError("无法写入加密凭据文件")
-                api_config.pop("api_key", None)
+                    raise OSError("无法写入凭据文件")
+            # 无论 Key 是否为空，都不把 api_key 字段写进 JSON（Key 只存 credentials/ 0600 文件）
+            api_config.pop("api_key", None)
 
             if api_config:
                 atomic_write_text(API_CONFIG_FILE, json.dumps(api_config, ensure_ascii=False, indent=2))

@@ -8,20 +8,21 @@ from config import config
 from sidecar.books import chat, export, pipeline, review, store
 from sidecar.handlers.base import BaseHandler
 from sidecar.rag.chat_stream import RagChatChunkBatcher
-from sidecar.rag.chat_support import _cited_sources, _limited_history
+from sidecar.rag.chat_support import _cited_sources, _limited_history, _normalize_citations
+from sidecar.rpc_schemas import BookChapterParams, BookIdParams, BookOutlineSaveParams
 from utils.llm_utils import call_llm_raw_stream
 
 
 class BookHandler(BaseHandler):
     def register_routes(self, router):
         router.register("book_list", self._book_list)
-        router.register("book_get", self._book_get)
-        router.register("book_chapter", self._book_chapter)
+        router.register("book_get", self._book_get, params_model=BookIdParams)
+        router.register("book_chapter", self._book_chapter, params_model=BookChapterParams)
         router.register("book_create", self._book_create)
         router.register("book_outline_generate", self._book_outline_generate)
-        router.register("book_outline_save", self._book_outline_save)
+        router.register("book_outline_save", self._book_outline_save, params_model=BookOutlineSaveParams)
         router.register("book_generate_all", self._book_generate_all)
-        router.register("book_generate_chapter", self._book_generate_chapter)
+        router.register("book_generate_chapter", self._book_generate_chapter, params_model=BookChapterParams)
         router.register("book_cancel_generation", self._book_cancel_generation)
         router.register("book_status", self._book_status)
         router.register("book_review", self._book_review)
@@ -140,6 +141,8 @@ class BookHandler(BaseHandler):
         toc = params.get("toc")
         if not book_id:
             return {"success": False, "message": "缺少 book_id"}
+        if pipeline.is_running(book_id):
+            return {"success": False, "message": "该书正在生成中，请稍后再保存大纲"}
         try:
             normalized = pipeline.save_outline(workspace, book_id, toc)
         except (ValueError, OSError, FileNotFoundError) as exc:
@@ -333,7 +336,9 @@ class BookHandler(BaseHandler):
                     answer = call_llm_raw_stream(prompt, temperature=0.3, chunk_callback=batcher.append)
                 finally:
                     batcher.flush()
-                citations = _cited_sources(answer, payload.get("citations") or [])
+                raw_citations = payload.get("citations") or []
+                answer = _normalize_citations(answer, raw_citations)
+                citations = _cited_sources(answer, raw_citations)
                 self._send_response(
                     {
                         "id": "event",

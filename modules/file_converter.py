@@ -68,6 +68,26 @@ class BaseConverter(ABC):
         pass
 
 
+class PDFConverter(BaseConverter):
+    """PDF 转 Markdown：pdfplumber 纯文字层提取（不做 OCR），保留表格/标题与分页锚点。"""
+
+    SUPPORTED_FORMATS = [".pdf"]
+    _display_name = "PDF"
+
+    def _extract_text(self, file_path: str) -> str:
+        from modules.pdf_markdown import pdf_to_markdown
+
+        body = pdf_to_markdown(file_path)
+        return f"# {Path(file_path).stem}\n\n{body}"
+
+    def _post_process(self, content: str, file_path: str) -> str:
+        # 不走通用 clean_text（它会把所有换行压成空格毁掉表格与标题）
+        text = re.sub(r"[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f\u200b-\u200f\ufeff]", "", content or "")
+        text = remove_images_from_markdown(text)
+        lines = [ln.rstrip() for ln in text.split("\n")]
+        return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
 class TXTConverter(BaseConverter):
     _display_name = "TXT"
 
@@ -318,6 +338,7 @@ class HTMLConverter(BaseConverter):
 class FileConverterManager:
     """文件转换管理器"""
 
+    PDF_FORMATS = [".pdf"]
     DOCX_FORMATS = [".docx"]
     LEGACY_DOC_FORMATS = [".doc"]
     PPT_FORMATS = [".pptx"]
@@ -327,6 +348,7 @@ class FileConverterManager:
 
     def __init__(self, progress_callback: Callable | None = None):
         self.progress_callback = progress_callback
+        self._pdf_converter: PDFConverter | None = None
         self._docx_converter: DOCXConverter | None = None
         self._legacy_doc_converter: LegacyDOCConverter | None = None
         self._txt_converter: TXTConverter | None = None
@@ -350,6 +372,13 @@ class FileConverterManager:
         if has_paragraph and has_sentence_end:
             return False
         return True
+
+    @property
+    def pdf_converter(self):
+        """懒加载PDF转换器"""
+        if self._pdf_converter is None:
+            self._pdf_converter = PDFConverter(self.progress_callback)
+        return self._pdf_converter
 
     @property
     def docx_converter(self):
@@ -392,6 +421,8 @@ class FileConverterManager:
     def _get_converter(self, ext: str):
         """根据扩展名获取合适的转换器"""
         ext = ext.lower()
+        if ext in self.PDF_FORMATS:
+            return self.pdf_converter
         if ext in self.DOCX_FORMATS:
             return self.docx_converter
         if ext in self.LEGACY_DOC_FORMATS:
@@ -752,7 +783,8 @@ class FileConverterManager:
     def get_supported_formats(cls) -> list[str]:
         """获取支持的格式列表"""
         return (
-            cls.DOCX_FORMATS
+            cls.PDF_FORMATS
+            + cls.DOCX_FORMATS
             + cls.LEGACY_DOC_FORMATS
             + cls.PPT_FORMATS
             + cls.LEGACY_PPT_FORMATS

@@ -1048,6 +1048,10 @@
         if (type === 'cli_agent_start') {
             _setRunningState(true);
             _showRunningWorkflow();
+            if (payload.sandbox_enforced === false) {
+                var sbNote = window.t ? window.t('cliAgent.sandboxDegradedNotice') : '本次未启用系统级写沙箱（跨目录约束主要依赖提示词，请谨慎处理外部文件写入）。';
+                _appendCliMessage('system', sbNote);
+            }
             if (payload.continue_session) {
                 _sessionActive = true;
                 _updateSessionBadge();

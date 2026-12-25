@@ -32,6 +32,8 @@ class CodexAgent(BaseCliAgent):
             continue_session=continue_session,
         )
         common = ["exec", "--sandbox", "workspace-write", "-C", str(workspace)]
+        if model:
+            common += ["--model", model]
         if continue_session:
             return common + ["resume", "--last", scoped_prompt]
         return common + [scoped_prompt]

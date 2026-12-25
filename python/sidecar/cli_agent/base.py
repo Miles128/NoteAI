@@ -11,7 +11,7 @@ from typing import Any
 from sidecar.cli_agent.env import (
     build_agent_env,
     resolve_command,
-    resolve_workspace,
+    resolve_workspace_within_vault,
     validate_prompt,
 )
 from sidecar.cli_agent.process_control import CliProcessHandle, TimeoutWatcher, clear, register
@@ -119,10 +119,6 @@ class BaseCliAgent(ABC):
     ) -> list[str]:
         """构建传给 CLI 的参数列表（不含命令本身）。model/variant 仅部分 agent 支持。"""
 
-    def build_env(self) -> dict[str, str]:
-        """构建子进程环境变量。"""
-        return build_agent_env(self.env_keys or [])
-
     def _validate_and_prepare(
         self,
         prompt: str,
@@ -136,7 +132,7 @@ class BaseCliAgent(ABC):
         from config import config
 
         ws = workspace_path or config.workspace_path
-        ws_path, ws_err = resolve_workspace(ws)
+        ws_path, ws_err = resolve_workspace_within_vault(ws, config.workspace_path)
         if ws_path is None:
             return None, AgentResult(False, ws_err)
         return ws_path, None
@@ -160,12 +156,13 @@ class BaseCliAgent(ABC):
         timeout: float | None = None,
         model: str | None = None,
         variant: str | None = None,
+        sandbox_enabled: bool = True,
     ) -> AgentResult:
         """统一执行入口：解析命令、校验、启动子进程、流式输出、超时控制。
 
         timeout：None=仅警告不杀进程（CLI 对话长任务默认）；传秒数则硬超时强杀，
-        用于 RPC 有超时窗口的短任务（如命题真伪核查，须在 Rust 侧超时前返回）。
-        model：固定 CLI agent 模型（仅支持 -m 的 agent 生效），
+        用于 RPC 有超时窗口的短任务（须在 Rust 侧超时前返回）。
+        model：固定 CLI agent 模型（四家 agent 均透传 -m/--model，留空用默认），
         用于规避默认路由随机选到不可用/极慢模型的场景。
         variant：推理强度（如 high/max/minimal），仅支持 --variant 的 agent 生效。
         """
@@ -216,8 +213,14 @@ class BaseCliAgent(ABC):
             return AgentResult(False, f"参数构建失败: {e}")
 
         full_cmd = [command] + args
+        from sidecar.cli_agent.sandbox import wrap_command_for_sandbox
+
+        exec_cmd, sandbox_meta = wrap_command_for_sandbox(
+            full_cmd, ws_path, agent_id=self.agent_id, enabled=sandbox_enabled
+        )
         logger.info(
-            f"CLI agent {self.agent_id} 启动命令: {' '.join(full_cmd)} (cwd={ws_path}, continue={continue_session})"
+            f"CLI agent {self.agent_id} 启动命令: {' '.join(full_cmd)} "
+            f"(cwd={ws_path}, continue={continue_session}, sandbox={sandbox_meta['sandbox_mode']})"
         )
 
         self._emit(
@@ -227,6 +230,9 @@ class BaseCliAgent(ABC):
                 "agent_name": self.display_name,
                 "command": command,
                 "continue_session": continue_session,
+                "sandbox_enforced": sandbox_meta["sandbox_enforced"],
+                "sandbox_mode": sandbox_meta["sandbox_mode"],
+                "sandbox_reason": sandbox_meta["sandbox_reason"],
             },
             send_event,
         )
@@ -235,7 +241,7 @@ class BaseCliAgent(ABC):
             env = build_agent_env(self.env_keys or [])
             env = apply_workspace_bounds_env(env, self.agent_id, ws_path)
             proc = subprocess.Popen(
-                full_cmd,
+                exec_cmd,
                 cwd=str(ws_path),
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,

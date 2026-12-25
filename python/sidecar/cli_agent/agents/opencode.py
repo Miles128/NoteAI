@@ -40,25 +40,39 @@ class OpenCodeAgent(BaseCliAgent):
         return self._saved_auth_exists()
 
     @staticmethod
+    def _example_note_path(workspace: Path) -> str:
+        """取当前工作区真实存在的一篇笔记相对路径作示例，无真实文件时用通用占位。"""
+        ws = Path(workspace)
+        notes_dir = ws / NOTES_FOLDER
+        try:
+            if notes_dir.is_dir():
+                for topic_entry in sorted(notes_dir.iterdir(), key=lambda p: p.name):
+                    if not topic_entry.is_dir() or topic_entry.name.startswith("."):
+                        continue
+                    for md in topic_entry.rglob("*.md"):
+                        if md.is_file() and not md.name.startswith("."):
+                            return md.relative_to(ws).as_posix()
+                for md in sorted(notes_dir.glob("*.md")):
+                    if md.is_file() and not md.name.startswith("."):
+                        return md.relative_to(ws).as_posix()
+        except OSError:
+            pass
+        return f"{NOTES_FOLDER}/主题A/术语手册.md"
+
+    @staticmethod
     def enrich_prompt(prompt: str, workspace: Path) -> str:
         """为 OpenCode 注入工作区上下文，避免在错误目录搜索笔记。"""
-        notes = workspace / NOTES_FOLDER
-        wiki = workspace / ABSTRACT_FOLDER
-        raw = workspace / RAW_FOLDER
-        return (
-            "[NoteAI 工作区上下文]\n"
-            f"- 工作区根目录: {workspace}\n"
-            f"- 笔记目录: {notes}（所有 Markdown 笔记在此；不在 NoteAI 源码项目目录）\n"
-            f"- 结构化知识: {wiki}\n"
-            f"- 原始归档: {raw}\n"
-            "- 访问笔记直接读文件：Notes/ 下的 Markdown 笔记（可用 glob/grep 检索）\n"
-            "- 路径相对工作区根目录，例如 Notes/AI产品经理之路/01_认知重塑/术语手册.md\n"
-            "- 当前 cwd 已是工作区根目录；中文主题文件夹通常无空格（如 AI产品经理之路）\n"
-            "- 批量分析请分批读取，避免一次启动过多子 Agent\n"
-            f"{boundary_block(workspace)}\n"
-            "\n"
-            "[用户任务]\n"
-            f"{prompt.strip()}\n"
+        from prompts import OPENCODE_WORKSPACE_PROMPT
+
+        ws = Path(workspace)
+        return OPENCODE_WORKSPACE_PROMPT.format(
+            workspace=ws,
+            notes=ws / NOTES_FOLDER,
+            wiki=ws / ABSTRACT_FOLDER,
+            raw=ws / RAW_FOLDER,
+            path_example=OpenCodeAgent._example_note_path(ws),
+            boundary=boundary_block(ws),
+            task=prompt.strip(),
         )
 
     def build_args(

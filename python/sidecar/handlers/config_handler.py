@@ -1,6 +1,8 @@
+import os
 from pathlib import Path
 
 from sidecar.handlers.base import BaseHandler
+from sidecar.rag.knowledge_scope import sanitize_extra_workspaces
 from sidecar.rag.rag_config import (
     DEFAULT_DENSE_WEIGHT,
     DEFAULT_HYDE_THRESHOLD,
@@ -9,17 +11,19 @@ from sidecar.rag.rag_config import (
     MAX_TOP_K,
     MIN_TOP_K,
 )
-from utils.llm_utils import test_api_connection
+from sidecar.rpc_schemas import SaveApiConfigParams, TestApiConfigParams, UiConfigPatchParams
+from utils.keyring_store import delete_api_key
+from utils.llm_utils import is_valid_api_base_url, test_api_connection
 from utils.logger import logger
 
 
 class ConfigHandler(BaseHandler):
     def register_routes(self, router):
         router.register("get_api_config", self._get_api_config)
-        router.register("save_api_config", self._save_api_config)
-        router.register("test_api_config", self._test_api_config, slow=True)
+        router.register("save_api_config", self._save_api_config, slow=True, params_model=SaveApiConfigParams)
+        router.register("test_api_config", self._test_api_config, slow=True, params_model=TestApiConfigParams)
         router.register("get_ui_config", self._get_ui_config)
-        router.register("save_ui_config", self._save_ui_config)
+        router.register("save_ui_config", self._save_ui_config, params_model=UiConfigPatchParams)
         router.register("get_project_rules", self._get_project_rules)
         router.register("save_project_rules", self._save_project_rules)
         router.register("get_workspace_rules", self._get_workspace_rules)
@@ -37,6 +41,7 @@ class ConfigHandler(BaseHandler):
         return {
             "api_key": masked,
             "api_key_configured": bool(self.config.api_key),
+            "api_key_source": "env" if os.environ.get("NOTEAI_API_KEY") else ("file" if self.config.api_key else ""),
             "api_base": self.config.api_base,
             "model_name": self.config.model_name,
             "temperature": self.config.temperature,
@@ -46,40 +51,109 @@ class ConfigHandler(BaseHandler):
         }
 
     def _save_api_config(self, params):
-        api_key = params.get("api_key", "")
-        api_base = params.get("api_base", "https://api.openai.com/v1")
-        model_name = params.get("model_name", "gpt-4")
+        """纯保存接口（E2）：格式校验 + 原子落盘，不在保存内联网测连；测连走独立 test_api_config。"""
+        env_key = (os.environ.get("NOTEAI_API_KEY") or "").strip()
+        clear_flag = self._coerce_bool(params.get("clear_api_key"), False) if "clear_api_key" in params else False
 
-        if "■■■■" in api_key:
-            api_key = self.config.api_key
+        api_base = (
+            str(params.get("api_base") or "").strip()
+            if "api_base" in params
+            else str(self.config.api_base or "").strip()
+        ) or "https://api.deepseek.com"
+        model_name = (
+            str(params.get("model_name") or "").strip()
+            if "model_name" in params
+            else str(self.config.model_name or "").strip()
+        ) or "deepseek-flash"
+        if not is_valid_api_base_url(api_base):
+            return {"success": False, "message": f"API Base URL 格式无效：{api_base}"}
 
-        if not api_key or not api_key.strip():
-            return {"success": False, "message": "API Key 不能为空"}
+        if clear_flag:
+            if not delete_api_key():
+                return {"success": False, "message": "删除本地 API Key 凭据文件失败，请检查目录权限"}
+            api_key = env_key
+        else:
+            raw_key = params.get("api_key", "")
+            if raw_key is not None and not isinstance(raw_key, str):
+                return {"success": False, "message": "API Key 格式无效"}
+            key_text = (raw_key or "").strip()
+            if key_text and "■■■■" in key_text:
+                api_key = self.config.api_key or env_key
+            elif not key_text:
+                # 留空且未显式清除：保留已有 Key，避免误清空掩码框删 Key
+                api_key = self.config.api_key or env_key
+                if not api_key:
+                    return {"success": False, "message": "API Key 不能为空（如需删除已保存 Key 请使用「清除 Key」）"}
+            else:
+                if env_key and key_text != env_key:
+                    return {
+                        "success": False,
+                        "message": "当前 API Key 由环境变量 NOTEAI_API_KEY 只读覆盖，不能在界面修改（可修改其他参数）",
+                    }
+                if len(key_text) < 10:
+                    return {"success": False, "message": "API Key 格式无效（长度至少 10 位）"}
+                api_key = key_text
 
-        connected, conn_msg = test_api_connection(api_key, api_base, model_name)
-        if not connected:
-            return {"success": False, "message": conn_msg}
+        try:
+            temperature = float(params["temperature"]) if "temperature" in params else float(self.config.temperature)
+            max_tokens = int(params["max_tokens"]) if "max_tokens" in params else int(self.config.max_tokens)
+            max_context_tokens = (
+                int(params["max_context_tokens"])
+                if "max_context_tokens" in params
+                else int(self.config.max_context_tokens)
+            )
+        except (TypeError, ValueError):
+            return {"success": False, "message": "temperature / max_tokens / max_context_tokens 必须是数值"}
 
-        # Apply all config changes under the config lock to keep the update atomic.
+        if not (0.0 <= temperature <= 2.0):
+            return {"success": False, "message": "temperature 需在 0–2 之间"}
+        if max_context_tokens < 1000 or max_tokens < 1:
+            return {"success": False, "message": "max_context_tokens 需 >= 1000，max_tokens 需为正整数"}
+
+        clamp_note = ""
+        if max_tokens >= max_context_tokens:
+            max_tokens = max(256, int(max_context_tokens * 0.5))
+            clamp_note = f"；max_tokens 已按上下文窗口自动调整为 {max_tokens}"
+
+        disable_thinking = (
+            self._coerce_bool(params["disable_thinking"], True)
+            if "disable_thinking" in params
+            else bool(self.config.disable_thinking)
+        )
+
+        # 保存接口内绝不调用 test_api_connection。
         with self.config._lock:
-            self.config.api_key = api_key
+            if clear_flag and env_key:
+                # 避免 save() 把环境变量 Key 重新写回凭据文件
+                self.config.api_key = ""
+            else:
+                self.config.api_key = api_key
             self.config.api_base = api_base
             self.config.model_name = model_name
-            self.config.temperature = params.get("temperature", 0.7)
-            self.config.max_tokens = params.get("max_tokens", 32000)
-            self.config.max_context_tokens = params.get("max_context_tokens", 128000)
-            self.config.disable_thinking = params.get("disable_thinking", True)
+            self.config.temperature = temperature
+            self.config.max_tokens = max_tokens
+            self.config.max_context_tokens = max_context_tokens
+            self.config.disable_thinking = disable_thinking
 
             save_ok, save_msg = self.config.save()
+            if clear_flag and env_key:
+                self.config.api_key = env_key
+
         if not save_ok:
             return {"success": False, "message": save_msg}
-        return {"success": True, "message": f"配置已保存，{conn_msg}"}
+
+        note = clamp_note
+        if clear_flag:
+            note += "；已清除本地 API Key"
+            if env_key:
+                note += "（NOTEAI_API_KEY 环境变量仍在提供 Key）"
+        return {"success": True, "message": f"配置已保存（未自动测连，可点击「测试连接」验证）{note}"}
 
     def _test_api_config(self, params):
         """仅测试 API 连通性，不落盘（首启引导 wizard / 设置页预校验用）。"""
         api_key = str(params.get("api_key") or "").strip()
-        api_base = str(params.get("api_base") or "").strip() or "https://api.openai.com/v1"
-        model_name = str(params.get("model_name") or "").strip() or "gpt-4"
+        api_base = str(params.get("api_base") or "").strip() or "https://api.deepseek.com"
+        model_name = str(params.get("model_name") or "").strip() or "deepseek-flash"
         if not api_key:
             return {"success": False, "connected": False, "message": "请先填写 API Key"}
         if "■■■■" in api_key:
@@ -107,6 +181,9 @@ class ConfigHandler(BaseHandler):
             "typography": self.config.typography if isinstance(self.config.typography, dict) else {},
             "ingest_auto_enabled": self.config.ingest_auto_enabled,
             "semantic_compile_enabled": self.config.semantic_compile_enabled,
+            "relation_digest_enabled": self.config.relation_digest_enabled,
+            "relation_digest_min_documents": self.config.relation_digest_min_documents,
+            "relation_digest_min_confidence": self.config.relation_digest_min_confidence,
             "ai_enabled": self.config.ai_enabled,
             "ai_chat_enabled": self.config.ai_chat_enabled,
             "ai_writing_enabled": self.config.ai_writing_enabled,
@@ -116,6 +193,13 @@ class ConfigHandler(BaseHandler):
             "startup_lint_enabled": self.config.startup_lint_enabled,
             "cli_agent_id": self.config.cli_agent_id,
             "rag_enabled": self.config.rag_enabled,
+            "rag_web_search_enabled": self.config.rag_web_search_enabled,
+            "rag_extra_workspaces": sanitize_extra_workspaces(
+                getattr(self.config, "rag_extra_workspaces", []),
+                self.config.workspace_path,
+            ),
+            "answer_eval_critic_enabled": self.config.answer_eval_critic_enabled,
+            "answer_eval_judge_model": self.config.answer_eval_judge_model,
             "rag_hyde_enabled": self.config.rag_hyde_enabled,
             "rag_hyde_threshold": self.config.rag_hyde_threshold,
             "rag_rerank_enabled": self.config.rag_rerank_enabled,
@@ -195,6 +279,16 @@ class ConfigHandler(BaseHandler):
                 self.config.ingest_auto_enabled = bool(params["ingest_auto_enabled"])
             if "semantic_compile_enabled" in params:
                 self.config.semantic_compile_enabled = bool(params["semantic_compile_enabled"])
+            if "relation_digest_enabled" in params:
+                self.config.relation_digest_enabled = self._coerce_bool(params["relation_digest_enabled"], True)
+            if "relation_digest_min_documents" in params:
+                self.config.relation_digest_min_documents = self._coerce_int(
+                    params["relation_digest_min_documents"], 2, 1, 20
+                )
+            if "relation_digest_min_confidence" in params:
+                self.config.relation_digest_min_confidence = self._coerce_float(
+                    params["relation_digest_min_confidence"], 0.6, 0.0, 1.0
+                )
             if "ai_enabled" in params:
                 self.config.ai_enabled = bool(params["ai_enabled"])
             if "ai_chat_enabled" in params:
@@ -213,6 +307,17 @@ class ConfigHandler(BaseHandler):
                 self.config.cli_agent_id = str(params["cli_agent_id"] or "").strip()
             if "rag_enabled" in params:
                 self.config.rag_enabled = bool(params["rag_enabled"])
+            if "rag_web_search_enabled" in params:
+                self.config.rag_web_search_enabled = self._coerce_bool(params["rag_web_search_enabled"], False)
+            if "rag_extra_workspaces" in params:
+                self.config.rag_extra_workspaces = sanitize_extra_workspaces(
+                    params["rag_extra_workspaces"],
+                    self.config.workspace_path,
+                )
+            if "answer_eval_critic_enabled" in params:
+                self.config.answer_eval_critic_enabled = self._coerce_bool(params["answer_eval_critic_enabled"], False)
+            if "answer_eval_judge_model" in params:
+                self.config.answer_eval_judge_model = str(params["answer_eval_judge_model"] or "").strip()[:120]
             if "rag_hyde_enabled" in params:
                 self.config.rag_hyde_enabled = self._coerce_bool(params["rag_hyde_enabled"], True)
             if "rag_hyde_threshold" in params:
@@ -245,6 +350,7 @@ class ConfigHandler(BaseHandler):
             return {"success": False, "message": save_msg}
         rag_keys = (
             "rag_hyde_enabled",
+            "rag_extra_workspaces",
             "rag_hyde_threshold",
             "rag_rerank_enabled",
             "rag_rerank_skip_score",
@@ -273,7 +379,14 @@ class ConfigHandler(BaseHandler):
                     reset_reranker()
                 except Exception:
                     pass
-        return {"success": True, "message": "UI 配置已保存"}
+        return {
+            "success": True,
+            "message": "UI 配置已保存",
+            "rag_extra_workspaces": sanitize_extra_workspaces(
+                getattr(self.config, "rag_extra_workspaces", []),
+                self.config.workspace_path,
+            ),
+        }
 
     def _get_project_rules(self, params):
         workspace = self.config.workspace_path

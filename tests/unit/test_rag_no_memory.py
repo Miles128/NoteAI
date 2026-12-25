@@ -1,6 +1,7 @@
 import json
 from types import SimpleNamespace
 
+import pytest
 from sidecar.handlers.rag_handler import RagHandler
 
 from config import config
@@ -180,7 +181,6 @@ def test_rag_citations_carry_chunk_line_numbers(monkeypatch, tmp_path) -> None:
 
 def test_object_evidence_uses_separate_numbering(monkeypatch, tmp_path) -> None:
     config.workspace_path = str(tmp_path)
-    monkeypatch.setattr(config, "rag_semantic_objects_v2", True)
     events = []
     handler = RagHandler(
         SimpleNamespace(
@@ -453,3 +453,365 @@ def test_rag_chat_refuses_when_disabled(monkeypatch, tmp_path) -> None:
     assert result["success"] is False
     assert "向量 RAG 未启用" in result["message"]
     assert events == []
+
+
+def test_renumber_cited_subset_swaps_without_collision_and_preserves_input() -> None:
+    from sidecar.rag.chat_support import renumber_cited_subset
+
+    candidates = [
+        {"index": 1, "file_path": "Notes/a.md", "source_label": "A"},
+        {"index": 2, "file_path": "Notes/b.md", "source_label": "B"},
+        {"index": 3, "file_path": "Notes/c.md", "source_label": "C"},
+        {"index": 7, "file_path": "", "url": "https://example.com/7", "source_type": "web", "source_label": "W7"},
+    ]
+    body, final_cites, suggestions = renumber_cited_subset(
+        '先引[2]，后引[1]，末引[7]，再引[3]。\nSUGGESTIONS_JSON:["展开 [7] 与 [1]"]',
+        candidates,
+    )
+
+    assert body == "先引[1]，后引[2]，末引[3]，再引[4]。"
+    assert [c["index"] for c in final_cites] == [1, 2, 3, 4]
+    assert [c.get("file_path") or c.get("url") for c in final_cites] == [
+        "Notes/b.md",
+        "Notes/a.md",
+        "https://example.com/7",
+        "Notes/c.md",
+    ]
+    assert suggestions == ["展开 [3] 与 [2]"]
+    # 不原地修改传入的候选 dict
+    assert candidates[0]["index"] == 1 and candidates[1]["index"] == 2 and candidates[3]["index"] == 7
+
+
+def test_renumber_cited_subset_keeps_object_refs_and_drops_out_of_range() -> None:
+    from sidecar.rag.chat_support import renumber_cited_subset
+
+    candidates = [
+        {"index": 1, "file_path": "Notes/a.md"},
+        {"index": "O1", "file_path": "Notes/obj.md", "source_type": "object", "object_id": "obj-1"},
+        {"index": 4, "file_path": "Notes/d.md"},
+        {"index": 6, "file_path": "", "url": "https://example.com/6", "source_type": "web"},
+    ]
+    body, final_cites, suggestions = renumber_cited_subset(
+        '对象[O1]结合原文[4]与网页[6]，幻觉【9】消失。\nSUGGESTIONS_JSON:["追问 [4] 细节"]',
+        candidates,
+    )
+
+    assert body == "对象[O1]结合原文[1]与网页[2]，幻觉消失。"
+    assert [c["index"] for c in final_cites] == ["O1", 1, 2]
+    assert final_cites[0]["object_id"] == "obj-1"
+    assert final_cites[1]["file_path"] == "Notes/d.md"
+    assert final_cites[2]["url"] == "https://example.com/6"
+    assert suggestions == ["追问 [1] 细节"]
+
+
+def test_renumber_cited_subset_handles_candidates_without_indexes() -> None:
+    from sidecar.rag.chat_support import renumber_cited_subset
+
+    body, final_cites, suggestions = renumber_cited_subset("无编号引用", [{"file_path": "Notes/a.md"}])
+    assert body == "无编号引用"
+    assert final_cites == [{"file_path": "Notes/a.md"}]
+    assert suggestions == []
+
+
+def _profile_handler():
+    return RagHandler(SimpleNamespace(_ctx=SimpleNamespace(config=config, logger=None), _send_response=lambda _r: None))
+
+
+def test_user_profile_rpc_permissions_clear_and_workspace_isolation(tmp_path, monkeypatch) -> None:
+    import stat as stat_mod
+
+    ws_a = tmp_path / "ws_a"
+    ws_b = tmp_path / "ws_b"
+    (ws_a / ".ai_memory").mkdir(parents=True)
+    (ws_b / ".ai_memory").mkdir(parents=True)
+    monkeypatch.setattr(config, "workspace_path", str(ws_a), raising=False)
+    monkeypatch.setattr(config, "ai_enabled", False, raising=False)
+
+    monkeypatch.setattr("utils.llm_utils.call_llm_raw", lambda *_a, **_kw: pytest.fail("profile RPC must not call LLM"))
+    monkeypatch.setattr(
+        "utils.llm_utils.call_llm_raw_stream", lambda *_a, **_kw: pytest.fail("profile RPC must not call LLM stream")
+    )
+
+    handler = _profile_handler()
+    profile_path = ws_a / ".ai_memory" / "user_profile.json"
+    profile_path.write_text('{"profile_md": "旧权限测试"}', encoding="utf-8")
+    profile_path.chmod(0o644)
+
+    text = "我是儿科医生，请少讲儿科基础常识"
+    saved = handler._save_user_profile({"profile_md": text})
+    assert saved["success"] is True
+    assert stat_mod.S_IMODE(profile_path.stat().st_mode) == 0o600
+    got = handler._get_user_profile({})
+    assert got["success"] is True and got["profile_md"] == text and got["max_chars"] == 4000
+
+    too_long = handler._save_user_profile({"profile_md": "长" * 4001})
+    assert too_long["success"] is False and "4000" in too_long["message"]
+    assert handler._get_user_profile({})["profile_md"] == text
+
+    non_str = handler._save_user_profile({"profile_md": 123})
+    assert non_str["success"] is False
+
+    monkeypatch.setattr(config, "workspace_path", str(ws_b), raising=False)
+    assert handler._get_user_profile({})["profile_md"] == ""
+
+    monkeypatch.setattr(config, "workspace_path", str(ws_a), raising=False)
+    cleared = handler._save_user_profile({"profile_md": "   "})
+    assert cleared["success"] is True and not profile_path.exists()
+    assert handler._get_user_profile({})["profile_md"] == ""
+
+    monkeypatch.setattr(config, "workspace_path", "", raising=False)
+    assert handler._save_user_profile({"profile_md": "x"})["success"] is False
+    assert handler._get_user_profile({})["profile_md"] == ""
+
+
+def test_profile_not_merged_into_history_in_inner_chat(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(config, "workspace_path", str(tmp_path), raising=False)
+    profile_dir = tmp_path / ".ai_memory"
+    profile_dir.mkdir()
+    (profile_dir / "user_profile.json").write_text(json.dumps({"profile_md": "我是儿科医生"}), encoding="utf-8")
+    handler = _profile_handler()
+    captured: dict = {}
+
+    monkeypatch.setattr("sidecar.rag.model_preload.ModelWarmupManager.ensure_preload", lambda: None)
+    monkeypatch.setattr("utils.llm_utils.check_api_config", lambda: (True, ""))
+    monkeypatch.setattr(RagHandler, "_check_error_reset", staticmethod(lambda: (None, False)))
+    monkeypatch.setattr(
+        handler,
+        "_answer_with_rag",
+        lambda _params, _q, history, **_kw: captured.update(history=history) or {"success": True},
+    )
+
+    res = handler._do_rag_chat_inner(
+        {"question": "什么是川崎病", "history": [{"role": "user", "content": "上次聊到感冒"}]}
+    )
+    assert res["success"] is True
+    assert "我是儿科医生" not in captured["history"]
+    assert "感冒" in captured["history"]
+
+
+def test_profile_rendered_in_dedicated_prompt_section_outside_history_and_citations(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(config, "workspace_path", str(tmp_path), raising=False)
+    monkeypatch.setattr(config, "rag_web_search_enabled", False, raising=False)
+    profile_dir = tmp_path / ".ai_memory"
+    profile_dir.mkdir()
+    profile_text = "我是儿科医生，请少讲儿科基础常识"
+    (profile_dir / "user_profile.json").write_text(json.dumps({"profile_md": profile_text}), encoding="utf-8")
+    events: list = []
+    handler = RagHandler(
+        SimpleNamespace(
+            _ctx=SimpleNamespace(config=config, logger=None),
+            _send_response=lambda resp: events.append(resp),
+        )
+    )
+    monkeypatch.setattr(
+        "sidecar.rag.retriever.retrieve",
+        lambda *_a, **_kw: {
+            "results": [
+                {
+                    "content": "儿科定义原文",
+                    "file_path": "Notes/peds.md",
+                    "file_name": "peds.md",
+                    "source_type": "vector",
+                    "score": 0.9,
+                }
+            ],
+            "retrieval_debug": {},
+        },
+    )
+    captured: dict = {}
+
+    def fake_stream(prompt, **_kw):
+        captured["prompt"] = prompt
+        return "儿科是医学分支[1]。"
+
+    monkeypatch.setattr("utils.llm_utils.call_llm_raw_stream", fake_stream)
+
+    result = handler._answer_with_rag({}, "什么是儿科？", "用户: 上次聊到感冒")
+    assert result["success"] is True
+    prompt = captured["prompt"]
+    assert profile_text in prompt
+    assert prompt.index(profile_text) < prompt.index("对话历史：")
+    history_section = prompt[prompt.index("对话历史：") :]
+    assert profile_text not in history_section
+    assert "感冒" in history_section
+    assert prompt.index(profile_text) < prompt.index("参考资料：")
+
+    done = [e["result"] for e in events if e.get("result", {}).get("type") == "rag_chat_done"][0]
+    assert len(done["citations"]) == 1
+    assert done["citations"][0]["file_path"] == "Notes/peds.md"
+
+    # 清空画像后，后续提问 prompt 不再包含画像段落
+    handler._save_user_profile({"profile_md": ""})
+    handler._answer_with_rag({}, "什么是儿科？", "")
+    prompt2 = captured["prompt"]
+    assert profile_text not in prompt2
+
+
+def test_chunker_marks_qa_archive_doc_kind_by_frontmatter() -> None:
+    from sidecar.rag.chunker import chunk_file
+
+    text = "---\ntype: qa_archive\norigin: assistant\n---\n\n# 问答记录\n\n这是一个足够长度的问答存档正文内容。"
+    for rel in ("Notes/知识问答/q.md", "Notes/其他主题/改名移动后.md"):
+        chunks = chunk_file(rel, text)
+        assert chunks and all(c["doc_kind"] == "qa_archive" for c in chunks)
+
+    normal = chunk_file("Notes/a.md", "# A\n\n普通笔记正文")
+    assert normal and all(c["doc_kind"] == "note" for c in normal)
+
+
+def test_retriever_excludes_qa_archive_by_default_and_explicit_include(tmp_path, monkeypatch) -> None:
+    from sidecar.rag import retriever as ret_mod
+
+    monkeypatch.setattr(config, "workspace_path", str(tmp_path), raising=False)
+    ret_mod._query_cache.clear()
+    rows = [
+        {
+            "id": "n1",
+            "file_path": "Notes/a.md",
+            "content": "正常笔记正文内容关于检索",
+            "doc_kind": "note",
+            "score": 0.8,
+        },
+        {
+            "id": "q1",
+            "file_path": "Notes/知识问答/q.md",
+            "content": "历史问答存档正文",
+            "doc_kind": "qa_archive",
+            "score": 0.95,
+        },
+    ]
+    monkeypatch.setattr("sidecar.rag.embedder.encode_query", lambda _q: {"dense_vec": [0.1]})
+    monkeypatch.setattr("sidecar.rag.index.hybrid_search", lambda *_a, **_kw: [dict(r) for r in rows])
+    monkeypatch.setattr("sidecar.rag.retriever.rerank_enabled", lambda: False, raising=False)
+    monkeypatch.setattr("sidecar.rag.context_expand.expand_retrieval_context", lambda results, **_kw: results)
+
+    try:
+        default_res = ret_mod.retrieve("检索主题问题")
+        paths = [r.get("file_path") for r in default_res["results"]]
+        assert paths == ["Notes/a.md"], f"qa_archive must be excluded by default, got {paths}"
+
+        included = ret_mod.retrieve("检索主题问题", include_qa_archive=True)
+        inc_paths = sorted(r.get("file_path") for r in included["results"])
+        assert inc_paths == ["Notes/a.md", "Notes/知识问答/q.md"], (
+            f"explicit include must return archive too: {inc_paths}"
+        )
+    finally:
+        ret_mod._query_cache.clear()
+
+
+def test_answer_with_rag_filters_qa_archive_defensively(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(config, "workspace_path", str(tmp_path), raising=False)
+    monkeypatch.setattr(config, "rag_web_search_enabled", False, raising=False)
+    events: list = []
+    handler = RagHandler(
+        SimpleNamespace(
+            _ctx=SimpleNamespace(config=config, logger=None),
+            _send_response=lambda r: events.append(r),
+        )
+    )
+    captured: dict = {}
+
+    rows = [
+        {
+            "content": "问答存档内容",
+            "file_path": "Notes/知识问答/q.md",
+            "file_name": "q.md",
+            "doc_kind": "qa_archive",
+            "score": 0.99,
+        },
+        {
+            "content": "真实笔记内容",
+            "file_path": "Notes/real.md",
+            "file_name": "real.md",
+            "doc_kind": "note",
+            "score": 0.9,
+        },
+    ]
+
+    def fake_retrieve(_q, **kwargs):
+        captured["include_kwarg"] = kwargs.get("include_qa_archive", False)
+        return {"results": [dict(r) for r in rows], "retrieval_debug": {}}
+
+    monkeypatch.setattr("sidecar.rag.retriever.retrieve", fake_retrieve)
+
+    def fake_stream(prompt, **_kw):
+        captured["prompt"] = prompt
+        return "回答[1]"
+
+    monkeypatch.setattr("utils.llm_utils.call_llm_raw_stream", fake_stream)
+
+    result = handler._answer_with_rag({}, "普通问题", "")
+    assert result["success"] is True
+    assert "Notes/知识问答/q.md" not in captured["prompt"] and "问答存档内容" not in captured["prompt"]
+    assert captured["include_kwarg"] is False
+
+    # 显式 include_qa_archive 时透传给 retriever 并允许进入上下文
+    def fake_stream2(prompt, **_kw):
+        captured["prompt2"] = prompt
+        return "含存档回答[1][2]"
+
+    monkeypatch.setattr("utils.llm_utils.call_llm_raw_stream", fake_stream2)
+    res2 = handler._answer_with_rag({"include_qa_archive": True}, "含存档问题", "")
+    assert res2["success"] is True
+    assert captured["include_kwarg"] is True
+    assert "问答存档内容" in captured["prompt2"]
+
+
+def test_create_note_from_draft_archive_qa_frontmatter_and_sources(tmp_path, monkeypatch) -> None:
+    from sidecar.handlers.files_handler import FilesHandler
+
+    from utils.text_utils import parse_frontmatter
+
+    monkeypatch.setattr(config, "workspace_path", str(tmp_path), raising=False)
+    monkeypatch.setattr("sidecar.cascade.append_changelog", lambda *_a, **_kw: None)
+    tasks: list = []
+
+    host = SimpleNamespace(
+        _ctx=SimpleNamespace(config=config, logger=None),
+        _send_response=lambda _r: None,
+        _start_task=lambda *a, **kw: tasks.append((a, kw)) or True,
+    )
+    handler = FilesHandler(host)
+    citations = [
+        {
+            "index": 1,
+            "file_path": "Notes/a.md",
+            "file_name": "a.md",
+            "source_label": "笔记A",
+            "section_title": "定义",
+            "start_line": 3,
+            "end_line": 9,
+        },
+        {
+            "index": 2,
+            "source_type": "web",
+            "source_label": "网页B",
+            "url": "https://example.com/b",
+        },
+    ]
+    res = handler._create_note_from_draft(
+        {
+            "title": "混合检索怎么选",
+            "archive_qa": True,
+            "content": '正文结论：优先混合检索[1][2]。\n\nSUGGESTIONS_JSON:["不该入库的追问"]',
+            "qa_citations": citations,
+        }
+    )
+    assert res["success"] is True, res
+    rel = res["path"]
+    assert rel.startswith("Notes/知识问答/")
+    assert tasks == [], "qa archive save must not spawn LLM link suggestion task"
+
+    saved_text = (tmp_path / rel).read_text(encoding="utf-8")
+    meta, body = parse_frontmatter(saved_text)
+    assert meta.get("type") == "qa_archive" and meta.get("origin") == "assistant"
+    assert "正文结论：优先混合检索[1][2]。" in body
+    assert "SUGGESTIONS_JSON" not in saved_text and "不该入库的追问" not in saved_text
+    assert "参考来源" in body
+    assert "Notes/a.md" in body and "定义" in body and "3" in body
+    assert "https://example.com/b" in body
+
+    # 原调用契约（3 参数）仍走原路径
+    normal = handler._create_note_from_draft({"title": "普通草稿", "topic": "", "content": "普通内容正文"})
+    assert normal["success"] is True
+    assert not str(normal["path"]).startswith("Notes/知识问答/")

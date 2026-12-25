@@ -52,7 +52,7 @@ def build_object_detail(store: SemanticStore, kind: str, object_id: str) -> dict
         related_rows = conn.execute(
             """SELECT r.id, r.relation_type, r.confidence, r.source_id, r.target_id,
                       r.block_id
-               FROM relations r WHERE r.source_id = ? OR r.target_id = ?
+               FROM relations r WHERE (r.source_id = ? OR r.target_id = ?) AND r.edge_status != 'rejected'
                ORDER BY r.relation_type, r.id""",
             (object_id, object_id),
         ).fetchall()

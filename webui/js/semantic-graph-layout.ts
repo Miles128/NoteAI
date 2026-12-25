@@ -15,19 +15,22 @@ export type SemanticLabelMode = 'auto' | 'all' | 'none';
 export interface SemanticLayoutConfig {
     /** 紧凑度 20~100：越大距离 / 斥力 / 碰撞半径越小 */
     density: number;
-    /** 节点大小缩放：1.0 为旧基准，默认 0.8（80%） */
+    /** 节点大小缩放：1.0 为当前默认基准（旧基准的 80%），可调范围 0.5~1.8 */
     nodeScale: number;
     labelMode: SemanticLabelMode;
 }
 
+/** 旧节点半径基准 → 当前默认基准（旧基准的 80%），使界面默认显示 100% */
+const NODE_SIZE_BASE_SCALE = 0.8;
+
 export const SEMANTIC_LAYOUT_MODES: SemanticLayoutMode[] = ['force', 'hierarchy', 'cluster', 'category'];
 export const DEFAULT_SEMANTIC_LAYOUT_CONFIG: SemanticLayoutConfig = {
     density: 60,
-    nodeScale: 0.8,
+    nodeScale: 1.0,
     labelMode: 'auto',
 };
 
-const STORAGE_KEY_FALLBACK = 'noteai.semanticGraphLayout.v2';
+const STORAGE_KEY_FALLBACK = 'noteai.semanticGraphLayout.v3';
 
 export function clampNum(v: number, lo: number, hi: number): number {
     return Math.max(lo, Math.min(hi, v));
@@ -42,7 +45,7 @@ export function loadSemanticLayoutConfig(): SemanticLayoutConfig {
             var density = Number(saved.density);
             if (Number.isFinite(density)) cfg.density = clampNum(Math.round(density), 20, 100);
             var nodeScale = Number(saved.nodeScale);
-            if (Number.isFinite(nodeScale)) cfg.nodeScale = clampNum(nodeScale, 0.4, 1.5);
+            if (Number.isFinite(nodeScale)) cfg.nodeScale = clampNum(nodeScale, 0.5, 1.8);
             if (saved.labelMode === 'auto' || saved.labelMode === 'all' || saved.labelMode === 'none') {
                 cfg.labelMode = saved.labelMode;
             }
@@ -57,7 +60,7 @@ export function saveSemanticLayoutConfig(cfg: SemanticLayoutConfig): void {
         var key = (window.Storage && window.Storage.KEYS && (window.Storage.KEYS as any).GRAPH_SEMANTIC_LAYOUT) || STORAGE_KEY_FALLBACK;
         window.Storage.setItem(key, {
             density: clampNum(Math.round(Number(cfg.density) || DEFAULT_SEMANTIC_LAYOUT_CONFIG.density), 20, 100),
-            nodeScale: clampNum(Number(cfg.nodeScale) || DEFAULT_SEMANTIC_LAYOUT_CONFIG.nodeScale, 0.4, 1.5),
+            nodeScale: clampNum(Number(cfg.nodeScale) || DEFAULT_SEMANTIC_LAYOUT_CONFIG.nodeScale, 0.5, 1.8),
             labelMode: cfg.labelMode,
         }, { silent: true });
     } catch (_e) { /* 忽略存储异常 */ }
@@ -65,10 +68,10 @@ export function saveSemanticLayoutConfig(cfg: SemanticLayoutConfig): void {
 
 var _nodeScale = DEFAULT_SEMANTIC_LAYOUT_CONFIG.nodeScale;
 
-/** 更新节点大小缩放（1.0 = 旧基准，默认 0.8） */
+/** 更新节点大小缩放（1.0 = 当前默认基准 / 旧基准的 80%） */
 export function setSemanticNodeScale(scale: number): void {
     var n = Number(scale);
-    _nodeScale = Number.isFinite(n) ? clampNum(n, 0.4, 1.5) : DEFAULT_SEMANTIC_LAYOUT_CONFIG.nodeScale;
+    _nodeScale = Number.isFinite(n) ? clampNum(n, 0.5, 1.8) : DEFAULT_SEMANTIC_LAYOUT_CONFIG.nodeScale;
 }
 
 /** UI 紧凑度（20~100）→ 力导向缩放系数（越小越紧凑） */
@@ -80,7 +83,7 @@ export function endId(v: any): string {
     return typeof v === 'object' && v ? String(v.id) : String(v);
 }
 
-/** 语义图节点半径：基准值 × nodeScale（默认 0.8，即旧实现基准的 80%） */
+/** 语义图节点半径：默认基准（旧实现的 80%）× nodeScale（默认 100%） */
 export function semanticNodeRadius(d: any): number {
     var count = Number(d && d.count) || 1;
     var base: number;
@@ -89,7 +92,7 @@ export function semanticNodeRadius(d: any): number {
     } else {
         base = Math.max(3.8, Math.min(10.2, 2.6 + Math.sqrt(count) * 0.94));
     }
-    return base * _nodeScale;
+    return base * NODE_SIZE_BASE_SCALE * _nodeScale;
 }
 
 export function semanticEdgeWidth(weight: any): number {

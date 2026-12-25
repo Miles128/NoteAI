@@ -43,8 +43,19 @@ jobs:
           uv python install 3.12
           uv sync --python 3.12 --extra dev --extra rag --extra ingest
 
+      - name: Run Python tests before release
+        env:
+          HF_HUB_OFFLINE: "1"
+          TRANSFORMERS_OFFLINE: "1"
+          PYTHONUTF8: "1"
+          NOTEAI_LOG_DIR: /tmp/noteai-logs
+        run: uv run pytest -q
+
       - name: Bundle sidecar Python runtime
         run: bash scripts/bundle_sidecar_python.sh
+
+      - name: Smoke test staged sidecar runtime
+        run: python3 scripts/smoke_sidecar_bundle.py --runtime src-tauri/resources/sidecar-python
 
       - name: Cache Tauri CLI
         id: tauri-cli-cache
@@ -58,12 +69,21 @@ jobs:
         run: cargo install tauri-cli --locked
 
       - name: Build macOS bundle
-        run: cargo tauri build
+        run: |
+          cargo tauri build
+          bash scripts/build_macos_dmg.sh
 
       - name: List artifacts
         run: |
           ls -lh src-tauri/target/release/bundle/dmg || true
           ls -lh src-tauri/target/release/bundle/macos || true
+
+      - name: Smoke test sidecar inside built .app
+        run: |
+          APP_RUNTIME="src-tauri/target/release/bundle/macos/NoteAI.app/Contents/Resources/sidecar-python"
+          test -f "$APP_RUNTIME/main.py"
+          test -x "$APP_RUNTIME/bin/python3"
+          python3 scripts/smoke_sidecar_bundle.py --runtime "$APP_RUNTIME"
 
       - name: Upload dmg
         uses: actions/upload-artifact@v4

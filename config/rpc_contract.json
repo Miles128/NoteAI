@@ -1,0 +1,1283 @@
+{
+  "schema_version": 1,
+  "description": "I1 stage 2 RPC contract: single source of truth for method names, slow/write/frontend metadata, params models and generated TS wrapper signatures. Edit here, then run `python3 scripts/sync_rpc_whitelist.py --fix`.",
+  "methods": {
+    "add_semantic_entity_alias": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": "EntityAliasParams",
+      "ts": {
+        "name": "addSemanticEntityAlias",
+        "params": [
+          "id: string",
+          "alias: string"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "add_watched_folder": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "answer_feedback_list": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "answer_feedback_submit": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "answer_repair_decide": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "answer_repair_list": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "answer_repair_propose": {
+      "slow": true,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "apply_topic_placement_threshold": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "auto_convert_pending": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "backup_workspace": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "book_cancel_generation": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "book_chapter": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": "BookChapterParams",
+      "ts": null
+    },
+    "book_chat": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "book_create": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "book_export_markdown": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "book_generate_all": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "book_generate_chapter": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": "BookChapterParams",
+      "ts": null
+    },
+    "book_get": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": "BookIdParams",
+      "ts": null
+    },
+    "book_list": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "book_outline_generate": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "book_outline_save": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": "BookOutlineSaveParams",
+      "ts": null
+    },
+    "book_publish": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "book_review": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "book_status": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "cancel_ingest": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "chat_conversation_delete": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": "ChatConversationIdParams",
+      "ts": {
+        "name": "chatConversationDelete",
+        "params": [
+          "id: string"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "chat_conversation_get": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": "ChatConversationGetParams",
+      "ts": {
+        "name": "chatConversationGet",
+        "params": [
+          "id: string",
+          "options?: { limit?: number; before_seq?: number | null }"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "chat_conversation_list": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": "ChatConversationListParams",
+      "ts": {
+        "name": "chatConversationList",
+        "params": [
+          "options?: { limit?: number; offset?: number }"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "chat_conversation_pin": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": "ChatConversationPinParams",
+      "ts": {
+        "name": "chatConversationPin",
+        "params": [
+          "id: string",
+          "pinned: boolean"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "chat_conversation_rename": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": "ChatConversationRenameParams",
+      "ts": {
+        "name": "chatConversationRename",
+        "params": [
+          "id: string",
+          "title: string"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "chat_message_append": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": "ChatMessageAppendParams",
+      "ts": {
+        "name": "chatMessageAppend",
+        "params": [
+          "message: Record<string, any>"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "check_ingest_updates": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "clear_cli_agent_session": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "clear_storage": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "confirm_all_links": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "confirm_link": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "create_note_from_draft": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": "CreateNoteFromDraftParams",
+      "ts": {
+        "name": "createNoteFromDraft",
+        "params": [
+          "title: string",
+          "topic?: string",
+          "content?: string",
+          "extra?: { archive_qa?: boolean; qa_citations?: RagCitation[] }"
+        ],
+        "result": "NoteCreateResult"
+      }
+    },
+    "create_topic": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": {
+        "name": "createTopic",
+        "params": [
+          "name: string",
+          "parent?: string"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "delete_file": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": "FilePathParams",
+      "ts": {
+        "name": "deleteFile",
+        "params": [
+          "path: string"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "delete_topic": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": "DeleteTopicParams",
+      "ts": {
+        "name": "deleteTopic",
+        "params": [
+          "topicName: string"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "digest_semantic_relations": {
+      "slow": true,
+      "write": true,
+      "frontend": true,
+      "params_model": "RelationDigestParams",
+      "ts": null
+    },
+    "dismiss_cascade_failure": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": {
+        "name": "dismissCascadeFailure",
+        "params": [
+          "topic: string"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "dismiss_convert_failure": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": {
+        "name": "dismissConvertFailure",
+        "params": [
+          "file: string"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "dismiss_semantic_materialize_failure": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": "SemanticMaterializeRetryParams",
+      "ts": {
+        "name": "dismissSemanticMaterializeFailure",
+        "params": [
+          "kind: string",
+          "targetId: string"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "enqueue_cross_kind_semantic_merges": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "enqueue_semantic_entity_quality": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "ensure_ingest": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "export_notes": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "export_semantic_graph": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "generate_vault_agents_md": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "generate_weekly_brief": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "get_all_pending": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": {
+        "name": "getAllPending",
+        "params": [],
+        "result": "PendingViewPayload"
+      }
+    },
+    "get_api_config": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": {
+        "name": "getApiConfig",
+        "params": [],
+        "result": "ApiConfig"
+      }
+    },
+    "get_backlinks": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "get_components_status": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "get_dashboard_status": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "get_duplicate_review": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "get_file_preview": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": "FilePathParams",
+      "ts": {
+        "name": "getFilePreview",
+        "params": [
+          "path: string"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "get_graph_data": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "get_index_health": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "get_ingest_status": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "get_jobs": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "get_link_stats": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "get_note_semantic_context": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": "FilePathParams",
+      "ts": {
+        "name": "getNoteSemanticContext",
+        "params": [
+          "path: string"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "get_onboarding_status": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "get_project_rules": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "get_semantic_changes": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "get_semantic_compile_status": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "get_semantic_detail": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": {
+        "name": "getSemanticDetail",
+        "params": [
+          "kind: string",
+          "id: string"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "get_semantic_entity_merge_preview": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "get_semantic_graph_data": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "get_semantic_neighbors": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "get_semantic_object_wiki_page": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "get_semantic_path": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "get_semantic_relation_types": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "get_semantic_topic_wiki_page": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "get_semantic_workbench": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": {
+        "name": "getSemanticWorkbench",
+        "params": [
+          "options?: SemanticWorkbenchQuery"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "get_storage_usage": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "get_topic_brief": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "get_topic_tree": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": {
+        "name": "getTopicTree",
+        "params": [],
+        "result": "RpcResult"
+      }
+    },
+    "get_ui_config": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": {
+        "name": "getUiConfig",
+        "params": [],
+        "result": "UiConfig"
+      }
+    },
+    "get_user_profile": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": {
+        "name": "getUserProfile",
+        "params": [],
+        "result": "RpcResult"
+      }
+    },
+    "get_workspace_rules": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "get_workspace_status": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "get_workspace_tree": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": {
+        "name": "getWorkspaceTree",
+        "params": [],
+        "result": "WorkspaceTreeNode[]"
+      }
+    },
+    "import_files": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": "ImportFilesParams",
+      "ts": null
+    },
+    "install_component": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "keep_note_in_topic": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": "KeepNoteInTopicParams",
+      "ts": {
+        "name": "keepNoteInTopic",
+        "params": [
+          "filePath: string",
+          "currentTopic: string",
+          "suggestedTopic: string"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "list_cli_agents": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "list_semantic_pending_relations": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "list_watched_folders": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "llm_rewrite_apply": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": "LlmRewriteApplyParams",
+      "ts": {
+        "name": "llmRewriteApply",
+        "params": [
+          "filePath: string",
+          "rewrittenText: string"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "llm_rewrite_stream": {
+      "slow": true,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": {
+        "name": "llmRewriteStream",
+        "params": [
+          "filePath: string"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "mark_onboarding_done": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "merge_duplicate_notes": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "merge_duplicate_topics": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "merge_note_group": {
+      "slow": true,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "merge_semantic_entities": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": "MergeSemanticEntitiesParams",
+      "ts": {
+        "name": "mergeSemanticEntities",
+        "params": [
+          "sourceId: string",
+          "targetId: string"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "merge_similar_topics": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "move_file": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": "MoveFileParams",
+      "ts": {
+        "name": "moveFile",
+        "params": [
+          "filePath: string",
+          "targetFolder: string"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "needs_workspace_rules_setup": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "on_file_selected": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "preview_topic_merge": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "publish_semantic_object_wiki_page": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "publish_semantic_topic_wiki_page": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "rag_chat": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": "RagChatParams",
+      "ts": null
+    },
+    "rag_index_status": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "rag_rebuild_index": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "read_file_raw": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": "FilePathParams",
+      "ts": {
+        "name": "readFileRaw",
+        "params": [
+          "path: string",
+          "workspace?: string"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "read_preview_raw_slice": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "refresh_log": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "reject_link": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "remove_watched_folder": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "resolve_cross_kind_merges": {
+      "slow": true,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "resolve_topic": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": "ResolveTopicParams",
+      "ts": {
+        "name": "resolveTopic",
+        "params": [
+          "filePath: string",
+          "topic: string"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "restore_workspace_backup": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "retry_all_cascade_failures": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "retry_cascade_topic": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": {
+        "name": "retryCascadeTopic",
+        "params": [
+          "topic: string"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "retry_convert_file": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": {
+        "name": "retryConvertFile",
+        "params": [
+          "file: string"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "retry_ingest": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": {
+        "name": "retryIngest",
+        "params": [
+          "options?: { mode?: string; file_paths?: string[] }"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "retry_semantic_materialize": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": "SemanticMaterializeRetryParams",
+      "ts": {
+        "name": "retrySemanticMaterialize",
+        "params": [
+          "kind: string",
+          "targetId: string"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "reveal_in_finder": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": "FilePathParams",
+      "ts": {
+        "name": "revealInFinder",
+        "params": [
+          "path: string"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "review_semantic_entity_quality": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "run_cli_agent": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "run_kb_lint": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "save_api_config": {
+      "slow": true,
+      "write": true,
+      "frontend": true,
+      "params_model": "SaveApiConfigParams",
+      "ts": {
+        "name": "saveApiConfig",
+        "params": [
+          "config: Partial<ApiConfig>"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "save_file_content": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": "SaveFileContentParams",
+      "ts": {
+        "name": "saveFileContent",
+        "params": [
+          "path: string",
+          "content: string",
+          "extra?: { frontmatter_patch?: Record<string, unknown> }"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "save_project_rules": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "save_ui_config": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": "UiConfigPatchParams",
+      "ts": {
+        "name": "saveUiConfig",
+        "params": [
+          "config: Partial<UiConfig>"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "save_user_profile": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": "SaveUserProfileParams",
+      "ts": {
+        "name": "saveUserProfile",
+        "params": [
+          "payload: { profile_md: string }"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "save_workspace_rules": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "scan_merge_candidates": {
+      "slow": true,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "scan_watched_folder": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "search_files": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": {
+        "name": "searchFiles",
+        "params": [
+          "query: string",
+          "topic?: string",
+          "tag?: string"
+        ],
+        "result": "RpcResult"
+      }
+    },
+    "set_workspace_path": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "start_ingest": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "start_semantic_full_compile": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "start_web_download": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": "StartWebDownloadParams",
+      "ts": null
+    },
+    "stop_cli_agent": {
+      "slow": false,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "suggest_topic_merge_names": {
+      "slow": true,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "test_api_config": {
+      "slow": true,
+      "write": false,
+      "frontend": true,
+      "params_model": "TestApiConfigParams",
+      "ts": null
+    },
+    "topic_meta": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": null,
+      "ts": {
+        "name": "topicMeta",
+        "params": [
+          "topic: string"
+        ],
+        "result": "SemanticTopicMeta"
+      }
+    },
+    "uninstall_component": {
+      "slow": true,
+      "write": true,
+      "frontend": true,
+      "params_model": null,
+      "ts": null
+    },
+    "update_semantic_relation_status": {
+      "slow": false,
+      "write": false,
+      "frontend": true,
+      "params_model": "SemanticRelationStatusParams",
+      "ts": {
+        "name": "updateSemanticRelationStatus",
+        "params": [
+          "relationId: string",
+          "status: string"
+        ],
+        "result": "RpcResult"
+      }
+    }
+  }
+}

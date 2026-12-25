@@ -61,6 +61,7 @@ class AgentRegistry:
         timeout: float | None = None,
         model: str | None = None,
         variant: str | None = None,
+        sandbox_enabled: bool = True,
     ) -> dict[str, Any]:
         """执行指定 agent。"""
         agent = self._get(agent_id)
@@ -78,6 +79,7 @@ class AgentRegistry:
             timeout=timeout,
             model=model,
             variant=variant,
+            sandbox_enabled=sandbox_enabled,
         )
         return result.to_dict()
 
@@ -110,6 +112,7 @@ def run_cli_agent(
     timeout: float | None = None,
     model: str | None = None,
     variant: str | None = None,
+    sandbox_enabled: bool = True,
 ) -> dict[str, Any]:
     """启动 CLI agent 处理用户请求。"""
     return get_registry().run(
@@ -122,4 +125,5 @@ def run_cli_agent(
         timeout=timeout,
         model=model,
         variant=variant,
+        sandbox_enabled=sandbox_enabled,
     )

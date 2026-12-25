@@ -54,12 +54,16 @@ pub fn run() {
             commands::open_file_in_new_window,
         ])
         .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { .. } = event {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let label = window.label().to_string();
                 if label != "main" {
                     return;
                 }
-                let state = window.state::<AppState>();
+                // 先阻止立即关窗退出，等 Python 子进程结束（或超时强杀）后再退出应用，
+                // 避免进程退出先于后台清理线程执行导致 sidecar 孤儿残留。
+                api.prevent_close();
+                let app = window.app_handle().clone();
+                let state = app.state::<AppState>();
                 let child_arc = state.python_child.clone();
                 let stdin_arc = state.python_stdin.clone();
                 {
@@ -71,17 +75,26 @@ pub fn run() {
                         let _ = sender.send(serde_json::Value::Null);
                     }
                 }
-                let child_arc_clone = child_arc.clone();
-                let stdin_arc_clone = stdin_arc.clone();
-                std::thread::spawn(move || {
-                    tauri::async_runtime::block_on(async {
-                        if let Some(mut child) = child_arc_clone.lock().await.take() {
+                tauri::async_runtime::spawn(async move {
+                    if let Some(mut child) = child_arc.lock().await.take() {
+                        // 先关闭 stdin 给 sidecar 优雅退出窗口（读循环 EOF -> shutdown）。
+                        drop(stdin_arc.lock().await.take());
+                        if tokio::time::timeout(std::time::Duration::from_millis(800), child.wait())
+                            .await
+                            .is_err()
+                        {
                             crate::sidecar::kill_process_group(&child);
                             let _ = child.start_kill();
-                            let _ = child.wait().await;
+                            let _ = tokio::time::timeout(
+                                std::time::Duration::from_secs(3),
+                                child.wait(),
+                            )
+                            .await;
                         }
-                        *stdin_arc_clone.lock().await = None;
-                    });
+                    } else {
+                        drop(stdin_arc.lock().await.take());
+                    }
+                    app.exit(0);
                 });
             }
         })

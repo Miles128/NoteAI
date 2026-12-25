@@ -18,7 +18,7 @@ from config.settings import ABSTRACT_FOLDER, BOOKS_FOLDER, NOTES_FOLDER, RAW_FOL
 from utils.logger import logger
 from utils.topic.assigner import auto_process_md_file
 
-WATCHED_WORKSPACE_SUFFIXES = {".md", ".txt", ".docx", ".pptx", ".html", ".doc", ".ppt"}
+WATCHED_WORKSPACE_SUFFIXES = {".md", ".txt", ".pdf", ".docx", ".pptx", ".html", ".doc", ".ppt"}
 
 # 防抖窗口：一次保存可能触发多条 watchdog 事件，聚合后再广播。
 _DEBOUNCE_SECONDS = 5.0
@@ -198,7 +198,7 @@ class WorkspaceWatcher:
         # Auto-convert non-markdown files when they appear in workspace
         if config.ingest_auto_enabled and not is_directory and change_type in ("created", "moved"):
             ext = path.suffix.lower()
-            if ext in (".docx", ".doc", ".pptx", ".ppt", ".html", ".htm", ".txt"):
+            if ext in (".pdf", ".docx", ".doc", ".pptx", ".ppt", ".html", ".htm", ".txt"):
                 parts = rel_parts(path)
                 if not is_hidden_or_ignored(parts) and ABSTRACT_FOLDER not in parts and RAW_FOLDER not in parts:
                     self._host._auto_convert_new_file(str(path))

@@ -5,10 +5,157 @@ import { saveAssistantUiConfig } from './shared';
 // RAG 助手设置 / 组件管理
 // ---------------------------------------------------------------------------
 
+const MAX_EXTRA_WORKSPACES = 12;
+var _extraWorkspaces: string[] = [];
+
+function _setExtraWorkspacesStatus(text: string, isError?: boolean) {
+    var el = document.getElementById('settings-rag-extra-workspaces-status');
+    if (!el) return;
+    el.textContent = text || '';
+    el.style.color = isError ? 'var(--danger, #c0392b)' : '';
+}
+
+function _renderExtraWorkspaces(list: any) {
+    _extraWorkspaces = (Array.isArray(list) ? list : []).filter(function(item: any) {
+        return typeof item === 'string' && item;
+    });
+    var container = document.getElementById('settings-rag-extra-workspaces-list');
+    if (!container) return;
+    var listEl: HTMLElement = container;
+    container.innerHTML = '';
+    if (!_extraWorkspaces.length) {
+        var empty = document.createElement('div');
+        empty.className = 'settings-hint';
+        empty.textContent = window.t('settings.ragExtraWorkspacesEmpty');
+        container.appendChild(empty);
+        return;
+    }
+    _extraWorkspaces.forEach(function(path) {
+        var row = document.createElement('div');
+        row.className = 'settings-extra-workspace-row';
+        row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border:1px solid var(--border);border-radius:6px';
+        var pathEl = document.createElement('span');
+        pathEl.className = 'settings-extra-workspace-path';
+        pathEl.textContent = path;
+        pathEl.title = path;
+        pathEl.style.cssText = 'font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1';
+        var indexBtn = document.createElement('button');
+        indexBtn.type = 'button';
+        indexBtn.className = 'btn btn-secondary settings-extra-workspace-index';
+        indexBtn.textContent = window.t('settings.ragExtraWorkspacesIndexBtn');
+        indexBtn.setAttribute('data-path', path);
+        var removeBtn = document.createElement('button');
+        removeBtn.type = 'button';
+        removeBtn.className = 'btn btn-secondary settings-extra-workspace-remove';
+        removeBtn.textContent = window.t('settings.ragExtraWorkspacesRemove');
+        removeBtn.setAttribute('data-path', path);
+        row.appendChild(pathEl);
+        row.appendChild(indexBtn);
+        row.appendChild(removeBtn);
+        listEl.appendChild(row);
+    });
+}
+
+async function _saveExtraWorkspaces(next: string[], messageKey: string) {
+    var previous = _extraWorkspaces.slice();
+    var result = await saveAssistantUiConfig({ rag_extra_workspaces: next });
+    if (!result || !result.success) {
+        _setExtraWorkspacesStatus(window.t('settings.ragExtraWorkspacesSaveFailed', {
+            message: (result && result.message) || window.t('common.unknownError'),
+        }), true);
+        return;
+    }
+    var saved = Array.isArray(result.rag_extra_workspaces) ? result.rag_extra_workspaces : next;
+    _renderExtraWorkspaces(saved);
+    if (messageKey === 'settings.ragExtraWorkspacesAdded' && saved.length <= previous.length) {
+        _setExtraWorkspacesStatus(window.t('settings.ragExtraWorkspacesDuplicate'), true);
+    } else {
+        _setExtraWorkspacesStatus(window.t(messageKey), false);
+    }
+    try {
+        if (window.state && window.state.loadUiConfig) await window.state.loadUiConfig(true);
+    } catch (_e) { /* noop */ }
+}
+
+function _bindExtraWorkspaceControls() {
+    var addBtn = document.getElementById('settings-rag-extra-workspaces-add') as HTMLButtonElement | null;
+    if (addBtn && !addBtn.dataset.bound) {
+        addBtn.dataset.bound = '1';
+        addBtn.addEventListener('click', async function() {
+            if (!window.api || !window.api.browseFolder) return;
+            var folder = '';
+            try {
+                folder = await window.api.browseFolder();
+            } catch (e) {
+                _setExtraWorkspacesStatus(window.t('settings.ragExtraWorkspacesSaveFailed', {
+                    message: (e as Error).message || String(e),
+                }), true);
+                return;
+            }
+            if (!folder) return;
+            if (_extraWorkspaces.indexOf(folder) !== -1) {
+                _setExtraWorkspacesStatus(window.t('settings.ragExtraWorkspacesDuplicate'), true);
+                return;
+            }
+            if (_extraWorkspaces.length >= MAX_EXTRA_WORKSPACES) {
+                _setExtraWorkspacesStatus(
+                    window.t('settings.ragExtraWorkspacesLimit', { max: MAX_EXTRA_WORKSPACES }),
+                    true
+                );
+                return;
+            }
+            await _saveExtraWorkspaces(_extraWorkspaces.concat([folder]), 'settings.ragExtraWorkspacesAdded');
+        });
+    }
+    var container = document.getElementById('settings-rag-extra-workspaces-list');
+    if (container && !container.dataset.bound) {
+        container.dataset.bound = '1';
+        container.addEventListener('click', async function(ev: any) {
+            var target = ev && ev.target;
+            var btn = target && target.closest ? target.closest('.settings-extra-workspace-remove') : null;
+            if (!btn) {
+                var indexBtn = target && target.closest ? target.closest('.settings-extra-workspace-index') : null;
+                if (!indexBtn) return;
+                var idxPath = indexBtn.getAttribute('data-path') || '';
+                if (!idxPath || !window.api || !window.api.ragRebuildIndex) return;
+                try {
+                    var res = await window.api.ragRebuildIndex({ workspace: idxPath });
+                    if (res && res.success) {
+                        _setExtraWorkspacesStatus(window.t('settings.ragExtraWorkspacesIndexStarted', { path: idxPath }), false);
+                    } else {
+                        _setExtraWorkspacesStatus(window.t('settings.ragExtraWorkspacesIndexFailed', {
+                            message: (res && res.message) || window.t('common.unknownError'),
+                        }), true);
+                    }
+                } catch (e) {
+                    _setExtraWorkspacesStatus(window.t('settings.ragExtraWorkspacesIndexFailed', {
+                        message: (e as Error).message || String(e),
+                    }), true);
+                }
+                return;
+            }
+            var path = btn.getAttribute('data-path') || '';
+            if (!path) return;
+            var next = _extraWorkspaces.filter(function(item: string) { return item !== path; });
+            await _saveExtraWorkspaces(next, 'settings.ragExtraWorkspacesRemoved');
+        });
+    }
+}
+
 export function applyRagSettingsToForm(uiConfig: any) {
     var ragEl = document.getElementById('settings-assistant-rag-enabled') as HTMLInputElement | null;
     if (ragEl) {
         ragEl.checked = uiConfig.rag_enabled === true;
+    }
+    var webSearchEl = document.getElementById('settings-rag-web-search-enabled') as HTMLInputElement | null;
+    if (webSearchEl) {
+        webSearchEl.checked = uiConfig.rag_web_search_enabled === true;
+    }
+    _renderExtraWorkspaces(uiConfig.rag_extra_workspaces);
+    _bindExtraWorkspaceControls();
+    var criticEl = document.getElementById('settings-answer-critic-enabled') as HTMLInputElement | null;
+    if (criticEl) {
+        criticEl.checked = uiConfig.answer_eval_critic_enabled === true;
     }
     updateRagIndexCardVisibility(uiConfig.rag_enabled === true);
 
@@ -53,11 +200,88 @@ export function applyRagSettingsToForm(uiConfig: any) {
     }
     _updateDenseWeightHint();
 
-    if (uiConfig.rag_enabled === true) {
-        refreshRagIndexStatus();
-    }
+    refreshRagIndexStatus();
     refreshComponentsStatus();
     refreshStorageUsage();
+    void loadUserProfileToForm();
+}
+
+function _updateProfileCount() {
+    var area = document.getElementById('settings-user-profile-md') as HTMLTextAreaElement | null;
+    var countEl = document.getElementById('settings-user-profile-count');
+    if (area && countEl) countEl.textContent = (area.value || '').length + ' / 4000';
+}
+
+function _setProfileStatus(text: string) {
+    var statusEl = document.getElementById('settings-user-profile-status');
+    if (statusEl) statusEl.textContent = text;
+}
+
+async function loadUserProfileToForm() {
+    var area = document.getElementById('settings-user-profile-md') as HTMLTextAreaElement | null;
+    if (!area || !window.api || typeof window.api.getUserProfile !== 'function') return;
+    try {
+        var res = await window.api.getUserProfile();
+        if (res && res.success) {
+            area.value = res.profile_md || '';
+            _updateProfileCount();
+        }
+    } catch (e) {
+        _setProfileStatus(window.t('settings.profileLoadFailed', { message: (e as Error).message || String(e) }));
+    }
+}
+
+function bindUserProfileEditor() {
+    var area = document.getElementById('settings-user-profile-md') as HTMLTextAreaElement | null;
+    if (area && !area.dataset.bound) {
+        area.dataset.bound = '1';
+        area.addEventListener('input', _updateProfileCount);
+    }
+    var saveBtn = document.getElementById('settings-user-profile-save') as HTMLButtonElement | null;
+    if (saveBtn && !saveBtn.dataset.bound) {
+        const btn: HTMLButtonElement = saveBtn;
+        btn.dataset.bound = '1';
+        btn.addEventListener('click', async function() {
+            if (!area) return;
+            btn.disabled = true;
+            try {
+                var res = await window.api.saveUserProfile({ profile_md: area.value || '' });
+                if (res && res.success) {
+                    area.value = res.profile_md || '';
+                    _updateProfileCount();
+                    _setProfileStatus(window.t('settings.profileSaved'));
+                } else {
+                    _setProfileStatus(window.t('settings.profileSaveFailed', { message: (res && res.message) || '' }));
+                }
+            } catch (e) {
+                _setProfileStatus(window.t('settings.profileSaveFailed', { message: (e as Error).message || String(e) }));
+            } finally {
+                btn.disabled = false;
+            }
+        });
+    }
+    var clearBtn = document.getElementById('settings-user-profile-clear') as HTMLButtonElement | null;
+    if (clearBtn && !clearBtn.dataset.bound) {
+        const btnClear: HTMLButtonElement = clearBtn;
+        btnClear.dataset.bound = '1';
+        btnClear.addEventListener('click', async function() {
+            btnClear.disabled = true;
+            try {
+                var res = await window.api.saveUserProfile({ profile_md: '' });
+                if (res && res.success) {
+                    if (area) area.value = '';
+                    _updateProfileCount();
+                    _setProfileStatus(window.t('settings.profileCleared'));
+                } else {
+                    _setProfileStatus(window.t('settings.profileSaveFailed', { message: (res && res.message) || '' }));
+                }
+            } catch (e) {
+                _setProfileStatus(window.t('settings.profileSaveFailed', { message: (e as Error).message || String(e) }));
+            } finally {
+                btnClear.disabled = false;
+            }
+        });
+    }
 }
 
 function _updateDenseWeightHint() {
@@ -195,14 +419,14 @@ async function refreshRagIndexStatus() {
 }
 
 function updateRagIndexCardVisibility(ragEnabled: any) {
-    var card = document.getElementById('settings-assistant-rag-index-card');
-    if (card) {
-        card.style.display = ragEnabled ? '' : 'none';
-    }
     var advancedCard = document.getElementById('settings-rag-advanced-card');
     if (advancedCard) {
         advancedCard.style.display = ragEnabled ? '' : 'none';
     }
+    // 索引卡始终可见：它现在位于「RAG 组件、索引存储」维护页，
+    // RAG 未开启时用状态文字 + 禁用的重建按钮提示，而不是整张藏掉。
+    var rebuildBtn = document.getElementById('settings-assistant-rebuild-index-btn') as HTMLButtonElement | null;
+    if (rebuildBtn) rebuildBtn.disabled = !ragEnabled;
 }
 
 function _estimateIndexTime() {
@@ -456,6 +680,7 @@ function _bindRagAdvancedControls() {
 }
 
 export function initRagSettings() {
+    _bindExtraWorkspaceControls();
     const ragEl = document.getElementById('settings-assistant-rag-enabled') as HTMLInputElement | null;
     if (ragEl && !ragEl.dataset.bound) {
         ragEl.dataset.bound = '1';
@@ -471,6 +696,24 @@ export function initRagSettings() {
             }
         });
     }
+
+    const webSearchEl = document.getElementById('settings-rag-web-search-enabled') as HTMLInputElement | null;
+    if (webSearchEl && !webSearchEl.dataset.bound) {
+        webSearchEl.dataset.bound = '1';
+        webSearchEl.addEventListener('change', function() {
+            saveAssistantUiConfig({ rag_web_search_enabled: webSearchEl.checked });
+        });
+    }
+
+    const criticEl = document.getElementById('settings-answer-critic-enabled') as HTMLInputElement | null;
+    if (criticEl && !criticEl.dataset.bound) {
+        criticEl.dataset.bound = '1';
+        criticEl.addEventListener('change', function() {
+            saveAssistantUiConfig({ answer_eval_critic_enabled: criticEl.checked });
+        });
+    }
+
+    bindUserProfileEditor();
 
     if (!window.__componentInstallBound) {
         window.__componentInstallBound = true;

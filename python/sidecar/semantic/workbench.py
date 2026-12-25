@@ -130,18 +130,28 @@ def note_semantic_context(store: SemanticStore, path: str) -> dict:
                 )
             ]
 
+        from sidecar.semantic.relation_types import RELATION_TYPE_LABELS
+
         entities = objects("entities", "entity")
         concepts = objects("concepts", "concept")
+        entity_ids = {item["id"] for item in entities}
         labels = {item["id"]: item["canonical_name"] for item in [*entities, *concepts]}
         relations = []
         for row in conn.execute(
             """SELECT DISTINCT r.id, r.source_id, r.target_id, r.relation_type, r.confidence
                FROM relations r JOIN blocks b ON b.id = r.block_id
-               WHERE b.document_id = ? ORDER BY r.relation_type, r.id""",
+               WHERE b.document_id = ? AND r.edge_status != 'rejected' ORDER BY r.relation_type, r.id""",
             (doc["id"],),
         ):
             if row["source_id"] in labels and row["target_id"] in labels:
                 relations.append(
-                    {**dict(row), "source_name": labels[row["source_id"]], "target_name": labels[row["target_id"]]}
+                    {
+                        **dict(row),
+                        "source_name": labels[row["source_id"]],
+                        "target_name": labels[row["target_id"]],
+                        "source_kind": "entity" if row["source_id"] in entity_ids else "concept",
+                        "target_kind": "entity" if row["target_id"] in entity_ids else "concept",
+                        "relation_label": RELATION_TYPE_LABELS.get(row["relation_type"], row["relation_type"]),
+                    }
                 )
     return {"success": True, "entities": entities, "concepts": concepts, "relations": relations}

@@ -64,6 +64,16 @@ CREATE TABLE IF NOT EXISTS concept_aliases (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_concept_aliases_concept ON concept_aliases(concept_id);
+CREATE TABLE IF NOT EXISTS relation_decisions (
+    block_key TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    relation_type TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    edge_status TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (block_key, source_id, relation_type, target_id)
+);
+CREATE INDEX IF NOT EXISTS idx_relation_decisions_block ON relation_decisions(block_key);
 """
 
 

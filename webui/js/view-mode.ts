@@ -4,7 +4,7 @@
  * 三态互斥：
  * - notes：仅笔记主界面（关闭图形与对话面板）；
  * - graph：图形面板（关闭对话面板）；
- * - chat：对话面板（关闭图形面板，笔记主界面仍保留并可用）。
+ * - chat：整页对话（右侧区域全部让给对话面板，隐藏笔记列与正文）。
  */
 (function() { 'use strict';
 
@@ -68,9 +68,11 @@ function switchMode(mode: string): void {
         return;
     }
 
-    // chat：关闭图形后打开对话面板；笔记主界面保持可见、可继续操作。
+    // chat：关闭图形后进入整页对话（右侧区域只显示对话）。
     closeGraphIfOpen();
-    if (window.AssistantModule && window.AssistantModule.ensureOpen) {
+    if (window.AssistantModule && window.AssistantModule.ensurePageOpen) {
+        window.AssistantModule.ensurePageOpen();
+    } else if (window.AssistantModule && window.AssistantModule.ensureOpen) {
         window.AssistantModule.ensureOpen();
     }
     sync();

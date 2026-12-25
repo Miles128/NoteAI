@@ -17,11 +17,11 @@ LLM_REWRITE_PROMPT: |-
      - 合并相似要点
      - 补充必要的逻辑连接词
   6. **语言**：保持原文语言（中文/英文），不翻译
-  7. **YAML frontmatter**：保留原文的 YAML frontmatter 不做修改
+  7. **YAML frontmatter**：输入正文不含 YAML frontmatter（元数据由系统保留并自动合并），不要输出 YAML frontmatter
 
   ## 输出要求
 
-  直接输出重写后的完整 Markdown 文档（包含 YAML frontmatter 和新标题），不要添加任何解释说明。
+  直接输出重写后的完整 Markdown 正文（以新的一级标题开头，不要输出 YAML frontmatter），不要添加任何解释说明。
 
   ---
 

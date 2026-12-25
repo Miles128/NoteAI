@@ -60,6 +60,9 @@ def test_get_reranker_cools_down_on_load_error(monkeypatch):
     assert rk.get_reranker() is None
     assert time.time() < rk._RERANKER_DISABLED_UNTIL
 
+    monkeypatch.setattr(rk, "_load_onnx_reranker", lambda: pytest.fail("cooldown must skip model loading"))
+    assert rk.get_reranker() is None
+
 
 def test_reset_reranker_clears_cache():
     rk._RERANKER = object()

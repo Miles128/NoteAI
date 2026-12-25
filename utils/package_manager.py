@@ -89,8 +89,14 @@ def _target_python() -> str:
     return _app_python() or sys.executable
 
 
+def _is_bundled_runtime() -> bool:
+    return os.environ.get("NOTEAI_BUNDLED_RUNTIME") == "1"
+
+
 def uninstall_feature(feature: str) -> tuple[bool, str]:
     """Uninstall packages for a feature group from the active Python environment."""
+    if _is_bundled_runtime():
+        return False, "随应用安装包内置的组件不支持在包内卸载（请使用应用内功能开关关闭）"
     deps = _FEATURE_GROUPS.get(feature)
     if deps is None:
         return False, f"unknown feature: {feature}"
@@ -152,7 +158,7 @@ def list_components() -> list[dict]:
                 "desc_en": labels.get("desc_en", ""),
                 "installed": is_feature_available(key),
                 "user_removed": is_component_removed(key),
-                "removable": key in _FEATURE_GROUPS and bool(_FEATURE_GROUPS[key]),
+                "removable": key in _FEATURE_GROUPS and bool(_FEATURE_GROUPS[key]) and not _is_bundled_runtime(),
             }
         )
     return items

@@ -38,12 +38,12 @@
         return JSON.parse(JSON.stringify(snapshot));
     }
 
-    function getUi(key?: string): any {
+    function getUi(key?: string): unknown {
         if (key === undefined) return Object.assign({}, _ui);
         return _ui[key];
     }
 
-    function setUi(key: string, value: any): void {
+    function setUi(key: string, value: unknown): void {
         _ui[key] = value;
     }
 
@@ -110,7 +110,7 @@
         };
     }
 
-    async function saveApiConfig(config: Partial<ApiConfig>): Promise<any> {
+    async function saveApiConfig(config: Partial<ApiConfig>): Promise<RpcResult> {
         try {
             var result = await window.api.saveApiConfig(config);
             _state.apiConfig = Object.assign({}, _state.apiConfig, config);
@@ -121,7 +121,7 @@
         }
     }
 
-    async function saveUiConfig(config: Partial<UiConfig>): Promise<any> {
+    async function saveUiConfig(config: Partial<UiConfig>): Promise<RpcResult> {
         try {
             var result = await window.api.saveUiConfig(config);
             _state.uiConfig = Object.assign({}, _state.uiConfig, config);

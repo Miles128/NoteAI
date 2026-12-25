@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
 from config import config
 from config.settings import NOTES_FOLDER, RAW_FOLDER
+from utils.atomic_write import atomic_write_text
 from utils.helpers import (
     clean_text,
     ensure_dir,
@@ -574,8 +575,7 @@ class WebDownloader:
                         result["content"], title=article_title, tags=[], source=url
                     )
 
-                    with open(file_path, "w", encoding="utf-8") as f:
-                        f.write(content_with_frontmatter)
+                    atomic_write_text(file_path, content_with_frontmatter)
 
                     tags = extract_tags_from_filename(str(file_path))
                     if tags:

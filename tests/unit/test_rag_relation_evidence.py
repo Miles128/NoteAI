@@ -164,7 +164,6 @@ def _focus_object() -> dict:
 
 def test_rag_prompt_injects_relation_evidence(monkeypatch, tmp_path) -> None:
     config.workspace_path = str(tmp_path)
-    monkeypatch.setattr(config, "rag_semantic_objects_v2", True)
     events: list = []
     handler = _handler(events)
     captured: dict = {}
@@ -228,7 +227,6 @@ def test_rag_prompt_injects_relation_evidence(monkeypatch, tmp_path) -> None:
 
 def test_lightrag_graph_context_is_background_not_citation(monkeypatch, tmp_path) -> None:
     config.workspace_path = str(tmp_path)
-    monkeypatch.setattr(config, "rag_semantic_objects_v2", True)
     events: list = []
     handler = _handler(events)
     captured: dict = {}
@@ -257,7 +255,6 @@ def test_lightrag_graph_context_is_background_not_citation(monkeypatch, tmp_path
 
 def test_every_citation_is_reachable(monkeypatch, tmp_path) -> None:
     config.workspace_path = str(tmp_path)
-    monkeypatch.setattr(config, "rag_semantic_objects_v2", True)
     events: list = []
     handler = _handler(events)
     _patch_retrieval(
@@ -341,7 +338,6 @@ def test_freshness_marks_current_schema_fresh(tmp_path: Path) -> None:
 
 def test_retrieval_meta_carries_semantic_freshness(monkeypatch, tmp_path) -> None:
     config.workspace_path = str(tmp_path)
-    monkeypatch.setattr(config, "rag_semantic_objects_v2", True)
     events: list = []
     handler = _handler(events)
     _patch_retrieval(monkeypatch, [])

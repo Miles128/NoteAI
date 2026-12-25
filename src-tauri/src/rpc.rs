@@ -19,6 +19,11 @@ pub(crate) fn fail_pending_requests(state: &AppState, message: &str) {
 static ALLOWED_PYTHON_METHODS: &[&str] = &[
     "add_semantic_entity_alias",
     "add_watched_folder",
+    "answer_feedback_list",
+    "answer_feedback_submit",
+    "answer_repair_decide",
+    "answer_repair_list",
+    "answer_repair_propose",
     "apply_topic_placement_threshold",
     "auto_convert_pending",
     "backup_workspace",
@@ -37,6 +42,12 @@ static ALLOWED_PYTHON_METHODS: &[&str] = &[
     "book_review",
     "book_status",
     "cancel_ingest",
+    "chat_conversation_delete",
+    "chat_conversation_get",
+    "chat_conversation_list",
+    "chat_conversation_pin",
+    "chat_conversation_rename",
+    "chat_message_append",
     "check_ingest_updates",
     "clear_cli_agent_session",
     "clear_storage",
@@ -46,8 +57,10 @@ static ALLOWED_PYTHON_METHODS: &[&str] = &[
     "create_topic",
     "delete_file",
     "delete_topic",
+    "digest_semantic_relations",
     "dismiss_cascade_failure",
     "dismiss_convert_failure",
+    "dismiss_semantic_materialize_failure",
     "enqueue_cross_kind_semantic_merges",
     "enqueue_semantic_entity_quality",
     "ensure_ingest",
@@ -85,6 +98,7 @@ static ALLOWED_PYTHON_METHODS: &[&str] = &[
     "get_topic_brief",
     "get_topic_tree",
     "get_ui_config",
+    "get_user_profile",
     "get_workspace_rules",
     "get_workspace_status",
     "get_workspace_tree",
@@ -123,6 +137,7 @@ static ALLOWED_PYTHON_METHODS: &[&str] = &[
     "retry_cascade_topic",
     "retry_convert_file",
     "retry_ingest",
+    "retry_semantic_materialize",
     "reveal_in_finder",
     "review_semantic_entity_quality",
     "run_cli_agent",
@@ -131,6 +146,7 @@ static ALLOWED_PYTHON_METHODS: &[&str] = &[
     "save_file_content",
     "save_project_rules",
     "save_ui_config",
+    "save_user_profile",
     "save_workspace_rules",
     "scan_merge_candidates",
     "scan_watched_folder",
@@ -147,16 +163,28 @@ static ALLOWED_PYTHON_METHODS: &[&str] = &[
     "update_semantic_relation_status",
 ];
 
-/// RPC ack timeout. Long work (RAG chat, ingest) returns immediately and streams via python-event.
+#[derive(serde::Deserialize)]
+struct RpcTimeoutConfig {
+    default_timeout_secs: u64,
+    method_timeouts: HashMap<String, u64>,
+}
+
+static RPC_TIMEOUTS: OnceLock<RpcTimeoutConfig> = OnceLock::new();
+
+fn timeout_config() -> &'static RpcTimeoutConfig {
+    RPC_TIMEOUTS.get_or_init(|| {
+        serde_json::from_str(include_str!("../../config/rpc_timeouts.json"))
+            .expect("invalid config/rpc_timeouts.json")
+    })
+}
+
+/// RPC ack timeout（秒）。单一事实源 config/rpc_timeouts.json；流式长任务立即 ack 走 python-event。
 fn rpc_timeout_secs(method: &str) -> u64 {
-    match method {
-        // CLI 联网深度研究需多轮检索+打开网页核对，实测约 5-6 分钟；
-        // Python 侧硬超时 840s，此处留 60s 余量。
-        "resolve_cross_kind_merges" => 1800,
-        "start_ingest" | "ensure_ingest" | "retry_ingest" | "rag_rebuild_index"
-        | "cancel_ingest" => 120,
-        _ => 60,
-    }
+    let cfg = timeout_config();
+    cfg.method_timeouts
+        .get(method)
+        .copied()
+        .unwrap_or(cfg.default_timeout_secs)
 }
 
 static ALLOWED_METHODS_SET: OnceLock<HashSet<&'static str>> = OnceLock::new();
@@ -413,5 +441,19 @@ mod tests {
         let now = Instant::now();
         assert!(window_allows(&mut hits, now, 1, Duration::from_secs(60)));
         assert_eq!(hits.len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod timeout_tests {
+    use super::rpc_timeout_secs;
+
+    #[test]
+    fn slow_sync_methods_have_budget_above_python_timeouts() {
+        assert_eq!(rpc_timeout_secs("llm_rewrite_stream"), 210);
+        assert!(rpc_timeout_secs("llm_rewrite_stream") > 120 + 60);
+        assert_eq!(rpc_timeout_secs("uninstall_component"), 330);
+        assert!(rpc_timeout_secs("uninstall_component") > 300);
+        assert_eq!(rpc_timeout_secs("get_topic_tree"), 60);
     }
 }

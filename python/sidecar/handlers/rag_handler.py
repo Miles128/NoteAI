@@ -1,4 +1,5 @@
 import contextlib
+import hashlib
 import json
 import re
 import threading
@@ -24,6 +25,18 @@ from sidecar.rag.chat_support import (
     _strip_suggestions_sentinel,
     _template_suggestions,
 )
+from sidecar.rpc_schemas import (
+    ChatConversationGetParams,
+    ChatConversationIdParams,
+    ChatConversationListParams,
+    ChatConversationPinParams,
+    ChatConversationRenameParams,
+    ChatMessageAppendParams,
+    RagChatParams,
+    SaveUserProfileParams,
+)
+from utils.atomic_write import atomic_write_text
+from utils.error_handler import log_exception
 from utils.logger import logger
 
 
@@ -44,7 +57,7 @@ class RagHandler(BaseHandler):
     _normalize_citations = staticmethod(_normalize_citations)
     _extractive_compress = staticmethod(_extractive_compress)
 
-    _SUGGESTIONS_SENTINEL_RE = re.compile(r"SUGGESTIONS_JSON:\s*(\[[^\]]*\])")
+    _SUGGESTIONS_SENTINEL_RE = re.compile(r"(?:^|\n)[ \t]*SUGGESTIONS_JSON:")
 
     @staticmethod
     def _ai_chat_disabled_message() -> str | None:
@@ -77,7 +90,15 @@ class RagHandler(BaseHandler):
 
         from sidecar.rag.retriever import rebuild_index
 
-        workspace = params.get("workspace", config.workspace_path)
+        requested_workspace = str(params.get("workspace") or "").strip()
+        if requested_workspace:
+            from sidecar.rag.knowledge_scope import resolve_allowed_workspace
+
+            workspace = resolve_allowed_workspace(requested_workspace)
+            if not workspace:
+                return {"success": False, "message": "工作区不在允许的知识库列表中"}
+        else:
+            workspace = config.workspace_path
 
         if not self._rag_build_lock.acquire(blocking=False):
             return {"success": False, "message": "索引构建正在进行中"}
@@ -158,47 +179,103 @@ class RagHandler(BaseHandler):
         t.start()
         return {"success": True, "status": "started"}
 
+    _AUTH_COOLDOWN_SECONDS = 60
+
     @staticmethod
     def _error_state_path():
         ws = config.workspace_path or ""
         p = Path(ws) / WORKSPACE_APP_FOLDER / RAG_INDEX_FOLDER / "error_state.json"
-        p.parent.mkdir(parents=True, exist_ok=True)
+        if ws:
+            p.parent.mkdir(parents=True, exist_ok=True)
         return str(p)
+
+    @staticmethod
+    def _is_auth_or_quota_error(msg: str) -> bool:
+        """仅 HTTP 401/403、配额/余额或明确鉴权失败属于可冷却错误（排除 1401/4010ms 误匹配与本地权限错误）。"""
+        text = str(msg or "")
+        if re.search(r"(?<!\d)(401|403)(?!\d)", text):
+            return True
+        low = text.lower()
+        markers = (
+            "insufficient_quota",
+            "insufficient balance",
+            "余额不足",
+            "配额不足",
+            "invalid_api_key",
+            "invalid api key",
+            "incorrect api key",
+            "api key 无效",
+            "api key 错误",
+            "api key 不正确",
+            "unauthorized",
+            "authentication failed",
+            "鉴权失败",
+            "认证失败",
+        )
+        return any(m in low for m in markers)
+
+    @staticmethod
+    def _cooldown_fingerprint() -> str:
+        """绑定 api_base + model_name + api_key 摘要（不落明文 Key 或完整 Key 哈希）。"""
+        key_digest = hashlib.sha256(str(config.api_key or "").encode("utf-8")).hexdigest()[:8]
+        raw = f"{config.api_base or ''}|{config.model_name or ''}|{key_digest}"
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
     @staticmethod
     def _check_error_reset():
         import time
 
+        if not config.workspace_path:
+            return None, False
         try:
             ep = RagHandler._error_state_path()
             data = json.loads(Path(ep).read_text(encoding="utf-8"))
-            ts = data.get("ts", 0)
-            if time.time() - ts < config.rag_error_cooldown_seconds:
+            ts = float(data.get("ts", 0) or 0)
+            fp = str(data.get("fp") or data.get("fingerprint") or "")
+            if fp != RagHandler._cooldown_fingerprint():
+                Path(ep).unlink(missing_ok=True)
+                return None, False
+            if time.time() - ts < RagHandler._AUTH_COOLDOWN_SECONDS:
                 return data.get("msg", ""), True
             Path(ep).unlink(missing_ok=True)
-        except (OSError, json.JSONDecodeError, ValueError):
+        except (OSError, json.JSONDecodeError, ValueError, TypeError):
             pass
         return None, False
 
     @staticmethod
     def _clear_error_reset():
+        if not config.workspace_path:
+            return
         with contextlib.suppress(OSError):
             Path(RagHandler._error_state_path()).unlink(missing_ok=True)
 
     @staticmethod
     def _record_error(msg):
+        """E1：网络抖动/超时/5xx/限流/检索失败不冷却；仅鉴权与配额类错误写 60s 冷却。"""
+        if not config.workspace_path:
+            return
+        if not RagHandler._is_auth_or_quota_error(str(msg)):
+            RagHandler._clear_error_reset()
+            return
+
         import time
 
         with contextlib.suppress(OSError):
-            Path(RagHandler._error_state_path()).write_text(
-                json.dumps({"ts": time.time(), "msg": msg}, ensure_ascii=False), encoding="utf-8"
+            payload = json.dumps(
+                {
+                    "ts": time.time(),
+                    "msg": str(msg),
+                    "fp": RagHandler._cooldown_fingerprint(),
+                },
+                ensure_ascii=False,
             )
+            atomic_write_text(RagHandler._error_state_path(), payload)
 
-    def _emit_rag_error(self, message: str) -> None:
+    def _emit_rag_error(self, message: str, *, cooldown: bool = False) -> None:
         self._send_response(
             {
                 "id": "event",
-                "result": {"type": "rag_error", "message": message},
+                "result": {"type": "rag_error", "message": message, "cooldown": bool(cooldown)},
             }
         )
 
@@ -228,7 +305,10 @@ class RagHandler(BaseHandler):
                 result = self._do_rag_chat_inner(params)
                 if isinstance(result, dict) and not result.get("success", True):
                     if not result.get("error_emitted"):
-                        self._emit_rag_error(result.get("message", "请求失败"))
+                        self._emit_rag_error(
+                            result.get("message", "请求失败"),
+                            cooldown=bool(result.get("cooldown")),
+                        )
             except Exception as e:
                 RagHandler._record_error(str(e))
                 self._emit_rag_error(str(e))
@@ -275,9 +355,12 @@ class RagHandler(BaseHandler):
         if err:
             return err
 
-        err_msg, has_recent_error = RagHandler._check_error_reset()
-        if has_recent_error:
-            return {"success": False, "message": f"[冷却] {err_msg}"}
+        if params.get("force_retry"):
+            RagHandler._clear_error_reset()
+        else:
+            err_msg, has_recent_error = RagHandler._check_error_reset()
+            if has_recent_error:
+                return {"success": False, "message": f"[冷却] {err_msg}", "cooldown": True}
 
         try:
             is_valid, error_msg = check_api_config()
@@ -287,46 +370,80 @@ class RagHandler(BaseHandler):
             return {"success": False, "message": str(e)}
 
         history = self._limited_history(params.get("history"))
-        profile = self._load_user_profile(workspace)
-        context = self._personal_context(profile, history)
+        # 画像不再混进 history，由 answer_with_rag 经独立 {profile_section} 槽位注入。
+        context = self._personal_context("", history)
         if params.get("selection_lookup"):
             return self._answer_selection_lookup(params, question)
 
-        # Default every normal conversation to the workspace so a greeting or
-        # broadly phrased question cannot silently bypass the evidence path.
-        # Web remains available only through the selection route override.
+        # 常规对话默认走工作区证据链路（不因寒暄或宽泛措辞静默跳过检索）；
+        # 联网补充是否附加由 rag_web_search_enabled 控制，划词显式 web 覆盖走联网回答。
         return self._answer_with_rag(params, question, context)
 
     def _answer_selection_lookup(self, params, selection: str) -> dict:
         """Stream a quick explanation first, then append evidence from the selected route."""
-        from utils.llm_utils import APIConfigError, call_llm_raw_stream
+        from prompts import SELECTION_QUICK_EXPLAIN_PROMPT
+        from utils.llm_utils import call_llm_raw_stream
 
         if not config.ai_writing_enabled:
             return {"success": False, "message": "AI 划词解释已关闭。请在 设置 → AI 功能 中开启"}
 
         current_file = params.get("current_file") or ""
         context = (params.get("selection_context") or "").strip()[:2000]
-        prompt = (
-            "你在帮助用户阅读笔记。先给出简洁、明确的快速解释；这不是检索结论，"
-            "不要编造来源。\n\n"
-            f"选中文本：{selection}\n当前文件：{current_file or '未知'}\n上下文：{context or '未提供'}"
+        prompt = SELECTION_QUICK_EXPLAIN_PROMPT.format(
+            selection=selection,
+            current_file=current_file or "未知",
+            context=context or "未提供",
         )
         try:
             batcher = RagChatChunkBatcher(self._send_response)
             try:
-                call_llm_raw_stream(prompt, temperature=0.3, chunk_callback=batcher.append)
+                quick_answer = call_llm_raw_stream(prompt, temperature=0.3, chunk_callback=batcher.append)
             finally:
                 batcher.flush()
-        except (APIConfigError, Exception) as e:
+        except Exception as e:
             return self._fail_rag(str(e))
 
-        # 划词路由：仅尊重显式 UI 覆盖；auto 与主对话一致默认走知识库。
+        prefix = (quick_answer or "").strip()
+        # 划词路由：auto 与「问知识库」默认本地补充，仅显式 selection_route == "web" 走联网补充
         requested_route = params.get("selection_route", "auto")
         if requested_route == "web":
-            self._send_chat_chunk("\n\n---\n\n### 联网补充\n\n")
-            return self._answer_without_retrieval(selection, "", intent="web")
-        self._send_chat_chunk("\n\n---\n\n### 知识库补充\n\n")
-        return self._answer_with_rag(params, selection, "")
+            divider = "\n\n---\n\n### 联网补充\n\n"
+            self._send_chat_chunk(divider)
+            answer_prefix = f"{prefix}{divider}" if prefix else ""
+            return self._answer_without_retrieval(selection, "", intent="web", answer_prefix=answer_prefix)
+        divider = "\n\n---\n\n### 知识库补充\n\n"
+        self._send_chat_chunk(divider)
+        answer_prefix = f"{prefix}{divider}" if prefix else ""
+        return self._answer_with_rag(params, selection, "", answer_prefix=answer_prefix)
+
+    def _get_user_profile(self, params):
+        workspace = self.config.workspace_path
+        profile_md = self._load_user_profile(workspace) if workspace else ""
+        return {"success": True, "profile_md": profile_md, "max_chars": 4000}
+
+    def _save_user_profile(self, params):
+        workspace, err = self._require_workspace()
+        if err:
+            return err
+        raw = params.get("profile_md", "")
+        if raw is None:
+            raw = ""
+        if not isinstance(raw, str):
+            return {"success": False, "message": "profile_md 必须是字符串"}
+        text = raw.strip()
+        if len(text) > 4000:
+            return {"success": False, "message": f"用户画像最多 4000 字（当前 {len(text)} 字）"}
+
+        profile_path = Path(workspace) / ".ai_memory" / "user_profile.json"
+        try:
+            if not text:
+                profile_path.unlink(missing_ok=True)
+                return {"success": True, "profile_md": "", "cleared": True}
+            payload = json.dumps({"profile_md": text}, ensure_ascii=False, indent=2) + "\n"
+            atomic_write_text(profile_path, payload, mode=0o600, mkdir_parents=True)
+        except OSError as e:
+            return {"success": False, "message": f"保存用户画像失败：{e}"}
+        return {"success": True, "profile_md": text, "max_chars": 4000}
 
     def _send_chat_chunk(self, token: str) -> None:
         self._send_response(
@@ -336,8 +453,57 @@ class RagHandler(BaseHandler):
             }
         )
 
-    def _finish_chat(self, question: str, answer: str, citations: list | None = None) -> dict:
-        display_answer, suggestions = RagHandler._strip_suggestions_sentinel(answer)
+    def _record_answer_trace(
+        self,
+        *,
+        question: str,
+        answer: str,
+        raw_answer: str,
+        citations: list,
+        suggestions: list[str] | None,
+        trace_ctx: dict,
+    ) -> str | None:
+        try:
+            workspace = self.config.workspace_path
+            if not workspace:
+                return None
+            from sidecar.rag.answer_trace import record_answer_trace
+
+            trace = record_answer_trace(
+                workspace,
+                question=question,
+                answer=answer,
+                raw_answer=raw_answer,
+                citations=citations,
+                suggestions=suggestions,
+                question_shape=str(trace_ctx.get("question_shape") or ""),
+                intent=str(trace_ctx.get("intent") or ""),
+                retrieval_debug=trace_ctx.get("retrieval_debug"),
+                context_text=str(trace_ctx.get("context_text") or ""),
+                critic_applied=bool(trace_ctx.get("critic_applied")),
+                model=str(getattr(self.config, "model_name", "") or ""),
+            )
+            return str(trace.get("trace_id") or "") if isinstance(trace, dict) else None
+        except Exception as e:
+            log_exception("[rag] answer trace hook failed", e, level="warning", logger=logger)
+            return None
+
+    def _finish_chat(
+        self,
+        question: str,
+        answer: str,
+        citations: list | None = None,
+        *,
+        answer_prefix: str = "",
+        suggestions: list[str] | None = None,
+        trace_ctx: dict | None = None,
+        raw_answer: str | None = None,
+    ) -> dict:
+        if suggestions is None:
+            display_answer, parsed_suggestions = RagHandler._strip_suggestions_sentinel(answer)
+            suggestions = parsed_suggestions
+        else:
+            display_answer = answer or ""
         display_answer = RagHandler._normalize_citations(display_answer, citations)
         if not suggestions and citations:
             # Model omitted the sentinel: fall back to template suggestions.
@@ -345,27 +511,106 @@ class RagHandler(BaseHandler):
         if not display_answer.strip():
             return self._fail_rag("AI 未生成回复")
 
+        full_answer = f"{answer_prefix}{display_answer}" if answer_prefix else display_answer
         RagHandler._clear_error_reset()
+
+        trace_id = ""
+        if trace_ctx is not None:
+            trace_id = (
+                self._record_answer_trace(
+                    question=question,
+                    answer=full_answer,
+                    raw_answer=raw_answer if raw_answer is not None else answer,
+                    citations=citations or [],
+                    suggestions=suggestions,
+                    trace_ctx=trace_ctx,
+                )
+                or ""
+            )
 
         self._send_response(
             {
                 "id": "event",
                 "result": {
                     "type": "rag_chat_done",
-                    "answer": display_answer,
+                    "answer": full_answer,
                     "suggestions": suggestions,
                     "citations": citations or [],
                     "citation_quality": self._citation_quality(citations),
+                    "trace_id": trace_id,
                 },
             }
         )
-        return {"success": True, "suggestions": suggestions}
+        return {"success": True, "answer": full_answer, "suggestions": suggestions, "trace_id": trace_id}
 
-    def _answer_without_retrieval(self, question: str, compressed_history: str, *, intent: str = "general") -> dict:
-        return answer_without_retrieval(self, question, compressed_history, intent=intent)
+    def _answer_without_retrieval(
+        self,
+        question: str,
+        compressed_history: str,
+        *,
+        intent: str = "general",
+        answer_prefix: str = "",
+    ) -> dict:
+        return answer_without_retrieval(self, question, compressed_history, intent=intent, answer_prefix=answer_prefix)
 
-    def _answer_with_rag(self, params, question: str, compressed_history: str, *, intent: str = "workspace") -> dict:
-        return answer_with_rag(self, params, question, compressed_history, intent=intent)
+    def _answer_with_rag(
+        self,
+        params,
+        question: str,
+        compressed_history: str,
+        *,
+        intent: str = "workspace",
+        answer_prefix: str = "",
+    ) -> dict:
+        return answer_with_rag(self, params, question, compressed_history, intent=intent, answer_prefix=answer_prefix)
+
+    def _chat_conversation_list(self, params):
+        workspace, err = self._require_workspace()
+        if err:
+            return err
+        from sidecar import chat_store
+
+        return chat_store.list_conversations(workspace, params)
+
+    def _chat_conversation_get(self, params):
+        workspace, err = self._require_workspace()
+        if err:
+            return err
+        from sidecar import chat_store
+
+        return chat_store.get_conversation(workspace, params)
+
+    def _chat_conversation_rename(self, params):
+        workspace, err = self._require_workspace()
+        if err:
+            return err
+        from sidecar import chat_store
+
+        return chat_store.rename_conversation(workspace, params)
+
+    def _chat_conversation_pin(self, params):
+        workspace, err = self._require_workspace()
+        if err:
+            return err
+        from sidecar import chat_store
+
+        return chat_store.set_conversation_pinned(workspace, params)
+
+    def _chat_conversation_delete(self, params):
+        workspace, err = self._require_workspace()
+        if err:
+            return err
+        from sidecar import chat_store
+
+        return chat_store.delete_conversation(workspace, params)
+
+    def _chat_message_append(self, params):
+        workspace, err = self._require_workspace()
+        if err:
+            return err
+        from sidecar import chat_store
+
+        return chat_store.append_message(workspace, params)
 
     def _rag_rebuild_index(self, params):
         """Manual index update; incremental when the existing collection is healthy."""
@@ -451,7 +696,85 @@ class RagHandler(BaseHandler):
         except Exception as e:
             return {"success": False, "message": str(e)}
 
+    def _answer_feedback_submit(self, params):
+        workspace, err = self._require_workspace()
+        if err:
+            return err
+        from sidecar.rag.answer_feedback import submit_feedback
+
+        return submit_feedback(workspace, params)
+
+    def _answer_feedback_list(self, params):
+        workspace, err = self._require_workspace()
+        if err:
+            return err
+        from sidecar.rag.answer_feedback import list_feedback
+
+        return list_feedback(
+            workspace,
+            trace_id=str(params.get("trace_id") or ""),
+            limit=int(params.get("limit") or 200),
+        )
+
+    def _answer_repair_propose(self, params):
+        workspace, err = self._require_workspace()
+        if err:
+            return err
+        from sidecar.rag.answer_repair import run_repair_proposals
+
+        try:
+            min_support = max(1, int(params.get("min_support") or 2))
+            max_clusters = max(1, min(int(params.get("max_clusters") or 5), 20))
+        except (TypeError, ValueError):
+            return {"success": False, "message": "参数无效"}
+        dry_run = bool(params.get("dry_run"))
+        result = run_repair_proposals(
+            workspace,
+            min_support=min_support,
+            max_clusters=max_clusters,
+            dry_run=dry_run,
+        )
+        return {"success": not result["errors"], "message": "; ".join(result["errors"]), "dry_run": dry_run, **result}
+
+    def _answer_repair_list(self, params):
+        workspace, err = self._require_workspace()
+        if err:
+            return err
+        from sidecar.rag.answer_repair import list_proposals
+
+        return {"success": True, "proposals": list_proposals(workspace)}
+
+    def _answer_repair_decide(self, params):
+        workspace, err = self._require_workspace()
+        if err:
+            return err
+        from sidecar.rag.answer_repair import update_proposal_status
+
+        return update_proposal_status(
+            workspace,
+            str(params.get("proposal_id") or ""),
+            str(params.get("status") or ""),
+            str(params.get("note") or ""),
+        )
+
     def register_routes(self, router):
         router.register("rag_rebuild_index", self._rag_rebuild_index)
-        router.register("rag_chat", self._rag_chat)
+        router.register("rag_chat", self._rag_chat, params_model=RagChatParams)
         router.register("rag_index_status", self._rag_index_status)
+        router.register("answer_feedback_submit", self._answer_feedback_submit)
+        router.register("answer_feedback_list", self._answer_feedback_list)
+        router.register("answer_repair_propose", self._answer_repair_propose, slow=True)
+        router.register("answer_repair_list", self._answer_repair_list)
+        router.register("answer_repair_decide", self._answer_repair_decide)
+        router.register("chat_conversation_list", self._chat_conversation_list, params_model=ChatConversationListParams)
+        router.register("chat_conversation_get", self._chat_conversation_get, params_model=ChatConversationGetParams)
+        router.register(
+            "chat_conversation_rename", self._chat_conversation_rename, params_model=ChatConversationRenameParams
+        )
+        router.register("chat_conversation_pin", self._chat_conversation_pin, params_model=ChatConversationPinParams)
+        router.register(
+            "chat_conversation_delete", self._chat_conversation_delete, params_model=ChatConversationIdParams
+        )
+        router.register("chat_message_append", self._chat_message_append, params_model=ChatMessageAppendParams)
+        router.register("get_user_profile", self._get_user_profile)
+        router.register("save_user_profile", self._save_user_profile, params_model=SaveUserProfileParams)

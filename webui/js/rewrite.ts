@@ -119,6 +119,12 @@ function _finishRewriteStream(data: any) {
     }
 }
 
+function _stripFrontmatterText(text: string): string {
+    var s = String(text || '');
+    var m = s.match(/^\s*---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*\r?\n?/);
+    return m ? s.slice(m[0].length) : s;
+}
+
 function _showRewriteDiffView() {
     var oldText = window._rewriteOriginalText || '';
     var newText = window._rewritePendingText || '';
@@ -170,6 +176,13 @@ async function onRewriteConfirm() {
     try {
         var result = await window.api.llmRewriteApply(filePath, rewrittenText);
         if (result && result.success) {
+            var te = window.TiptapEditor;
+            if (te && te.filePath === filePath && te.isActive) {
+                if (typeof result.content === 'string') {
+                    te.originalContent = result.content;
+                }
+                te.userEdited = false;
+            }
             window.updateStatus(window.t('common.saved'));
             if (window.StatusbarModule && window.StatusbarModule.updateSaveStatus) {
                 window.StatusbarModule.updateSaveStatus('saved', window.t('common.saved'));
@@ -235,7 +248,11 @@ async function onLLMRewrite() {
 
     try {
         var rawResult = await window.api.readFileRaw(rewritePath);
-        window._rewriteOriginalText = (rawResult && rawResult.content) ? rawResult.content : '';
+        var decodedOriginal = '';
+        if (rawResult && rawResult.success && rawResult.content) {
+            try { decodedOriginal = window.b64DecodeUtf8(rawResult.content); } catch (_decErr) { decodedOriginal = ''; }
+        }
+        window._rewriteOriginalText = _stripFrontmatterText(decodedOriginal);
     } catch (e) {
         window._rewriteOriginalText = '';
     }

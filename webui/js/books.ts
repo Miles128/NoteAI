@@ -1,7 +1,8 @@
 (function() { 'use strict';
 
-// 书库 / 静态阅读器（P0）：只读取工作区 books/ 目录，不调用任何 LLM。
+// 书库阅读与生成闭环（写书/大纲/单章重写通过 RPC 调 sidecar books 流水线）。
 var _booksVisible = false;
+var _outlineDraft: Array<{ [key: string]: any }> = [];
 var _books: BookSummary[] = [];
 var _currentBook: BookSummary | null = null;
 var _currentChapter: BookChapterCursor | null = null;
@@ -51,6 +52,9 @@ function toggleBooksPanel() {
 function showBooksPanel() {
     var panel = booksEl('books-panel');
     if (!panel) return;
+    if (window.AssistantModule && window.AssistantModule.closePage) {
+        window.AssistantModule.closePage();
+    }
     if (window.SemanticWorkbenchModule && window.SemanticWorkbenchModule.deactivate) {
         window.SemanticWorkbenchModule.deactivate();
     }
@@ -156,19 +160,29 @@ function renderToc() {
     var html = '<div class="book-toc-heading">' + esc(t('books.tocHeading', '目录')) + '</div>';
     entries.forEach(function(entry: BookTocEntry) {
         var active = _currentChapter && (_currentChapter.id === entry.id);
+        var failed = entry.status === 'failed';
         var pending = !entry.path || entry.status === 'pending';
+        var regenBtn = (entry.path || failed)
+            ? '<button type="button" class="book-toc-regen-btn" data-chapter-id="' + esc(entry.id) + '" title="' + esc(t('books.regenChapter', '重新生成本章')) + '" style="flex-shrink:0;padding:2px 6px;margin:2px 0;font-size:12px;line-height:1.4;">↻</button>'
+            : '';
         if (pending) {
-            html += '<div class="book-toc-item pending" title="' + esc(t('books.pendingTitle', '尚未生成')) + '">'
+            html += '<div style="display:flex;align-items:center;gap:2px;">'
+                + '<div class="book-toc-item pending" style="flex:1;min-width:0;" title="' + esc(t(failed ? 'books.failedBadge' : 'books.pendingTitle', failed ? '生成失败，可重试' : '尚未生成')) + '">'
                 + '<span class="book-toc-order">' + (entry.order || '') + '</span>'
                 + '<span class="book-toc-title">' + esc(entry.title || entry.id) + '</span>'
-                + '<span class="book-toc-badge">' + esc(t('books.pendingBadge', '待生成')) + '</span>'
+                + '<span class="book-toc-badge">' + esc(t(failed ? 'books.failedBadge' : 'books.pendingBadge', failed ? '失败·重试' : '待生成')) + '</span>'
+                + '</div>'
+                + regenBtn
                 + '</div>';
             return;
         }
-        html += '<button class="book-toc-item' + (active ? ' active' : '') + '" data-chapter-id="' + esc(entry.id) + '" onclick="BooksModule.openChapter(this.dataset.chapterId)">'
+        html += '<div style="display:flex;align-items:center;gap:2px;">'
+            + '<button class="book-toc-item' + (active ? ' active' : '') + '" style="flex:1;min-width:0;" data-chapter-id="' + esc(entry.id) + '" onclick="BooksModule.openChapter(this.dataset.chapterId)">'
             + '<span class="book-toc-order">' + (entry.order || '') + '</span>'
             + '<span class="book-toc-title">' + esc(entry.title || entry.id) + '</span>'
-            + '</button>';
+            + '</button>'
+            + regenBtn
+            + '</div>';
     });
     toc.innerHTML = html + renderBookmarksHtml();
     updateBookmarkButton();
@@ -180,10 +194,14 @@ function updateBookActions() {
     var cancelBtn = booksEl('book-cancel-btn');
     var reviewBtn = booksEl('book-review-btn');
     var chatBtn = booksEl('book-chat-btn');
+    var editOutlineBtn = booksEl('book-edit-outline-btn');
+    var regenChapterBtn = booksEl('book-regen-chapter-btn');
     var hasToc = !!(_currentBook && (_currentBook.toc || []).length);
     var hasChapters = !!(_currentBook && (_currentBook.toc || []).some(function(entry: BookTocEntry) { return !!entry.path; }));
     var hasBook = !!_currentBook;
     if (outlineBtn) outlineBtn.style.display = (hasBook && !_generating && !hasToc) ? 'inline-flex' : 'none';
+    if (editOutlineBtn) editOutlineBtn.style.display = (hasBook && !_generating && hasToc) ? 'inline-flex' : 'none';
+    if (regenChapterBtn) regenChapterBtn.style.display = (_currentChapter && hasBook && !_generating) ? 'inline-flex' : 'none';
     if (genBtn) genBtn.style.display = (hasBook && !_generating && hasToc) ? 'inline-flex' : 'none';
     if (cancelBtn) cancelBtn.style.display = (_generating) ? 'inline-flex' : 'none';
     if (reviewBtn) reviewBtn.style.display = (hasBook && !_generating && hasChapters) ? 'inline-flex' : 'none';
@@ -620,6 +638,7 @@ function renderChapter(payload: BookChapterResult) {
     renderToc();
     if (list) renderBooksList();
     updateChapterNav();
+    updateBookActions();
     renderReaderProgress();
     saveReadingProgress();
     var scroller = booksEl('book-reader-scroll');
@@ -755,6 +774,241 @@ function generateAll() {
     });
 }
 
+function regenerateCurrentChapter() {
+    if (!_currentChapter || !_currentChapter.id) return Promise.resolve();
+    return regenerateChapter(_currentChapter.id);
+}
+
+function regenerateChapter(chapterId: string) {
+    if (!_currentBook || _generating || !chapterId) return Promise.resolve();
+    if (!window.api || !window.api.bookGenerateChapter) return Promise.resolve();
+    var entry = (_currentBook.toc || []).filter(function(item: BookTocEntry) { return item.id === chapterId; })[0];
+    if (entry && entry.path) {
+        var msg = t('books.confirmRegenChapter', '重新生成本章会用新稿替换当前章节（旧稿自动备份到 .noteai/book_backups/），继续吗？');
+        if (!window.confirm(msg)) return Promise.resolve();
+    }
+    var bookId = _currentBook.id;
+    _generating = true;
+    updateBookActions();
+    showProgress(0, t('books.regenChapterStarted', '正在重新生成本章…'));
+    setBooksStatus(t('books.regenChapterStarted', '正在重新生成本章…'));
+    return window.api.bookGenerateChapter(bookId, chapterId).then(function(result: BookActionResult) {
+        if (!result || !result.success) {
+            _generating = false;
+            hideProgress();
+            updateBookActions();
+            setBooksStatus((result && result.message) || t('books.writeStartFailed', '开始写书失败'));
+            return;
+        }
+        startStatusPolling();
+        refreshStatus(false);
+    }).catch(function(err: unknown) {
+        _generating = false;
+        hideProgress();
+        updateBookActions();
+        setBooksStatus(t('books.writeFailed', '写书失败: {error}', { error: errText(err) }));
+    });
+}
+
+function openOutlineEditor() {
+    if (!_currentBook) return;
+    _outlineDraft = (_currentBook.toc || []).map(function(entry: BookTocEntry) {
+        return Object.assign({}, entry);
+    });
+    renderOutlineEditorList();
+    var overlay = booksEl('books-outline-overlay');
+    if (overlay) overlay.style.display = 'flex';
+}
+
+function closeOutlineEditor() {
+    var overlay = booksEl('books-outline-overlay');
+    if (overlay) overlay.style.display = 'none';
+    _outlineDraft = [];
+}
+
+function renderOutlineEditorList() {
+    var listEl = booksEl('books-outline-editor-list');
+    if (!listEl) return;
+    const listContainer: HTMLElement = listEl;
+    listContainer.innerHTML = '';
+    _outlineDraft.forEach(function(item, idx) {
+        var row = document.createElement('div');
+        row.className = 'books-outline-row';
+        row.style.cssText = 'display:flex;align-items:center;gap:6px;margin-bottom:6px;';
+
+        var orderEl = document.createElement('span');
+        orderEl.className = 'book-toc-order';
+        orderEl.textContent = String(idx + 1);
+        row.appendChild(orderEl);
+
+        var input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'form-input book-outline-title-input';
+        input.style.cssText = 'flex:1;min-width:0;';
+        input.setAttribute('data-index', String(idx));
+        input.value = String(item.title || '');
+        row.appendChild(input);
+
+        var actions: Array<[string, string]> = [
+            ['up', '↑'],
+            ['down', '↓'],
+            ['remove', '×']
+        ];
+        actions.forEach(function(pair) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'book-nav-btn book-outline-action-btn';
+            b.setAttribute('data-action', pair[0]);
+            b.setAttribute('data-index', String(idx));
+            b.textContent = pair[1];
+            b.style.cssText = 'flex-shrink:0;padding:2px 7px;';
+            row.appendChild(b);
+        });
+        listContainer.appendChild(row);
+    });
+}
+
+function syncOutlineDraftFromInputs() {
+    var listEl = booksEl('books-outline-editor-list');
+    if (!listEl) return;
+    var inputs = listEl.querySelectorAll('.book-outline-title-input');
+    for (var i = 0; i < inputs.length; i++) {
+        var idx = parseInt((inputs[i] as HTMLElement).getAttribute('data-index') || String(i), 10);
+        if (!isNaN(idx) && idx >= 0 && idx < _outlineDraft.length) {
+            _outlineDraft[idx].title = (inputs[i] as HTMLInputElement).value;
+        }
+    }
+}
+
+function addOutlineChapter() {
+    _outlineDraft.push({
+        id: '',
+        title: '',
+        summary: '',
+        objectives: [],
+        estimated_words: 2000,
+        source_refs: [],
+        status: 'pending'
+    });
+    renderOutlineEditorList();
+    var listEl = booksEl('books-outline-editor-list');
+    if (listEl) {
+        var inputs = listEl.querySelectorAll('.book-outline-title-input');
+        if (inputs.length) (inputs[inputs.length - 1] as HTMLInputElement).focus();
+    }
+}
+
+function saveOutlineEditor() {
+    if (!_currentBook) return Promise.resolve();
+    syncOutlineDraftFromInputs();
+    if (!_outlineDraft.length) {
+        setBooksStatus(t('books.emptyOutlineDraft', '大纲至少需要保留一章，请先新增章节。'));
+        return Promise.resolve();
+    }
+    for (var i = 0; i < _outlineDraft.length; i++) {
+        if (!String(_outlineDraft[i].title || '').trim()) {
+            setBooksStatus(t('books.emptyTitleError', '章节标题不能为空。'));
+            return Promise.resolve();
+        }
+    }
+    var bookId = _currentBook.id;
+    var payload = _outlineDraft.map(function(item) {
+        var copy = Object.assign({}, item);
+        copy.title = String(item.title || '').trim();
+        return copy;
+    });
+    var saveBtn = booksEl('books-outline-save-btn') as HTMLButtonElement | null;
+    if (saveBtn) saveBtn.disabled = true;
+    return window.api.bookOutlineSave(bookId, payload).then(function(result: any) {
+        if (saveBtn) saveBtn.disabled = false;
+        if (!result || !result.success) {
+            setBooksStatus((result && result.message) || t('books.outlineSaveFailed', '大纲保存失败'));
+            return;
+        }
+        closeOutlineEditor();
+        setBooksStatus(t('books.outlineSaved', '大纲已保存'));
+        return openBook(bookId);
+    }).catch(function(err: unknown) {
+        if (saveBtn) saveBtn.disabled = false;
+        setBooksStatus(t('books.outlineSaveFailed', '大纲保存失败') + ': ' + errText(err));
+    });
+}
+
+function regenerateOutlineFromEditor() {
+    if (!_currentBook) return Promise.resolve();
+    var msg = t('books.confirmRegenOutline', '让 AI 重新规划大纲只替换目录规划，不会删除已写章节文件。是否继续？');
+    if (!window.confirm(msg)) return Promise.resolve();
+    closeOutlineEditor();
+    return generateOutline();
+}
+
+function bindBookActionDelegates() {
+    var tocEl = booksEl('book-reader-toc');
+    if (tocEl && !tocEl.dataset.actionBound) {
+        tocEl.dataset.actionBound = '1';
+        tocEl.addEventListener('click', function(e: Event) {
+            var target = e.target as HTMLElement | null;
+            var btn = target && target.closest ? target.closest('.book-toc-regen-btn') as HTMLElement | null : null;
+            if (!btn) return;
+            e.preventDefault();
+            e.stopPropagation();
+            var cid = btn.getAttribute('data-chapter-id') || '';
+            if (cid) regenerateChapter(cid);
+        });
+    }
+
+    var reviewItems = booksEl('books-review-items');
+    if (reviewItems && !reviewItems.dataset.actionBound) {
+        reviewItems.dataset.actionBound = '1';
+        reviewItems.addEventListener('click', function(e: Event) {
+            var target = e.target as HTMLElement | null;
+            var btn = target && target.closest ? target.closest('.books-review-rewrite-btn') as HTMLElement | null : null;
+            if (!btn) return;
+            e.preventDefault();
+            e.stopPropagation();
+            var cid = btn.getAttribute('data-chapter-id') || '';
+            closeReview();
+            if (cid) regenerateChapter(cid);
+        });
+    }
+
+    var outlineList = booksEl('books-outline-editor-list');
+    if (outlineList && !outlineList.dataset.actionBound) {
+        outlineList.dataset.actionBound = '1';
+        outlineList.addEventListener('input', function(e: Event) {
+            var target = e.target as HTMLInputElement | null;
+            if (!target || !target.classList.contains('book-outline-title-input')) return;
+            var idx = parseInt(target.getAttribute('data-index') || '-1', 10);
+            if (!isNaN(idx) && idx >= 0 && idx < _outlineDraft.length) {
+                _outlineDraft[idx].title = target.value;
+            }
+        });
+        outlineList.addEventListener('click', function(e: Event) {
+            var target = e.target as HTMLElement | null;
+            var btn = target && target.closest ? target.closest('.book-outline-action-btn') as HTMLElement | null : null;
+            if (!btn) return;
+            e.preventDefault();
+            var idx = parseInt(btn.getAttribute('data-index') || '-1', 10);
+            if (isNaN(idx) || idx < 0 || idx >= _outlineDraft.length) return;
+            var action = btn.getAttribute('data-action');
+            if (action === 'up' && idx > 0) {
+                var prev = _outlineDraft[idx - 1];
+                _outlineDraft[idx - 1] = _outlineDraft[idx];
+                _outlineDraft[idx] = prev;
+            } else if (action === 'down' && idx < _outlineDraft.length - 1) {
+                var next = _outlineDraft[idx + 1];
+                _outlineDraft[idx + 1] = _outlineDraft[idx];
+                _outlineDraft[idx] = next;
+            } else if (action === 'remove') {
+                _outlineDraft.splice(idx, 1);
+            } else {
+                return;
+            }
+            renderOutlineEditorList();
+        });
+    }
+}
+
 function cancelGeneration() {
     if (!_currentBook || !window.api || !window.api.bookCancelGeneration) return Promise.resolve();
     setBooksStatus(t('books.stopping', '正在停止生成…'));
@@ -797,6 +1051,9 @@ function renderReview() {
                 html += '<div class="books-review-item ' + (item.level === 'error' ? 'error' : 'warning') + '">'
                     + '<span class="books-review-level">' + esc(level) + '</span>'
                     + '<span class="books-review-message">' + esc(item.message) + '</span>'
+                    + (item.chapter_id
+                        ? '<button type="button" class="books-review-rewrite-btn" data-chapter-id="' + esc(item.chapter_id) + '" style="margin-left:8px;flex-shrink:0;padding:1px 6px;font-size:12px;">' + esc(t('books.rewriteThisChapter', '重写此章')) + '</button>'
+                        : '')
                     + '</div>';
             });
             itemsEl.innerHTML = html;
@@ -1214,6 +1471,7 @@ function resetForWorkspaceChange() {
 function initBooks() {
     renderBooksList();
     renderReaderEmpty();
+    bindBookActionDelegates();
     // 切换工作区后书库需要重新读取；切换动作由工作区模块完成后触发该事件。
     window.addEventListener('noteai:workspace-changed', resetForWorkspaceChange);
     document.addEventListener('book_chat_chunk', handleBookChatEvent);
@@ -1246,6 +1504,13 @@ window.BooksModule = {
     nextChapter: nextChapter,
     generateOutline: generateOutline,
     generateAll: generateAll,
+    regenerateChapter: regenerateChapter,
+    regenerateCurrentChapter: regenerateCurrentChapter,
+    openOutlineEditor: openOutlineEditor,
+    closeOutlineEditor: closeOutlineEditor,
+    addOutlineChapter: addOutlineChapter,
+    saveOutlineEditor: saveOutlineEditor,
+    regenerateOutlineFromEditor: regenerateOutlineFromEditor,
     cancelGeneration: cancelGeneration,
     createBookPrompt: createBookPrompt,
     createFromTopic: createFromTopic,

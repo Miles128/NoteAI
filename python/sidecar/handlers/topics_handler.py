@@ -10,6 +10,11 @@ from sidecar.cascade import (
 )
 from sidecar.handlers.base import BaseHandler
 from sidecar.mixins.topics_3tier_mixin import Topics3TierMixin
+from sidecar.rpc_schemas import (
+    DeleteTopicParams,
+    KeepNoteInTopicParams,
+    ResolveTopicParams,
+)
 from sidecar.topics.folders import (
     delete_topic_folder as _delete_topic_folder_service,
 )
@@ -411,9 +416,9 @@ class TopicsHandler(BaseHandler, Topics3TierMixin):
         router.register("get_topic_tree", self._get_topic_tree)
         router.register("topic_meta", self._topic_meta)
         router.register("create_topic", self._create_topic)
-        router.register("delete_topic", self._delete_topic)
-        router.register("resolve_topic", self._resolve_topic)
-        router.register("keep_note_in_topic", self._keep_note_in_topic)
+        router.register("delete_topic", self._delete_topic, params_model=DeleteTopicParams)
+        router.register("resolve_topic", self._resolve_topic, params_model=ResolveTopicParams)
+        router.register("keep_note_in_topic", self._keep_note_in_topic, params_model=KeepNoteInTopicParams)
         router.register("apply_topic_placement_threshold", self._apply_topic_placement_threshold)
         router.register("suggest_topic_merge_names", self._suggest_topic_merge_names, slow=True)
         router.register("merge_similar_topics", self._merge_similar_topics)

@@ -13,7 +13,7 @@ class ComponentHandler(BaseHandler):
     def register_routes(self, router):
         router.register("get_components_status", self._get_components_status)
         router.register("install_component", self._install_component)
-        router.register("uninstall_component", self._uninstall_component)
+        router.register("uninstall_component", self._uninstall_component, slow=True)
 
     def _get_components_status(self, params):
         return {"success": True, "components": list_components()}

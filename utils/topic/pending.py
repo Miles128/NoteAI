@@ -17,10 +17,6 @@ def _get_pending_path():
     return Path(workspace) / ".pending_topics.json"
 
 
-def get_pending_path():
-    return _get_pending_path()
-
-
 def load_pending():
     with _pending_lock:
         path = _get_pending_path()

@@ -402,8 +402,45 @@ def test_block_extraction_materializes_traceable_typed_relation(
     assert detail["item"]["related"][0]["object_id"] == "concept-1"
     assert context["relations"][0]["source_name"] == "BM25"
     assert context["relations"][0]["target_name"] == "混合检索"
+    assert context["relations"][0]["source_kind"] == "entity"
+    assert context["relations"][0]["target_kind"] == "concept"
+    assert context["relations"][0]["relation_label"] == "适用于"
     assert "## 关联对象" in page["content"]
     assert "混合检索" in page["content"]
+
+    store.save_block_extraction(
+        block_id="block-1",
+        block_hash="concept-to-entity-hash",
+        prompt_version=1,
+        extracted_at="2026-07-19T10:05:00Z",
+        concepts=[{"id": "concept-2", "canonical_name": "稀疏检索", "description": "词法检索", "confidence": 0.9}],
+        entities=[
+            {
+                "id": "entity-1",
+                "canonical_name": "BM25",
+                "entity_type": "algorithm",
+                "description": "关键词排序算法",
+                "confidence": 0.9,
+            }
+        ],
+        relations=[
+            {
+                "source_name": "稀疏检索",
+                "target_name": "BM25",
+                "relation_type": "USES",
+                "evidence_text": "稀疏检索使用 BM25。",
+                "confidence": 0.9,
+            }
+        ],
+    )
+    context2 = semantic_handler._get_note_semantic_context({"path": "Notes/AI/RAG.md"})
+    c2e = [r for r in context2["relations"] if r["source_name"] == "稀疏检索"][0]
+    assert c2e["source_kind"] == "concept"
+    assert c2e["target_kind"] == "entity"
+
+    ts = (Path(__file__).resolve().parents[2] / "webui" / "js" / "inspector.ts").read_text(encoding="utf-8")
+    assert "data-semantic-kind=\"' + sourceKind" in ts
+    assert "data-semantic-kind=\"' + targetKind" in ts
 
 
 def test_extraction_dedups_variant_spellings_into_existing_object(

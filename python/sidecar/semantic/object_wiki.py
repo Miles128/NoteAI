@@ -64,7 +64,7 @@ def _load_object(store: SemanticStore, kind: str, object_id: str) -> dict:
         related = []
         for relation in conn.execute(
             """SELECT id, source_id, target_id, relation_type, confidence
-               FROM relations WHERE source_id = ? OR target_id = ?
+               FROM relations WHERE (source_id = ? OR target_id = ?) AND edge_status != 'rejected'
                ORDER BY relation_type, id""",
             (object_id, object_id),
         ):

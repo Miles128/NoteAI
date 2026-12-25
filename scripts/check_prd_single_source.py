@@ -19,6 +19,28 @@ def main() -> int:
             continue
         errors.append(f"Active duplicate PRD found: {path.relative_to(ROOT)}; archive it under docs/archive/")
 
+    if CANONICAL_PRD.is_file():
+        body = CANONICAL_PRD.read_text(encoding="utf-8")
+        forbidden_stale = [
+            "固定支持以下 14 种",
+            "14 种关系",
+            "每个正式 Claim 必须包含",
+            "数据库中不存在没有 Evidence 的正式 Claim",
+            "Claim-only",
+            "源证据覆盖率为 100%",
+            "Claim、Evidence 与 Topic",
+            "Notes/RAG对话/",
+            "仅比较同一主体/谓词/适用范围下的候选命题",
+        ]
+        for phrase in forbidden_stale:
+            if phrase in body:
+                errors.append(f"Stale/removed scope phrase reintroduced in canonical PRD: {phrase!r}")
+        for required in ("relation_types.py",):
+            if required not in body:
+                errors.append(f"Canonical PRD missing expected reference: {required}")
+        if "13 类" not in body and "13 种" not in body:
+            errors.append("Canonical PRD must state the 13 relation types count matching relation_types.py")
+
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1

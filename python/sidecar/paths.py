@@ -27,15 +27,12 @@ def _has_path_traversal(path: str) -> bool:
     return False
 
 
-def resolve_workspace_path(path: str) -> str | None:
-    if not path:
-        return None
-    workspace = config.workspace_path
-    if not workspace:
-        logger.warning("resolve_workspace_path: workspace not set")
+def resolve_path_in_workspace(workspace: str, path: str) -> str | None:
+    """Resolve ``path`` strictly inside ``workspace`` (symlinks/traversal rejected)."""
+    if not workspace or not path:
         return None
     if _has_path_traversal(path):
-        logger.warning(f"resolve_workspace_path: path contains traversal or control chars: {path}")
+        logger.warning(f"resolve_path_in_workspace: path contains traversal or control chars: {path}")
         return None
     try:
         workspace_abs = Path(workspace).resolve()
@@ -44,12 +41,22 @@ def resolve_workspace_path(path: str) -> str | None:
         return str(target_abs)
     except ValueError:
         logger.warning(
-            f"resolve_workspace_path: path outside workspace: path={path}, workspace={workspace}",
+            f"resolve_path_in_workspace: path outside workspace: path={path}, workspace={workspace}",
         )
         return None
     except Exception as e:
-        logger.warning(f"resolve_workspace_path error for '{path}': {e}")
+        logger.warning(f"resolve_path_in_workspace error for '{path}': {e}")
         return None
+
+
+def resolve_workspace_path(path: str) -> str | None:
+    if not path:
+        return None
+    workspace = config.workspace_path
+    if not workspace:
+        logger.warning("resolve_workspace_path: workspace not set")
+        return None
+    return resolve_path_in_workspace(workspace, path)
 
 
 def find_file_by_name_in_workspace(path: str) -> str | None:

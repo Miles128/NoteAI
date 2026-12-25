@@ -29,7 +29,9 @@ class GeminiAgent(BaseCliAgent):
     ) -> list[str]:
         args: list[str] = []
         if skip_permissions:
-            args.extend(["--mode", "autonomous"])
+            args.extend(["--approval-mode", "yolo", "--skip-trust"])
+        if model:
+            args += ["-m", model]
         scoped = append_workspace_boundary(
             prompt,
             workspace,

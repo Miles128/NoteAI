@@ -7,8 +7,45 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+from pydantic import BaseModel, TypeAdapter, ValidationError
+
 from utils.error_codes import ErrorCode, NoteAIError, make_error
 from utils.logger import logger
+
+
+def _validate_params_with_model(params_model: Any, params: Any) -> None:
+    """Validate incoming params against a pydantic BaseModel subclass or TypeAdapter.
+
+    Raises NoteAIError(INVALID_PARAMS) on failure so the handler is never invoked.
+    """
+    data: Any = {} if params is None else params
+    try:
+        if isinstance(params_model, type) and issubclass(params_model, BaseModel):
+            if not isinstance(data, dict):
+                raise NoteAIError(ErrorCode.INVALID_PARAMS, "RPC params 必须是 JSON 对象")
+            params_model.model_validate(data)
+        elif isinstance(params_model, TypeAdapter):
+            params_model.validate_python(data)
+        else:
+            raise TypeError(f"Unsupported params_model: {type(params_model).__name__}")
+    except ValidationError as exc:
+        errors = [
+            {
+                "loc": [part if isinstance(part, int) else str(part) for part in err.get("loc", ())],
+                "msg": str(err.get("msg", "")),
+                "type": str(err.get("type", "")),
+            }
+            for err in exc.errors(include_url=False, include_input=False)
+        ][:20]
+        first = errors[0] if errors else {}
+        loc = ".".join(str(part) for part in first.get("loc", []))
+        msg = str(first.get("msg", ""))
+        summary = f"{loc}: {msg}" if loc else msg
+        raise NoteAIError(
+            ErrorCode.INVALID_PARAMS,
+            f"参数校验失败（{summary}）" if summary else "参数校验失败",
+            details={"errors": errors},
+        ) from exc
 
 
 def _sanitize_error_message(message: str) -> str:
@@ -33,19 +70,21 @@ def _sanitize_error_message(message: str) -> str:
 
 
 class RpcHandler:
-    __slots__ = ("fn", "slow")
+    __slots__ = ("fn", "params_model", "slow")
 
-    def __init__(self, fn: Callable, slow: bool = False):
+    def __init__(self, fn: Callable, slow: bool = False, params_model: Any = None):
         self.fn = fn
         self.slow = slow
+        self.params_model = params_model
 
 
 class RpcRouter:
     _MAX_WORKERS = 8
-    # 慢池：长 LLM / embedding / 网络探测调用。与快池隔离，避免一个持续几分钟
-    # 的请求（如 resolve_cross_kind_merges）把 8 个快槽位占住，导致保存笔记、
-    # 读取目录等毫秒级 RPC 排队。
-    _SLOW_WORKERS = 2
+    # 慢池：长 LLM / embedding / 网络探测 / 包管理子进程调用。与快池隔离，避免持续
+    # 几分钟的请求（如 resolve_cross_kind_merges、uninstall_component、llm_rewrite_stream）
+    # 占住快槽位导致保存笔记、读取目录等毫秒级 RPC 排队。慢任务较多时也不能让 2 个慢槽位
+    # 全部被长任务占满而饿死其余慢请求，故保留 4 个慢槽位。
+    _SLOW_WORKERS = 4
 
     def __init__(self, send_response: Callable[[dict], None] | None = None):
         self._handlers: dict[str, RpcHandler] = {}
@@ -53,9 +92,20 @@ class RpcRouter:
         self._executor = ThreadPoolExecutor(max_workers=self._MAX_WORKERS, thread_name_prefix="rpc")
         self._slow_executor = ThreadPoolExecutor(max_workers=self._SLOW_WORKERS, thread_name_prefix="rpc-slow")
 
-    def register(self, method: str, handler: Callable, *, slow: bool = False) -> None:
-        """注册 RPC 方法。``slow=True`` 表示该方法可能长时间占用线程，投放到慢池。"""
-        self._handlers[method] = RpcHandler(handler, slow=slow)
+    def register(
+        self,
+        method: str,
+        handler: Callable,
+        *,
+        slow: bool = False,
+        params_model: type[BaseModel] | TypeAdapter[Any] | None = None,
+    ) -> None:
+        """注册 RPC 方法。``slow=True`` 表示该方法可能长时间占用线程，投放到慢池。
+
+        ``params_model`` 为可选 pydantic 入参模型/TypeAdapter；开启后先校验入参，
+        失败返回 ``INVALID_PARAMS`` 且不调用 handler，通过后将原始 ``params`` 传给 handler。
+        """
+        self._handlers[method] = RpcHandler(handler, slow=slow, params_model=params_model)
 
     def handle(self, request: dict) -> None:
         method = request.get("method", "")
@@ -70,6 +120,8 @@ class RpcRouter:
 
         def _run():
             try:
+                if handler.params_model is not None:
+                    _validate_params_with_model(handler.params_model, params)
                 result = handler.fn(params)
                 self._send_ok(req_id, result)
             except NoteAIError as e:

@@ -232,3 +232,44 @@ def test_organization_findings_enter_inbox_with_review_actions(workspace: Path) 
     assert target["topic"] == "理财"
     assert target["current_topic"] == "烹饪"
     assert target["suggested_score"] > 0
+
+
+def test_inbox_link_dead_branches_removed_and_priority_exact() -> None:
+    from sidecar.pending_items import _PRIORITY
+
+    expected_types = {
+        "ingest",
+        "cascade_fail",
+        "convert_fail",
+        "semantic_materialize_fail",
+        "lint",
+        "merge_candidate",
+        "topic_merge_candidate",
+        "entity_quality",
+        "topic",
+    }
+    assert set(_PRIORITY) == expected_types
+
+    root = Path(__file__).resolve().parents[2]
+    pending_ts = (root / "webui" / "js" / "pending.ts").read_text(encoding="utf-8")
+    home_ts = (root / "webui" / "js" / "home.ts").read_text(encoding="utf-8")
+    for dead in (
+        "link_batch",
+        "pending.typeLink",
+        "confirm-link",
+        "reject-link",
+        "confirm-all-links",
+        "open-links-panel",
+        "confirmPendingLink",
+        "rejectPendingLink",
+        "confirmAllPendingLinks",
+    ):
+        assert dead not in pending_ts, f"dead inbox link branch still present: {dead}"
+    assert "summary.links" not in home_ts
+
+    for locale_name in ("zh-CN.json", "en.json"):
+        import json
+
+        data = json.loads((root / "webui" / "locales" / locale_name).read_text(encoding="utf-8"))
+        for key in ("typeLink", "linkBatchSummary", "openLinksPanel", "confirmLink", "rejectLink"):
+            assert key not in data["pending"], f"unused pending locale key {key} in {locale_name}"

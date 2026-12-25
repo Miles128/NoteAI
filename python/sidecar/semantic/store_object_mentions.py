@@ -204,6 +204,10 @@ class ObjectMentionMixin(SemanticStoreBase):
                     ),
                 )
 
+            from sidecar.semantic.relation_digest import apply_block_decisions
+
+            apply_block_decisions(conn, block_id)
+
             conn.execute(
                 """
                 INSERT INTO block_extractions(block_id, block_hash, prompt_version, status, extracted_at, error)

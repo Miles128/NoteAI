@@ -51,7 +51,7 @@ def test_selection_lookup_routes_web_after_quick_answer(monkeypatch) -> None:
     monkeypatch.setattr(
         handler,
         "_answer_without_retrieval",
-        lambda _question, _history, *, intent: {"success": intent == "web"},
+        lambda _question, _history, *, intent, answer_prefix="": {"success": intent == "web"},
     )
 
     result = handler._answer_selection_lookup({"selection_route": "web"}, "最新消息")
@@ -82,3 +82,66 @@ def test_normal_chat_defaults_to_workspace_rag(monkeypatch, tmp_path) -> None:
 
     assert result["success"] is True
     assert calls == ["你好"]
+
+
+def test_selection_lookup_done_event_keeps_quick_answer_and_evidence(monkeypatch) -> None:
+    events = []
+    handler = _handler(events)
+    answers = iter(["快速解释全文", "证据补充结论 [1]"])
+
+    monkeypatch.setattr("utils.llm_utils.call_llm_raw_stream", lambda _prompt, **kw: _stream_answer(next(answers), kw))
+    monkeypatch.setattr(
+        "sidecar.rag.retriever.retrieve",
+        lambda *_args, **_kw: {
+            "results": [
+                {
+                    "id": "c1",
+                    "file_path": "Notes/a.md",
+                    "file_name": "a.md",
+                    "source_label": "a",
+                    "content": "原文内容",
+                    "source_type": "vector",
+                    "score": 0.9,
+                }
+            ],
+            "retrieval_debug": {},
+        },
+    )
+
+    result = handler._answer_selection_lookup(
+        {"selection_lookup": True, "selection_route": "rag", "current_file": "Notes/a.md"},
+        "测试术语",
+    )
+
+    assert result["success"] is True
+    done = [e["result"] for e in events if e.get("result", {}).get("type") == "rag_chat_done"]
+    assert len(done) == 1
+    assert done[0]["answer"] == "快速解释全文\n\n---\n\n### 知识库补充\n\n证据补充结论 [1]"
+    assert result["answer"] == done[0]["answer"]
+
+
+def test_selection_lookup_web_done_event_keeps_quick_answer(monkeypatch) -> None:
+    events = []
+    handler = _handler(events)
+    answers = iter(["网页术语解释", "联网检索结论 [1]"])
+
+    monkeypatch.setattr("utils.llm_utils.call_llm_raw_stream", lambda _prompt, **kw: _stream_answer(next(answers), kw))
+    monkeypatch.setattr(
+        "sidecar.rag.web_search.search_and_fetch",
+        lambda *_args, **_kw: [{"title": "示例网页", "url": "https://example.com/a", "content": "网页正文"}],
+    )
+    monkeypatch.setattr("sidecar.rag.rag_config.deepseek_web_search_available", lambda: False)
+
+    result = handler._answer_selection_lookup({"selection_route": "web"}, "测试术语")
+
+    assert result["success"] is True
+    done = [e["result"] for e in events if e.get("result", {}).get("type") == "rag_chat_done"]
+    assert len(done) == 1
+    assert done[0]["answer"] == "网页术语解释\n\n---\n\n### 联网补充\n\n联网检索结论 [1]"
+
+
+def _stream_answer(text: str, kwargs: dict) -> str:
+    cb = kwargs.get("chunk_callback")
+    if cb:
+        cb(text)
+    return text

@@ -103,8 +103,21 @@ def update_relation_status(
     if status not in _ALLOWED_STATUS:
         return {"success": False, "message": "非法的关系状态"}
     with store.connect() as conn:
-        row = conn.execute("SELECT id FROM relations WHERE id = ?", (relation_id,)).fetchone()
+        row = conn.execute(
+            "SELECT id, source_id, relation_type, target_id, block_id FROM relations WHERE id = ?",
+            (relation_id,),
+        ).fetchone()
         if row is None:
             return {"success": False, "message": "关系不存在"}
         conn.execute("UPDATE relations SET edge_status = ? WHERE id = ?", (status, relation_id))
+        from sidecar.semantic.relation_digest import record_relation_decision
+
+        record_relation_decision(
+            conn,
+            source_id=str(row["source_id"]),
+            relation_type=str(row["relation_type"]),
+            target_id=str(row["target_id"]),
+            block_id=row["block_id"],
+            edge_status=status,
+        )
     return {"success": True, "relation_id": relation_id, "status": status}

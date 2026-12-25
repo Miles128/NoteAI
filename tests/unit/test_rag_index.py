@@ -19,47 +19,36 @@ from sidecar.rag.index import (
 from sidecar.rag.index_core import _metadata_path
 
 
-class TestIsUsableChunk:
-    def test_content_present(self):
-        assert is_usable_chunk({"content": "hello world"}) is True
-
-    def test_empty_content(self):
-        assert is_usable_chunk({"content": ""}) is False
-
-    def test_whitespace_only(self):
-        assert is_usable_chunk({"content": "   \t\n  "}) is False
-
-    def test_missing_content_key(self):
-        assert is_usable_chunk({}) is False
-
-    def test_none_content(self):
-        assert is_usable_chunk({"content": None}) is False
+@pytest.mark.parametrize(
+    ("chunk", "expected"),
+    [
+        ({"content": "hello world"}, True),
+        ({"content": ""}, False),
+        ({"content": "   \t\n  "}, False),
+        ({}, False),
+        ({"content": None}, False),
+    ],
+)
+def test_is_usable_chunk(chunk: dict, expected: bool) -> None:
+    assert is_usable_chunk(chunk) is expected
 
 
-class TestFilterUsableChunks:
-    def test_mixed_results(self):
-        results = [
-            {"content": "valid"},
-            {"content": ""},
-            {"content": "  "},
-            {"content": "another valid"},
-            {},
-        ]
-        filtered = filter_usable_chunks(results)
-        assert len(filtered) == 2
-        assert filtered[0]["content"] == "valid"
-        assert filtered[1]["content"] == "another valid"
-
-    def test_all_usable(self):
-        results = [{"content": "a"}, {"content": "b"}]
-        assert filter_usable_chunks(results) == results
-
-    def test_none_usable(self):
-        results = [{"content": ""}, {"content": "  "}, {}]
-        assert filter_usable_chunks(results) == []
-
-    def test_empty_list(self):
-        assert filter_usable_chunks([]) == []
+@pytest.mark.parametrize(
+    ("results", "expected_contents"),
+    [
+        (
+            [{"content": "valid"}, {"content": ""}, {"content": "  "}, {"content": "another valid"}, {}],
+            ["valid", "another valid"],
+        ),
+        ([{"content": "a"}, {"content": "b"}], ["a", "b"]),
+        ([{"content": ""}, {"content": "  "}, {}], []),
+        ([], []),
+    ],
+)
+def test_filter_usable_chunks(results: list[dict], expected_contents: list[str]) -> None:
+    filtered = filter_usable_chunks(results)
+    assert [row["content"] for row in filtered] == expected_contents
+    assert all(any(row is source for source in results) for row in filtered)
 
 
 class TestMetadataIndex:

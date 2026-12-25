@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
-from sidecar.rag.context_expand import expand_retrieval_context
+from sidecar.rag.context_expand import _read_file_excerpt, expand_retrieval_context
 
 from config import config
 
@@ -66,3 +66,6 @@ def test_expand_adds_survey_and_backlink(workspace: Path) -> None:
     assert "backlink" in types
     backlink = next(r for r in expanded if r.get("source_type") == "backlink")
     assert backlink.get("file_path") == "Notes/b.md"
+
+    assert "body a" in _read_file_excerpt(str(workspace), "Notes/a.md", 100)
+    assert _read_file_excerpt(str(workspace), "Notes/missing.md", 100) == ""

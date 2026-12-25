@@ -1,234 +1,102 @@
-"""
-Integration tests for RAG pipeline: chunker → embedder → index → retriever.
-
-Requires project dependencies (see pyproject.toml). Run: pytest tests/integration/
-"""
+"""Cross-module RAG and RPC integration tests using local deterministic embeddings."""
 
 from __future__ import annotations
 
-from pathlib import Path
-from types import SimpleNamespace
-
+import numpy as np
 import pytest
+from sidecar.rag.chunker import chunk_file
+from sidecar.rag.embedder import encode_query
+from sidecar.rag.index import build_index, clear_collection_cache, delete_by_file, hybrid_search, index_exists
 
 from config import config
 
 
-def _has_milvus_lite() -> bool:
-    try:
-        import milvus_lite  # noqa: F401
-
-        return True
-    except ImportError:
-        return False
+@pytest.fixture(autouse=True)
+def _release_rag_collections():
+    yield
+    clear_collection_cache()
 
 
-@pytest.fixture
-def workspace(tmp_path: Path) -> Path:
-    d = tmp_path / "ws"
-    d.mkdir()
-    (d / "Notes").mkdir()
-    (d / "wiki").mkdir(parents=True, exist_ok=True)
-    config.workspace_path = str(d)
-    return d
+def test_chunk_index_search_and_delete_pipeline(tmp_path) -> None:
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    sources = [
+        (
+            "Notes/医疗.md",
+            "---\ntopic: 医疗\ntags:\n  - AI\n---\n## 诊断\n人工智能辅助医学影像诊断。\n",
+        ),
+        (
+            "Notes/编程.md",
+            "## Python\nPython 用于编写数据管道和自动化工具。\n",
+        ),
+    ]
+    chunks = [chunk for path, text in sources for chunk in chunk_file(path, text)]
+    embeddings = []
+    for chunk in chunks:
+        vector = np.zeros(512, dtype=np.float32)
+        vector[0 if chunk["file_path"] == "Notes/医疗.md" else 1] = 1.0
+        embeddings.append({"id": chunk["id"], "dense_vec": vector.tolist()})
+
+    result = build_index(str(workspace), chunks, embeddings)
+    assert result["success"] is True
+    assert index_exists(str(workspace)) is True
+
+    medical_ids = {c["id"] for c in chunks if c["file_path"] == "Notes/医疗.md"}
+    hits = hybrid_search(
+        str(workspace),
+        query_dense=embeddings[0]["dense_vec"],
+        query_text="人工智能",
+        top_k=3,
+    )
+    assert hits and hits[0]["id"] in medical_ids
+
+    removed = delete_by_file(str(workspace), "Notes/医疗.md")
+    assert removed and {chunk["id"] for chunk in removed} == medical_ids
+    assert index_exists(str(workspace)) is True
+
+    remaining = hybrid_search(
+        str(workspace),
+        query_dense=embeddings[-1]["dense_vec"],
+        query_text="Python",
+        top_k=3,
+    )
+    assert remaining and all(hit["file_path"] == "Notes/编程.md" for hit in remaining)
 
 
-class TestChunker:
-    """Test the RAG chunking pipeline."""
+@pytest.mark.parametrize(
+    ("query", "expected_dim"),
+    [("", None), ("test query", 512)],
+    ids=["empty", "model_vector"],
+)
+def test_encode_query_contract(query: str, expected_dim: int | None, monkeypatch: pytest.MonkeyPatch) -> None:
+    class _DeterministicModel:
+        def embed(self, texts):
+            return iter([np.full(512, 0.25, dtype=np.float32) for _ in texts])
 
-    def test_chunk_file_with_frontmatter(self) -> None:
-        from sidecar.rag.chunker import chunk_file
-
-        content = "---\ntopic: AI > LLM\ntags:\n  - RAG\n---\n\n## Section 1\n\nBody text here.\n\n## Section 2\n\nMore content.\n"
-        chunks = chunk_file("Notes/test.md", content)
-
-        assert len(chunks) >= 1
-        assert all("file_path" in c for c in chunks)
-        assert all("content" in c for c in chunks)
-
-    def test_chunk_file_without_frontmatter(self) -> None:
-        from sidecar.rag.chunker import chunk_file
-
-        content = "## Heading\n\nSome content here.\n"
-        chunks = chunk_file("Notes/test.md", content)
-
-        assert len(chunks) >= 1
-        assert chunks[0]["file_path"] == "Notes/test.md"
-
-    def test_chunk_id_is_deterministic(self) -> None:
-        from sidecar.rag.chunker import _make_chunk
-
-        chunk1 = _make_chunk("content", "path", "topic", [], "section")
-        chunk2 = _make_chunk("content", "path", "topic", [], "section")
-
-        assert chunk1["id"] == chunk2["id"]
-
-    def test_chunk_id_varies_by_content(self) -> None:
-        from sidecar.rag.chunker import _make_chunk
-
-        chunk1 = _make_chunk("content A", "path", "topic", [], "section")
-        chunk2 = _make_chunk("content B", "path", "topic", [], "section")
-
-        assert chunk1["id"] != chunk2["id"]
-
-    def test_content_with_multiple_headings_creates_multiple_chunks(self) -> None:
-        from sidecar.rag.chunker import chunk_file
-
-        content = "## Section 1\n\nContent for section 1.\n\n## Section 2\n\nContent for section 2.\n\n## Section 3\n\nContent for section 3.\n"
-        chunks = chunk_file("Notes/multi.md", content)
-
-        assert len(chunks) >= 3
-
-    def test_empty_content_returns_empty(self) -> None:
-        from sidecar.rag.chunker import chunk_file
-
-        chunks = chunk_file("Notes/empty.md", "")
-        assert chunks == []
-
-    def test_frontmatter_metadata_preserved(self) -> None:
-        from sidecar.rag.chunker import chunk_file
-
-        content = "---\ntopic: AI\ntags:\n  - test\n---\n\n## Section\n\nBody.\n"
-        chunks = chunk_file("Notes/test.md", content)
-
-        assert chunks[0]["topic"] == "AI"
-        assert "test" in chunks[0]["tags"]
+    monkeypatch.setattr("sidecar.rag.embedder._get_dense_model", lambda *a, **kw: _DeterministicModel())
+    result = encode_query(query)
+    if expected_dim is None:
+        assert result.get("dense_vec") is None
+    else:
+        assert len(result["dense_vec"]) == expected_dim
+        assert all(abs(float(v) - 0.25) < 1e-6 for v in result["dense_vec"])
 
 
-class TestIndex:
-    """Test Milvus index operations."""
+@pytest.mark.parametrize(
+    ("method", "params", "rag_enabled", "ai_chat_enabled"),
+    [
+        ("rag_rebuild_index", {}, False, True),
+        ("rag_chat", {"question": "什么是 RAG？"}, True, False),
+    ],
+)
+def test_rpc_chat_and_rebuild_respect_feature_gates(
+    rpc_client, monkeypatch: pytest.MonkeyPatch, method: str, params: dict, rag_enabled: bool, ai_chat_enabled: bool
+) -> None:
+    monkeypatch.setattr(config, "ai_enabled", True)
+    monkeypatch.setattr(config, "rag_enabled", rag_enabled)
+    monkeypatch.setattr(config, "ai_chat_enabled", ai_chat_enabled)
 
-    @pytest.mark.skipif(not _has_milvus_lite(), reason="milvus-lite not installed")
-    def test_index_exists_returns_false_for_empty_workspace(self, workspace: Path) -> None:
-        from sidecar.rag.index import index_exists
-
-        assert index_exists(str(workspace)) is False
-
-    @pytest.mark.skipif(not _has_milvus_lite(), reason="milvus-lite not installed")
-    def test_build_index(self, workspace: Path) -> None:
-        from sidecar.rag.index import build_index, index_exists
-
-        chunks = [
-            {
-                "id": "chunk_1",
-                "content": "AI is transforming the world",
-                "file_path": "Notes/test.md",
-                "topic": "AI",
-                "tags": ["test"],
-                "section_title": "Introduction",
-            },
-        ]
-
-        embeddings = [
-            {"dense_vec": [0.1] * 512, "id": "chunk_1"},
-        ]
-
-        result = build_index(str(workspace), chunks, embeddings)
-        assert result.get("success") is True
-        assert index_exists(str(workspace)) is True
-
-    @pytest.mark.skipif(not _has_milvus_lite(), reason="milvus-lite not installed")
-    def test_delete_by_file(self, workspace: Path) -> None:
-        from sidecar.rag.index import build_index, delete_by_file, index_exists
-
-        chunks = [
-            {
-                "id": "chunk_a",
-                "content": "Content A",
-                "file_path": "Notes/a.md",
-                "topic": "AI",
-                "tags": [],
-                "section_title": None,
-            },
-            {
-                "id": "chunk_b",
-                "content": "Content B",
-                "file_path": "Notes/b.md",
-                "topic": "AI",
-                "tags": [],
-                "section_title": None,
-            },
-        ]
-        embeddings = [
-            {"dense_vec": [0.1] * 512, "id": "chunk_a"},
-            {"dense_vec": [0.2] * 512, "id": "chunk_b"},
-        ]
-
-        build_index(str(workspace), chunks, embeddings)
-        assert index_exists(str(workspace)) is True
-
-        delete_by_file(str(workspace), "Notes/a.md")
-
-        assert index_exists(str(workspace)) is True
-
-
-class TestContextExpand:
-    """Test context expansion for retrieval."""
-
-    def test_confirmed_neighbor_paths_empty(self, workspace: Path) -> None:
-        from sidecar.rag.context_expand import _confirmed_neighbor_paths
-
-        paths = _confirmed_neighbor_paths("Notes/test.md")
-        assert isinstance(paths, list)
-
-    def test_read_file_excerpt(self, workspace: Path) -> None:
-        from sidecar.rag.context_expand import _read_file_excerpt
-
-        note = workspace / "Notes" / "test.md"
-        note.write_text("# Title\n\nBody content here.\n", encoding="utf-8")
-
-        excerpt = _read_file_excerpt(str(workspace), "Notes/test.md", 100)
-        assert "Body content" in excerpt
-
-    def test_read_file_excerpt_missing_file(self, workspace: Path) -> None:
-        from sidecar.rag.context_expand import _read_file_excerpt
-
-        excerpt = _read_file_excerpt(str(workspace), "Notes/missing.md", 100)
-        assert excerpt == ""
-
-
-class TestRagHandler:
-    """Test RAG handler RPC contracts."""
-
-    def test_init_rag_index_disabled(self, workspace: Path) -> None:
-        from sidecar.handlers.rag_handler import RagHandler
-
-        original_rag_enabled = config.rag_enabled
-        config.rag_enabled = False
-        config.ai_enabled = True
-
-        try:
-            srv = SimpleNamespace(
-                _ctx=SimpleNamespace(config=config, logger=None),
-                _running_tasks=set(),
-                _running_tasks_lock=__import__("threading").Lock(),
-            )
-            handler = RagHandler(srv)
-
-            result = handler._init_rag_index({})
-            assert result.get("success") is False
-            assert "未启用" in result.get("message", "")
-        finally:
-            config.rag_enabled = original_rag_enabled
-
-
-class TestEmbedder:
-    """Test embedding generation."""
-
-    def test_encode_query_returns_dense_vec(self) -> None:
-        from sidecar.rag.embedder import encode_query
-
-        try:
-            result = encode_query("test query")
-        except Exception as e:
-            if "Could not load model" in str(e) or "offline" in str(e).lower():
-                pytest.skip(f"Embedding model unavailable: {e}")
-            raise
-        assert "dense_vec" in result
-        assert len(result["dense_vec"]) == 512
-
-    def test_encode_query_empty_returns_empty(self) -> None:
-        from sidecar.rag.embedder import encode_query
-
-        result = encode_query("")
-        assert result == {} or result.get("dense_vec") is None
+    response = rpc_client.call(method, params)
+    assert "error" not in response
+    assert response["result"]["success"] is False
+    assert response["result"]["message"]

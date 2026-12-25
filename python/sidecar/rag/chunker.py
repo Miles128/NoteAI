@@ -2,6 +2,7 @@ import hashlib
 import re
 from pathlib import Path
 
+from sidecar.rag.qa_archive import QA_ARCHIVE_DOC_KIND, is_qa_archive_frontmatter
 from utils.text_utils import parse_frontmatter
 
 MAX_CHUNK_CHARS = 1000
@@ -35,7 +36,12 @@ def chunk_file(file_path: str, text: str) -> list[dict]:
 def _annotate_doc_kind(chunks: list[dict], file_path: str, meta: dict) -> None:
     """为 chunk 补充文档类别与书籍定位元数据（note / survey / book）。"""
     rel = (file_path or "").replace("\\", "/")
-    if rel.startswith("books/"):
+    if is_qa_archive_frontmatter(meta):
+        doc_kind = QA_ARCHIVE_DOC_KIND
+        book_id = ""
+        chapter_id = ""
+        chapter_order = ""
+    elif rel.startswith("books/"):
         parts = rel.split("/")
         book_id = str(meta.get("book_id") or (parts[1] if len(parts) > 2 else ""))
         chapter_id = str(meta.get("chapter_id") or Path(rel).stem)

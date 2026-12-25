@@ -161,3 +161,83 @@ def test_sanitize_error_message_replaces_paths():
     assert home not in sanitized
     assert "<home>" in sanitized
     assert "secret" in sanitized
+
+
+def test_rpc_timeout_config_single_source_valid_and_synced():
+    import json
+
+    from scripts.sync_rpc_whitelist import scan_python_methods
+
+    root = Path(__file__).resolve().parents[2]
+    data = json.loads((root / "config" / "rpc_timeouts.json").read_text(encoding="utf-8"))
+    overrides = data["method_timeouts"]
+    registered = set(scan_python_methods())
+
+    assert data["default_timeout_secs"] == 60
+    assert set(overrides) <= registered
+    assert overrides["uninstall_component"] > 300
+    assert overrides["llm_rewrite_stream"] > 120 + 60
+
+    rpc_rs = (root / "src-tauri" / "src" / "rpc.rs").read_text(encoding="utf-8")
+    assert 'include_str!("../../config/rpc_timeouts.json")' in rpc_rs
+
+
+def test_params_model_rejects_invalid_before_handler_and_preserves_extra_fields():
+    import json
+
+    from pydantic import BaseModel, ConfigDict, TypeAdapter
+    from sidecar.rpc_schemas import NonBlankStr
+
+    class EchoModel(BaseModel):
+        model_config = ConfigDict(extra="ignore")
+        path: NonBlankStr
+        content: str = ""
+
+    responses: list[dict] = []
+    router = RpcRouter(send_response=responses.append)
+    calls: list[dict] = []
+    router.register("guarded_echo", lambda p: calls.append(p) or {"ok": True}, params_model=EchoModel)
+
+    router.handle({"id": "m1", "method": "guarded_echo", "params": {}})
+    router.handle({"id": "m2", "method": "guarded_echo", "params": {"path": "   "}})
+    router.handle({"id": "m3", "method": "guarded_echo", "params": {"path": 123}})
+    router.handle({"id": "m4", "method": "guarded_echo", "params": {"path": "Notes/a.md", "content": ["x"]}})
+    router.handle({"id": "m5", "method": "guarded_echo", "params": ["not-a-dict"]})
+    router.handle({"id": "m6", "method": "guarded_echo"})
+
+    _wait_for_responses(type("Cap", (), {"responses": responses})(), count=6)
+    by_id = {r["id"]: r for r in responses}
+    assert calls == []
+    for mid in ("m1", "m2", "m3", "m4", "m5", "m6"):
+        err = by_id[mid]["error"]
+        assert err["code"] == "INVALID_PARAMS"
+        assert isinstance(err["message"], str) and err["message"]
+        json.dumps(by_id[mid], ensure_ascii=False)
+        if "details" in err:
+            assert all("input" not in item for item in err["details"].get("errors", []))
+
+    router.handle(
+        {
+            "id": "ok1",
+            "method": "guarded_echo",
+            "params": {"path": "Notes/a.md", "frontmatter_patch": {"tags": ["AI"]}, "unknown_future": 1},
+        }
+    )
+    cap = type("Cap", (), {"responses": responses})()
+    _wait_for_responses(cap, count=7)
+    assert calls and calls[0]["unknown_future"] == 1 and calls[0]["frontmatter_patch"] == {"tags": ["AI"]}
+
+    router.register("guarded_ta", lambda p: {"ok": True}, params_model=TypeAdapter(list[int]))
+    router.handle({"id": "ta1", "method": "guarded_ta", "params": {}})
+    _wait_for_responses(cap, count=8)
+    ta_resp = next(r for r in responses if r["id"] == "ta1")
+    assert ta_resp["error"]["code"] == "INVALID_PARAMS"
+
+
+def test_handler_without_params_model_keeps_passthrough():
+    responses: list[dict] = []
+    router = RpcRouter(send_response=responses.append)
+    router.register("plain", lambda p: p)
+    router.handle({"id": "p1", "method": "plain", "params": {"anything": 1}})
+    _wait_for_responses(type("Cap", (), {"responses": responses})())
+    assert responses[0]["result"] == {"anything": 1}

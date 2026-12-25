@@ -5,18 +5,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from prompts import WORKSPACE_BOUNDARY_REMINDER, WORKSPACE_BOUNDARY_TEMPLATE
+
 WORKSPACE_BOUNDARY_HEADER = "[工作区安全边界 — 必须遵守]"
-
-WORKSPACE_BOUNDARY_TEMPLATE = """\
-{header}
-- 你只能读取、创建、修改、删除当前工作区目录内的文件
-- 工作区根目录: {workspace}
-- 禁止访问或修改工作区外的任何路径（包括用户主目录、/tmp、NoteAI 源码、其他项目）
-- shell / bash 命令的工作目录必须在工作区内；不要使用 cd 跳出工作区
-- 若任务必须涉及工作区外路径，请向用户说明并停止，不要尝试操作
-"""
-
-WORKSPACE_BOUNDARY_REMINDER = "[提醒] 所有文件操作仅限工作区: {workspace}"
 
 
 def boundary_block(workspace: Path) -> str:

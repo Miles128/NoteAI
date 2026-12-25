@@ -8,6 +8,13 @@ from pathlib import Path
 
 from sidecar import job_status
 from sidecar.handlers.base import BaseHandler
+from sidecar.rpc_schemas import (
+    EntityAliasParams,
+    FilePathParams,
+    MergeSemanticEntitiesParams,
+    SemanticMaterializeRetryParams,
+    SemanticRelationStatusParams,
+)
 from sidecar.semantic.briefs import (
     _compose_topic_brief,
     _compose_weekly_brief,
@@ -598,10 +605,72 @@ class SemanticHandler(BaseHandler):
 
         return merge_entities(store, source_id, target_id)
 
+    def _retry_semantic_materialize(self, params):
+        kind = str(params.get("target_kind") or params.get("kind") or "").strip()
+        target_id = str(params.get("target_id") or params.get("id") or "").strip()
+        workspace = self.config.workspace_path
+        if not workspace or not kind:
+            return {"success": False, "message": "参数不完整或未设置工作区"}
+        from sidecar.semantic_materialize_failures import (
+            clear_semantic_materialize_failure,
+            find_semantic_materialize_failure,
+        )
+
+        entry = find_semantic_materialize_failure(kind, target_id, workspace=workspace)
+        if entry is None:
+            return {"success": False, "message": "未找到该物化失败记录"}
+        store = self._store()
+        if store is None:
+            return {"success": False, "message": "未设置工作区"}
+        try:
+            if kind in {"entity_collection", "concept_collection"}:
+                from sidecar.semantic.object_wiki import materialize_object_collection
+
+                default_kind = "entity" if kind == "entity_collection" else "concept"
+                materialize_object_collection(store, target_id or default_kind)
+            elif kind == "topic":
+                from sidecar.semantic.topic_state import materialize_topic_state
+
+                materialize_topic_state(store, target_id)
+            elif kind == "topic_wiki":
+                from sidecar.semantic.wiki import materialize_topic_wiki_page
+
+                materialize_topic_wiki_page(store, target_id)
+            elif kind in {"relations", "inputs"}:
+                from sidecar.semantic.materializer import materialize_documents
+
+                doc_ids = {str(x) for x in entry.get("document_ids") or [] if str(x)}
+                topics = {str(x) for x in entry.get("topics") or [] if str(x)}
+                if not doc_ids and not topics:
+                    return {"success": False, "message": "缺少可重试的文档或主题范围"}
+                result = materialize_documents(store, doc_ids, affected_topics=topics)
+                if result.get("failures"):
+                    first = result["failures"][0]
+                    return {"success": False, "message": f"重试物化仍失败：{first.get('error', '')}"}
+            else:
+                return {"success": False, "message": f"暂不支持重试该物化失败类型：{kind}"}
+        except Exception as exc:
+            return {"success": False, "message": f"重试物化失败：{exc}"}
+        clear_semantic_materialize_failure(kind, target_id, workspace=workspace)
+        return {"success": True, "message": "已重试物化"}
+
+    def _dismiss_semantic_materialize_failure(self, params):
+        kind = str(params.get("target_kind") or params.get("kind") or "").strip()
+        target_id = str(params.get("target_id") or params.get("id") or "").strip()
+        workspace = self.config.workspace_path
+        if not workspace:
+            return {"success": False, "message": "未设置工作区"}
+        if not kind:
+            return {"success": False, "message": "参数不完整"}
+        from sidecar.semantic_materialize_failures import clear_semantic_materialize_failure
+
+        clear_semantic_materialize_failure(kind, target_id, workspace=workspace)
+        return {"success": True, "message": "已忽略该物化失败"}
+
     def register_routes(self, router):
         router.register("get_semantic_workbench", self._get_workbench)
         router.register("get_semantic_detail", self._get_detail)
-        router.register("get_note_semantic_context", self._get_note_semantic_context)
+        router.register("get_note_semantic_context", self._get_note_semantic_context, params_model=FilePathParams)
         router.register("get_semantic_compile_status", self._get_compile_status)
         router.register("get_semantic_changes", self._get_changes)
         router.register("get_topic_brief", self._get_topic_brief)
@@ -612,8 +681,8 @@ class SemanticHandler(BaseHandler):
         router.register("enqueue_cross_kind_semantic_merges", self._enqueue_cross_kind_merges)
         router.register("resolve_cross_kind_merges", self._resolve_cross_kind_merges, slow=True)
         router.register("get_semantic_entity_merge_preview", self._get_entity_merge_preview)
-        router.register("merge_semantic_entities", self._merge_entities)
-        router.register("add_semantic_entity_alias", self._add_entity_alias)
+        router.register("merge_semantic_entities", self._merge_entities, params_model=MergeSemanticEntitiesParams)
+        router.register("add_semantic_entity_alias", self._add_entity_alias, params_model=EntityAliasParams)
         router.register("get_semantic_topic_wiki_page", self._get_topic_wiki_page)
         router.register("get_semantic_object_wiki_page", self._get_object_wiki_page)
         router.register("publish_semantic_object_wiki_page", self._publish_object_wiki_page)
@@ -623,8 +692,45 @@ class SemanticHandler(BaseHandler):
         router.register("get_semantic_neighbors", self._get_semantic_neighbors)
         router.register("get_semantic_path", self._get_semantic_path)
         router.register("list_semantic_pending_relations", self._list_pending_relations)
-        router.register("update_semantic_relation_status", self._update_relation_status)
+        router.register(
+            "update_semantic_relation_status", self._update_relation_status, params_model=SemanticRelationStatusParams
+        )
+        router.register(
+            "retry_semantic_materialize", self._retry_semantic_materialize, params_model=SemanticMaterializeRetryParams
+        )
+        router.register(
+            "dismiss_semantic_materialize_failure",
+            self._dismiss_semantic_materialize_failure,
+            params_model=SemanticMaterializeRetryParams,
+        )
+        from sidecar.rpc_schemas import RelationDigestParams
+
+        router.register(
+            "digest_semantic_relations", self._digest_relations, slow=True, params_model=RelationDigestParams
+        )
         router.register("export_semantic_graph", self._export_semantic_graph)
+
+    def _digest_relations(self, params):
+        """手动触发一次关系整合消化（支持 dry_run 试算）。"""
+        from config import config
+        from sidecar.semantic.relation_digest import digest_relations
+
+        params = params or {}
+        store = self._store()
+        if store is None:
+            return {"success": False, "message": "未设置工作区"}
+        dry_run = params.get("dry_run") is True
+        raw_auto = params.get("auto_confirm")
+        auto_confirm = bool(raw_auto) if raw_auto is not None else bool(config.relation_digest_enabled)
+        summary = digest_relations(
+            store,
+            auto_confirm=auto_confirm,
+            min_documents=int(config.relation_digest_min_documents),
+            min_confidence=float(config.relation_digest_min_confidence),
+            dry_run=dry_run,
+            materialize=not dry_run,
+        )
+        return {"success": True, "dry_run": dry_run, "digest": summary}
 
     def _get_relation_types(self, _params):
         """固定 13 类语义关系定义（只读）。"""

@@ -7,6 +7,12 @@ from pathlib import Path
 
 from config.settings import ABSTRACT_FOLDER, NOTES_FOLDER, RAW_FOLDER
 from sidecar.handlers.base import BaseHandler
+from sidecar.rpc_schemas import (
+    CreateNoteFromDraftParams,
+    FilePathParams,
+    MoveFileParams,
+    SaveFileContentParams,
+)
 from utils.atomic_write import atomic_write_text
 from utils.logger import logger
 from utils.topic.assigner import sync_wiki_with_files
@@ -113,8 +119,8 @@ class FilesHandler(BaseHandler):
         if not full_path:
             return {"success": False, "message": "路径无效"}
         content = params.get("content", "")
-        if len(content.encode("utf-8")) > _MAX_FILE_SIZE_BYTES:
-            return {"success": False, "message": "文件内容超过最大限制"}
+        fm_patch = params.get("frontmatter_patch")
+        applied_tags: list[str] | None = None
         try:
             full = Path(full_path)
             rel_path = ""
@@ -130,6 +136,41 @@ class FilesHandler(BaseHandler):
                 first_part = Path(rel_path).parts[0].lower()
                 if first_part in protected_roots:
                     return {"success": False, "message": "不能保存到系统或运行时目录"}
+
+            if fm_patch is not None:
+                # 仅允许 tags 列表补丁：读磁盘最新正文合并 frontmatter，防任意 YAML/正文注入与覆盖并发编辑
+                if not isinstance(fm_patch, dict) or set(fm_patch.keys()) != {"tags"}:
+                    return {"success": False, "message": "frontmatter_patch 当前仅支持 tags 字段"}
+                if not full.suffix.lower().endswith(".md"):
+                    return {"success": False, "message": "仅 Markdown 文件支持 tags 属性更新"}
+                raw_tags = fm_patch.get("tags")
+                if not isinstance(raw_tags, list):
+                    return {"success": False, "message": "tags 必须是字符串列表"}
+                clean_tags: list[str] = []
+                for item in raw_tags:
+                    if not isinstance(item, str):
+                        return {"success": False, "message": "tags 必须是字符串列表"}
+                    t = item.strip().lstrip("#").strip()
+                    if not t:
+                        continue
+                    if len(t) > 40 or "\n" in t or "\r" in t:
+                        return {"success": False, "message": "单个标签需在 1–40 字之间且不含换行"}
+                    if t not in clean_tags:
+                        clean_tags.append(t)
+                clean_tags = clean_tags[:20]
+
+                from utils.text_utils import parse_frontmatter, write_frontmatter
+
+                existing_text = full.read_text(encoding="utf-8") if full.exists() else ""
+                meta, body = parse_frontmatter(existing_text)
+                meta_dict = dict(meta) if isinstance(meta, dict) else {}
+                meta_dict["tags"] = clean_tags
+                content = write_frontmatter(meta_dict, body)
+                applied_tags = clean_tags
+
+            if len(content.encode("utf-8")) > _MAX_FILE_SIZE_BYTES:
+                return {"success": False, "message": "文件内容超过最大限制"}
+
             atomic_write_text(full, content)
             if rel_path.lower().endswith(".md"):
                 self._start_task(
@@ -137,7 +178,10 @@ class FilesHandler(BaseHandler):
                     self._do_suggest_links_for_file,
                     args=(rel_path,),
                 )
-            return {"success": True, "message": "文件已保存"}
+            result: dict = {"success": True, "message": "文件已保存"}
+            if applied_tags is not None:
+                result["tags"] = applied_tags
+            return result
         except Exception as e:
             return {"success": False, "message": str(e)}
 
@@ -150,7 +194,17 @@ class FilesHandler(BaseHandler):
 
     def _read_file_raw(self, params):
         path = params.get("path", "")
-        full_path = self._resolve_path(path)
+        workspace_override = str(params.get("workspace") or "").strip()
+        if workspace_override:
+            from sidecar.paths import resolve_path_in_workspace
+            from sidecar.rag.knowledge_scope import resolve_allowed_workspace
+
+            allowed = resolve_allowed_workspace(workspace_override)
+            if not allowed:
+                return {"success": False, "message": "知识库未授权"}
+            full_path = resolve_path_in_workspace(allowed, path)
+        else:
+            full_path = self._resolve_path(path)
         if not full_path:
             return {"success": False, "message": "路径无效"}
         try:
@@ -361,6 +415,40 @@ class FilesHandler(BaseHandler):
         content = params.get("content")
         if content is None:
             return {"success": False, "message": "内容不能为空"}
+
+        if params.get("archive_qa"):
+            if not str(content).strip():
+                return {"success": False, "message": "内容不能为空"}
+            workspace, ws_err = self._require_workspace()
+            if ws_err:
+                return ws_err
+            from sidecar.rag.qa_archive import QA_ARCHIVE_FOLDER_NAME, build_qa_archive_markdown
+            from utils.helpers import sanitize_filename
+
+            target_dir = Path(workspace) / NOTES_FOLDER / QA_ARCHIVE_FOLDER_NAME
+            target_dir.mkdir(parents=True, exist_ok=True)
+            stem = sanitize_filename(title or "知识问答记录") or "知识问答记录"
+            candidate = target_dir / f"{stem}.md"
+            n = 2
+            while candidate.exists():
+                candidate = target_dir / f"{stem}_{n}.md"
+                n += 1
+            try:
+                atomic_write_text(candidate, build_qa_archive_markdown(str(content), params.get("qa_citations") or []))
+            except OSError as e:
+                return {"success": False, "message": f"保存问答笔记失败：{e}"}
+            rel = str(candidate.relative_to(Path(workspace)))
+            from sidecar.cascade import append_changelog
+
+            append_changelog(f"保存问答笔记: {rel}")
+            return {
+                "success": True,
+                "path": rel,
+                "title": title or stem,
+                "topic": "",
+                "message": f"已保存到笔记 {rel}",
+            }
+
         candidate, err = self._note_target_path(title, topic)
         if err:
             return err
@@ -386,11 +474,11 @@ class FilesHandler(BaseHandler):
         }
 
     def register_routes(self, router):
-        router.register("get_file_preview", self._get_file_preview)
+        router.register("get_file_preview", self._get_file_preview, params_model=FilePathParams)
         router.register("read_preview_raw_slice", self._read_preview_raw_slice)
-        router.register("save_file_content", self._save_file_content)
-        router.register("create_note_from_draft", self._create_note_from_draft)
-        router.register("read_file_raw", self._read_file_raw)
-        router.register("reveal_in_finder", self._reveal_in_finder)
-        router.register("delete_file", self._delete_file)
-        router.register("move_file", self._move_file)
+        router.register("save_file_content", self._save_file_content, params_model=SaveFileContentParams)
+        router.register("create_note_from_draft", self._create_note_from_draft, params_model=CreateNoteFromDraftParams)
+        router.register("read_file_raw", self._read_file_raw, params_model=FilePathParams)
+        router.register("reveal_in_finder", self._reveal_in_finder, params_model=FilePathParams)
+        router.register("delete_file", self._delete_file, params_model=FilePathParams)
+        router.register("move_file", self._move_file, params_model=MoveFileParams)

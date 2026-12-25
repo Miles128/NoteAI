@@ -40,10 +40,30 @@ def convert_new_workspace_file(file_path: str, send_response: Callable[[dict], N
     return result
 
 
+def _upsert_tags_line(markdown_text: str, tags: list[str]) -> str:
+    """在已有 frontmatter 内只替换或插入单行 tags，其余 YAML 行与正文原样保留。"""
+    import json
+
+    tags_line = "tags: " + json.dumps(tags, ensure_ascii=False)
+    lines = markdown_text.split("\n")
+    close_idx = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
+    if close_idx is None:
+        from utils.text_utils import write_frontmatter
+
+        return write_frontmatter({"tags": tags}, markdown_text)
+    for i in range(1, close_idx):
+        if lines[i].startswith("tags:") or lines[i].startswith("tags :"):
+            lines[i] = tags_line
+            return "\n".join(lines)
+    lines.insert(close_idx, tags_line)
+    return "\n".join(lines)
+
+
 def import_markdown_file(src: Path, notes_dir: Path) -> dict:
     """Copy a watched-folder .md into Notes, filling missing frontmatter."""
+    from utils.atomic_write import atomic_write_text
     from utils.helpers import sanitize_filename
-    from utils.tag_extractor import add_yaml_frontmatter_to_content
+    from utils.tag_extractor import add_yaml_frontmatter_to_content, extract_tags_from_filename
     from utils.text_utils import parse_frontmatter
 
     try:
@@ -57,8 +77,24 @@ def import_markdown_file(src: Path, notes_dir: Path) -> dict:
         while dest.exists():
             dest = notes_dir / f"{stem}_{counter}.md"
             counter += 1
-        dest.write_text(content, encoding="utf-8")
-        return {"success": True, "source": str(src), "output_path": str(dest), "title": title}
+
+        # 标签补全：已有非空 tags 完全不动原文；缺失或空列表才只补/替换单行 tags
+        raw_tags = (meta or {}).get("tags") if isinstance(meta, dict) else None
+        has_tags = bool(raw_tags) and (not isinstance(raw_tags, str) or bool(raw_tags.strip()))
+        final_tags: list[str] = []
+        if has_tags:
+            if isinstance(raw_tags, list):
+                final_tags = [str(t).strip() for t in raw_tags if str(t).strip()]
+            else:
+                final_tags = [t.strip() for t in str(raw_tags).split(",") if t.strip()]
+            atomic_write_text(dest, content)
+        else:
+            # 按原文件名提标签（src.name 即作者起的原始文件名，与主题命名解耦更贴近词义）
+            computed = extract_tags_from_filename(str(src))
+            final_tags = computed
+            final_content = _upsert_tags_line(content, computed) if computed else content
+            atomic_write_text(dest, final_content)
+        return {"success": True, "source": str(src), "output_path": str(dest), "title": title, "tags": final_tags}
     except Exception as e:
         logger.warning(f"[folder_watcher] 导入 Markdown 失败 {src}: {e}")
         return {"success": False, "source": str(src), "error": str(e)}

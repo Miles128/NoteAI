@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>方案示意 · 问答（整页）</title>
+<link rel="stylesheet" href="./mockup.css">
+</head>
+<body>
+<div class="app">
+  <aside class="rail">
+    <div class="rail-logo">拾</div>
+    <nav class="rail-nav">
+      <div class="rail-btn" title="工作台"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></div>
+      <div class="rail-btn" title="笔记"><svg viewBox="0 0 24 24"><path d="M6 4h9l3 3v13H6z"/><path d="M9 11h6M9 15h6"/></svg></div>
+      <div class="rail-btn" title="图谱"><svg viewBox="0 0 24 24"><circle cx="6" cy="7" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="12" cy="17" r="2"/><path d="M8 7l8-1M7.2 8.8l3.8 6.4M16.7 7.8l-3.6 7.4"/></svg></div>
+      <div class="rail-btn active" title="问答"><svg viewBox="0 0 24 24"><path d="M5 6h14v10H9l-4 3z"/><path d="M9 10h6M9 13h4"/></svg></div>
+      <div class="rail-btn" title="书库"><svg viewBox="0 0 24 24"><path d="M5 5h5v14H5zM12 5h3v14h-3zM17 6l3 1-3 12-2.5-.8"/></svg></div>
+    </nav>
+    <div class="rail-spacer"></div>
+    <div class="rail-btn" title="设置"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg></div>
+  </aside>
+
+  <main class="qa-main">
+    <div class="qa-top">
+      <span class="qa-title">问答</span>
+      <div class="qa-seg"><span class="on">知识库问答</span><span>CLI Agent</span></div>
+      <div class="flex1"></div>
+      <div class="cmd-entry" title="打开命令面板"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M15.5 15.5L20 20"/></svg>命令 <kbd>⌘K</kbd></div>
+      <span class="icon-btn" title="历史对话" style="width:30px;height:30px"><svg viewBox="0 0 24 24" style="width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round"><path d="M4 12a8 8 0 108-8"/><path d="M4 5v4h4"/><path d="M12 8v4l3 2"/></svg></span>
+      <span class="icon-btn" title="新对话" style="width:30px;height:30px"><svg viewBox="0 0 24 24" style="width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round"><path d="M12 5v14M5 12h14"/></svg></span>
+      <div class="more-btn">···</div>
+    </div>
+
+    <div class="qa-scroll">
+      <div class="qa-thread">
+        <div class="qa-msg user"><div class="bubble">为什么说图灵机是 AI 大厦的第一块基石？</div></div>
+        <div class="qa-msg">
+          <div class="speaker"><span class="dot"></span>知识库问答 · 2 条引用</div>
+          <div class="body">
+            <p>图灵机本身并不是 AI，但它第一次把「计算」变成了一个可以严格定义的数学对象<span class="cite">1</span>。</p>
+            <h4>1 · 给“可计算”划了一条线</h4>
+            <p>1936 年图灵在纸上构造了一台极简机器：无限纸带、可读写的头、状态转换规则。它回答了“什么问题是能被机械步骤解决的”<span class="cite">1</span>。这意味着，「思考」如果可以被拆成规则化步骤，原则上也能被机器执行。</p>
+            <h4>2 · 从计算走向“能不能想”</h4>
+            <p>1950 年的图灵测试把这个问题进一步推向实证：如果机器在对话中无法与人类区分，我们凭什么否认它在思考<span class="cite">2</span>？后来符号主义和连接主义两大阵营的争论，都建立在图灵机所提供的这个起点之上。</p>
+          </div>
+          <div class="qa-sources">
+            <span class="qa-source"><span class="n">1</span>计算理论与 AI 起源 <span class="t">笔记</span></span>
+            <span class="qa-source"><span class="n">2</span>图灵机与可计算性理论 <span class="t">笔记</span></span>
+            <span class="qa-source">查看全部 2 条引用</span>
+          </div>
+          <div class="qa-tools"><span>有用</span><span>需改进</span><span>存为笔记</span><span>复制</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="qa-composer-wrap">
+      <div class="qa-composer">
+        <div class="line1">继续提问，或输入 / 使用命令…</div>
+        <div class="line2">
+          <span class="scope">整个知识库 ⌄</span>
+          <span class="grow"></span>
+          <span>Enter 发送 · Shift+Enter 换行</span>
+          <span class="send"><svg viewBox="0 0 24 24"><path d="M12 19V5M6.5 10.5L12 5l5.5 5.5"/></svg></span>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+</body>
+</html>

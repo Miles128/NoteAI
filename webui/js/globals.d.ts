@@ -941,10 +941,11 @@ declare global {
         toggleGraphPanel(): void;
         switchViewMode(mode: string): void;
         ViewMode: {
-            currentMode(): 'notes' | 'graph' | 'chat';
-            sync(): 'notes' | 'graph' | 'chat';
+            currentMode(): 'home' | 'notes' | 'graph' | 'chat';
+            sync(): 'home' | 'notes' | 'graph' | 'chat';
             switchMode(mode: string): void;
             closeGraphIfOpen(): void;
+            showHome?: () => void;
         } | undefined;
         toggleBooksPanel(): void;
         BooksModule: {

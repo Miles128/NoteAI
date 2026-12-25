@@ -542,3 +542,44 @@
         min-height: 0;
     }
 }
+
+
+/* v3：工作台不做卡片堆叠 */
+.home-dashboard {
+    background: var(--bg);
+    padding: 42px 56px;
+}
+
+.home-stat-grid,
+.home-flow-map {
+    display: none;
+}
+
+.home-command-panel {
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    padding: 0;
+    margin-bottom: 28px;
+}
+
+.home-command-copy {
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    padding: 0;
+    min-height: 0;
+    overflow: visible;
+}
+
+.home-command-copy::before {
+    display: none;
+}
+
+.home-section {
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    padding-left: 0;
+    padding-right: 0;
+}

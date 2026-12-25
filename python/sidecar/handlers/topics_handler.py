@@ -273,6 +273,10 @@ class TopicsHandler(BaseHandler, Topics3TierMixin):
             for key in (
                 "links",
                 "topics",
+                "topic_merge_resolved",
+                "merge_groups",
+                "lint_resolved",
+                "entity_quality",
                 "convert_retries",
                 "cascade_retries",
                 "survey_refreshes",

@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>方案示意 · 设置 / 外观排版</title>
+<link rel="stylesheet" href="./mockup.css">
+</head>
+<body>
+<div class="app">
+  <aside class="rail">
+    <div class="rail-logo">拾</div>
+    <nav class="rail-nav">
+      <div class="rail-btn" title="工作台"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></div>
+      <div class="rail-btn" title="笔记"><svg viewBox="0 0 24 24"><path d="M6 4h9l3 3v13H6z"/><path d="M9 11h6M9 15h6"/></svg></div>
+      <div class="rail-btn" title="图谱"><svg viewBox="0 0 24 24"><circle cx="6" cy="7" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="12" cy="17" r="2"/><path d="M8 7l8-1M7.2 8.8l3.8 6.4M16.7 7.8l-3.6 7.4"/></svg></div>
+      <div class="rail-btn" title="问答"><svg viewBox="0 0 24 24"><path d="M5 6h14v10H9l-4 3z"/><path d="M9 10h6M9 13h4"/></svg></div>
+      <div class="rail-btn" title="书库"><svg viewBox="0 0 24 24"><path d="M5 5h5v14H5zM12 5h3v14h-3zM17 6l3 1-3 12-2.5-.8"/></svg></div>
+    </nav>
+    <div class="rail-spacer"></div>
+    <div class="rail-btn active" title="设置"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg></div>
+  </aside>
+
+  <div class="settings-shell">
+    <div class="settings-top">
+      <span class="icon-btn" style="width:28px;height:28px"><svg viewBox="0 0 24 24" style="width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round"><path d="M15 6l-6 6 6 6"/></svg></span>
+      <span class="st-title">设置</span>
+      <div class="flex1"></div>
+      <div class="cmd-entry" title="打开命令面板"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M15.5 15.5L20 20"/></svg>命令 <kbd>⌘K</kbd></div>
+    </div>
+    <div class="settings-body">
+      <nav class="settings-nav">
+        <div class="item">模型配置</div>
+        <div class="item on">外观排版</div>
+        <div class="item">笔记整理规则</div>
+        <div class="item">知识问答</div>
+        <div class="item">语义知识库</div>
+        <div class="item">CLI Agent</div>
+        <div class="item">维护与备份</div>
+      </nav>
+      <div class="settings-main">
+        <h2>外观排版</h2>
+        <p class="lead">调整界面布局、配色与图谱显示。改动即时预览并自动保存。</p>
+
+        <div class="settings-grid2">
+          <div>
+            <div class="settings-card">
+              <h3>界面布局</h3>
+              <p class="hint">文件树与笔记列表支持两种排布，随时切换，数据与操作完全一致。</p>
+              <div class="option-cards">
+                <div class="option-card on">
+                  <span class="check"></span>
+                  <div class="oc-title">单栏（推荐）</div>
+                  <div class="oc-desc">文件树内联笔记，专注正文</div>
+                  <div class="oc-diagram"><i class="dark" style="width:22%"></i><i class="main"></i></div>
+                </div>
+                <div class="option-card">
+                  <span class="check"></span>
+                  <div class="oc-title">双栏</div>
+                  <div class="oc-desc">文件树 + 笔记列表并排</div>
+                  <div class="oc-diagram"><i class="dark" style="width:18%"></i><i class="dark" style="width:20%"></i><i class="main"></i></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-card">
+              <h3>图谱节点</h3>
+              <p class="hint">彩色按实体类型区分；中性灰只保留选中与待确认的状态色。</p>
+              <div class="option-cards">
+                <div class="option-card on">
+                  <span class="check"></span>
+                  <div class="oc-title">彩色（默认）</div>
+                  <div class="oc-desc">实体 / 概念 / 文档用类型色区分</div>
+                  <div class="graph-preview">
+                    <b style="left:28px; top:30px; width:56px; transform:rotate(14deg)"></b>
+                    <b style="left:84px; top:44px; width:60px; transform:rotate(-22deg)"></b>
+                    <i style="left:24px; top:25px; background:#6FA8F5"></i>
+                    <i style="left:80px; top:50px; background:#B29AF7"></i>
+                    <i style="left:140px; top:32px; background:#909CB0"></i>
+                  </div>
+                </div>
+                <div class="option-card">
+                  <span class="check"></span>
+                  <div class="oc-title">中性灰</div>
+                  <div class="oc-desc">安静克制，只用形状与文字区分</div>
+                  <div class="graph-preview">
+                    <b style="left:28px; top:30px; width:56px; transform:rotate(14deg)"></b>
+                    <b style="left:84px; top:44px; width:60px; transform:rotate(-22deg)"></b>
+                    <i style="left:24px; top:25px; background:#9c958b"></i>
+                    <i style="left:80px; top:50px; background:#9c958b"></i>
+                    <i style="left:140px; top:32px; background:#c4beb4"></i>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div class="settings-card">
+              <h3>配色方案</h3>
+              <p class="hint">新的预设配色会同时调整背景、表面、文字与强调色，可在此基础上继续微调。</p>
+              <div class="palette-cards">
+                <div class="palette-card on">
+                  <div class="swatch-block"><i style="width:35%;background:#f2efe8"></i><i style="width:35%;background:#f8f6f1"></i><i style="width:14%;background:#1d1b18"></i><i style="width:16%;background:#a85a3a"></i></div>
+                  <div class="pname">暖纸</div><div class="pdesc">默认 · 暖白纸张</div>
+                </div>
+                <div class="palette-card">
+                  <div class="swatch-block"><i style="width:35%;background:#f3f4f5"></i><i style="width:35%;background:#fafafa"></i><i style="width:14%;background:#1f2328"></i><i style="width:16%;background:#2f6feb"></i></div>
+                  <div class="pname">素白</div><div class="pdesc">中性 · 清透</div>
+                </div>
+                <div class="palette-card">
+                  <div class="swatch-block"><i style="width:35%;background:#e8eeea"></i><i style="width:35%;background:#f3f6f4"></i><i style="width:14%;background:#1b2420"></i><i style="width:16%;background:#3f6f5e"></i></div>
+                  <div class="pname">青瓷</div><div class="pdesc">冷调 · 低饱和绿</div>
+                </div>
+                <div class="palette-card">
+                  <div class="swatch-block"><i style="width:35%;background:#17191c"></i><i style="width:35%;background:#1e2124"></i><i style="width:14%;background:#e6e3dd"></i><i style="width:16%;background:#c98a63"></i></div>
+                  <div class="pname">夜墨</div><div class="pdesc">深色 · 暖铜强调</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-card">
+              <h3>颜色微调</h3>
+              <p class="hint">每个颜色角色都映射到一个 CSS 变量，修改后全局即时生效；也可另存为自己的预设。</p>
+              <div class="color-rows">
+                <div class="color-row"><span class="swatch" style="background:#f8f6f1"></span><span class="label">画布背景</span><span class="hex">#F8F6F1</span></div>
+                <div class="color-row"><span class="swatch" style="background:#f2efe8"></span><span class="label">侧栏 / 左轨背景</span><span class="hex">#F2EFE8</span></div>
+                <div class="color-row"><span class="swatch" style="background:#ffffff"></span><span class="label">表面 / 卡片 / 浮层</span><span class="hex">#FFFFFF</span></div>
+                <div class="color-row"><span class="swatch" style="background:#1d1b18"></span><span class="label">主文字</span><span class="hex">#1D1B18</span></div>
+                <div class="color-row"><span class="swatch" style="background:#8a8379"></span><span class="label">次文字 / 弱文字</span><span class="hex">#8A8379</span></div>
+                <div class="color-row"><span class="swatch" style="background:#a85a3a"></span><span class="label">强调色</span><span class="hex">#A85A3A</span></div>
+              </div>
+              <div class="settings-actions" style="margin-top:14px">
+                <button class="btn-ghost" type="button">恢复当前预设</button>
+                <button class="btn-solid" type="button">另存为我的预设</button>
+              </div>
+            </div>
+
+            <div class="settings-card">
+              <h3>界面精简</h3>
+              <p class="hint" style="margin-bottom:0">隐藏底部状态栏 · 隐藏首页统计 · 文件树显示笔记数量（沿用现有开关）。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

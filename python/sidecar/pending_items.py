@@ -8,14 +8,19 @@ as ``semantic_materialize_fail`` so they stay visible and retryable.
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 from pathlib import Path
 
 from config import config
+from config.settings import WORKSPACE_APP_FOLDER
 from sidecar.cascade_runner import load_cascade_failures
 from sidecar.kb_lint import auto_fix_broken_links, filter_stale_lint_issues, load_lint_report
+from utils.atomic_write import atomic_write_text
 from utils.topic.pending import load_pending
+
+_TOPIC_MERGE_RESOLUTIONS_FILE = "topic_merge_resolutions.json"
 
 _PRIORITY = {
     "ingest": 0,
@@ -50,6 +55,39 @@ def _lint_action(kind: str) -> str:
 
 def _note_stem(path: str) -> str:
     return Path(path).stem if path else ""
+
+
+def _topic_merge_key(topics: list[str]) -> str:
+    return "|".join(sorted(topics))
+
+
+def _topic_merge_resolutions_path(root: Path) -> Path:
+    return root / WORKSPACE_APP_FOLDER / _TOPIC_MERGE_RESOLUTIONS_FILE
+
+
+def is_topic_merge_resolved(root: Path, topics: list[str]) -> bool:
+    path = _topic_merge_resolutions_path(root)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    return isinstance(data, dict) and bool(data.get(_topic_merge_key(topics)))
+
+
+def resolve_topic_merge_candidate(root: Path, topics: list[str]) -> bool:
+    path = _topic_merge_resolutions_path(root)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    data[_topic_merge_key(topics)] = {"topics": list(topics), "ts": time.time()}
+    try:
+        atomic_write_text(path, json.dumps(data, ensure_ascii=False, indent=2))
+    except OSError:
+        return False
+    return True
 
 
 def _lint_suggestion(
@@ -257,8 +295,6 @@ def collect_pending_items(workspace: str | None = None) -> list[dict]:
                            WHERE item_kind = 'entity_quality' AND status = 'pending'
                            ORDER BY created_at DESC"""
                     ).fetchall()
-                import json
-
                 for row in rows:
                     payload = json.loads(row["payload_json"] or "{}")
                     items.append(
@@ -285,6 +321,8 @@ def collect_pending_items(workspace: str | None = None) -> list[dict]:
                 (root / config.NOTES_FOLDER / Path(*[part.strip() for part in topic.split(TOPIC_SEP)])).is_dir()
                 for topic in topics
             ):
+                continue
+            if is_topic_merge_resolved(root, topics):
                 continue
             suggested_name = min(topics, key=lambda name: (len(name), name))
             items.append(

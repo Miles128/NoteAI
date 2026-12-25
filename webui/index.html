@@ -33,18 +33,16 @@
     <div id="app-scale-root">
     <div class="custom-titlebar" data-tauri-drag-region>
         <div class="titlebar-left" data-tauri-drag-region>
+            <div class="topbar-brand" aria-hidden="true">
+                <span class="topbar-brand-mark">拾</span>
+                <span class="topbar-brand-name">NoteAI</span>
+            </div>
+            <span class="topbar-workspace" id="topbar-workspace-name">工作区</span>
             <button class="titlebar-btn tab-btn" onclick="switchTab(0)" data-tab="web" data-i18n-title="titlebar.webDownload">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                     <polyline points="8 10 12 14 16 10"></polyline>
                     <path d="M12 14V3"></path>
-                </svg>
-            </button>
-            <button class="titlebar-btn tab-btn" onclick="importFiles()" data-tab="file" data-i18n-title="titlebar.importFiles">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
-                    <line x1="12" y1="11" x2="12" y2="17"></line>
-                    <polyline points="9 14 12 17 15 14"></polyline>
                 </svg>
             </button>
             <button class="titlebar-btn titlebar-toggle-btn" id="titlebar-toggle-sidebar" onclick="toggleSidebar()" data-i18n-title="titlebar.toggleFolderSidebar" data-i18n-aria="titlebar.toggleFolderSidebar">
@@ -68,9 +66,18 @@
             </div>
         <div class="titlebar-center" data-tauri-drag-region>
             <div class="titlebar-view-switch" id="view-mode-switch" role="group" aria-label="视图切换" data-i18n-aria="titlebar.viewSwitch">
-                <button type="button" class="titlebar-view-btn is-active" data-view-mode="notes" aria-pressed="true" onclick="switchViewMode('notes')" data-i18n="titlebar.viewNotes" data-i18n-title="titlebar.viewNotes">笔记</button>
-                <button type="button" class="titlebar-view-btn" data-view-mode="graph" aria-pressed="false" onclick="switchViewMode('graph')" data-i18n="titlebar.viewGraph" data-i18n-title="titlebar.viewGraph">图形</button>
-                <button type="button" class="titlebar-view-btn" data-view-mode="chat" aria-pressed="false" onclick="switchViewMode('chat')" data-i18n="titlebar.viewChat" data-i18n-title="titlebar.viewChat">对话</button>
+                <button type="button" class="titlebar-view-btn is-active" data-view-mode="home" aria-pressed="true" title="工作台" data-i18n-title="titlebar.viewHome" aria-label="工作台" data-i18n-aria="titlebar.viewHome">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"></rect><rect x="13" y="4" width="7" height="7" rx="1.5"></rect><rect x="4" y="13" width="7" height="7" rx="1.5"></rect><rect x="13" y="13" width="7" height="7" rx="1.5"></rect></svg>
+                </button>
+                <button type="button" class="titlebar-view-btn" data-view-mode="notes" aria-pressed="false" title="笔记" data-i18n-title="titlebar.viewNotes" aria-label="笔记" data-i18n-aria="titlebar.viewNotes">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h9l3 3v13H6z"></path><path d="M9 11h6M9 15h6"></path></svg>
+                </button>
+                <button type="button" class="titlebar-view-btn" data-view-mode="graph" aria-pressed="false" title="图谱" data-i18n-title="titlebar.viewGraph" aria-label="图谱" data-i18n-aria="titlebar.viewGraph">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="7" r="2"></circle><circle cx="18" cy="6" r="2"></circle><circle cx="12" cy="17" r="2"></circle><path d="M8 7l8-1M7.2 8.8l3.8 6.4M16.7 7.8l-3.6 7.4"></path></svg>
+                </button>
+                <button type="button" class="titlebar-view-btn" data-view-mode="chat" aria-pressed="false" title="问答" data-i18n-title="titlebar.viewChat" aria-label="问答" data-i18n-aria="titlebar.viewChat">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6h14v10H9l-4 3z"></path><path d="M9 10h6M9 13h4"></path></svg>
+                </button>
             </div>
             <div class="titlebar-file-name-wrapper">
                 <div class="titlebar-file-name" id="titlebar-file-name"></div>
@@ -83,6 +90,13 @@
             </div>
         </div>
         <div class="titlebar-right">
+            <button class="titlebar-btn" id="topbar-new-note-btn" onclick="createNoteFromNoteList()" title="新建笔记">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+            </button>
+            <button class="titlebar-btn" id="topbar-import-btn" onclick="importFiles()" title="导入文件">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4"></path><polyline points="8.5 7.5 12 4 15.5 7.5"></polyline><path d="M5 14v5h14v-5"></path></svg>
+            </button>
+            <span class="topbar-sep" aria-hidden="true"></span>
             <button class="titlebar-btn" id="titlebar-pending-btn" onclick="togglePendingView()" data-i18n-title="titlebar.pending">
                 <svg class="pending-icon-normal" viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
@@ -99,14 +113,6 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"></path>
                     <path d="m15 5 4 4"></path>
-                </svg>
-            </button>
-            <button class="titlebar-btn" id="titlebar-books-btn" onclick="toggleBooksPanel()" title="书库" data-i18n-title="books.title">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
-                    <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
-                    <line x1="8" y1="7" x2="16" y2="7"></line>
-                    <line x1="8" y1="11" x2="16" y2="11"></line>
                 </svg>
             </button>
             <button class="titlebar-btn" id="titlebar-search-btn" onclick="toggleSearchModal()" data-i18n-title="titlebar.search">
@@ -300,9 +306,12 @@
                 </div>
                 <main class="semantic-detail-pane" id="semantic-workbench-detail" hidden aria-live="polite"></main>
                 <div class="content-area" id="content-area">
-                    <div class="tab-content active" id="tab-0">
+                    <div class="tab-content active" id="tab-0"></div>
+                    <div class="notes-empty-state" id="notes-empty-state">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h9l3 3v13H6z"></path><path d="M9 11h6M9 15h4"></path></svg>
+                        <div class="notes-empty-title" data-i18n="noteList.openEmptyTitle"></div>
+                        <div class="notes-empty-desc" data-i18n="noteList.openEmptyDesc"></div>
                     </div>
-
                 </div>
                 <div class="graph-panel" id="graph-panel" style="display: none;">
                     <div class="graph-panel-header">
@@ -504,142 +513,6 @@
                     </div>
                 </div>
 
-                <div class="books-panel" id="books-panel" style="display: none;">
-                    <aside class="books-library-pane">
-                        <div class="books-library-header">
-                            <span class="books-library-title" data-i18n="books.title">书库</span>
-                            <div class="books-library-actions">
-                                <button class="books-refresh-btn" type="button" onclick="BooksModule.createBookPrompt()" title="新建书" data-i18n-title="books.newBook">
-                                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                                </button>
-                                <button class="books-refresh-btn" type="button" onclick="BooksModule.loadBooks(true)" title="刷新" data-i18n-title="books.refresh">
-                                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
-                                </button>
-                            </div>
-                        </div>
-                        <div class="books-list" id="books-list"></div>
-                    </aside>
-                    <section class="book-reader-pane">
-                        <header class="book-reader-header">
-                            <button class="book-nav-btn" id="book-prev-chapter" type="button" onclick="BooksModule.prevChapter()" data-i18n="books.prevChapter">上一章</button>
-                            <div class="book-reader-heading">
-                                <h1 id="book-reader-title"></h1>
-                                <span id="book-reader-chapter-label"></span>
-                                <span id="book-reader-progress"></span>
-                            </div>
-                            <button class="book-nav-btn book-action-btn" id="book-outline-btn" type="button" style="display: none;" onclick="BooksModule.generateOutline()" data-i18n="books.generateOutline">生成大纲</button>
-                            <button class="book-nav-btn book-action-btn" id="book-edit-outline-btn" type="button" style="display: none;" onclick="BooksModule.openOutlineEditor()" data-i18n="books.editOutline">编辑大纲</button>
-                            <button class="book-nav-btn book-action-btn" id="book-regen-chapter-btn" type="button" style="display: none;" onclick="BooksModule.regenerateCurrentChapter()" data-i18n="books.regenerateChapterBtn">重新生成本章</button>
-                            <button class="book-nav-btn book-action-btn" id="book-generate-btn" type="button" style="display: none;" onclick="BooksModule.generateAll()" data-i18n="books.writeBook">开始写书</button>
-                            <button class="book-nav-btn book-action-btn" id="book-cancel-btn" type="button" style="display: none;" onclick="BooksModule.cancelGeneration()" data-i18n="books.stopGeneration">停止生成</button>
-                            <button class="book-nav-btn" id="book-review-btn" type="button" style="display: none;" onclick="BooksModule.openReview()" data-i18n="books.review">审校</button>
-                            <button class="book-nav-btn" id="book-chat-btn" type="button" style="display: none;" onclick="BooksModule.toggleChat()" data-i18n="books.askBook">问这本书</button>
-                            <button class="book-nav-btn book-icon-btn" id="book-bookmark-btn" type="button" style="display: none;" title="书签" data-i18n-title="books.bookmark" onclick="BooksModule.toggleBookmark()">☆</button>
-                            <button class="book-nav-btn" id="book-export-btn" type="button" style="display: none;" onclick="BooksModule.exportMarkdown()" data-i18n="books.export">导出</button>
-                            <button class="book-nav-btn" id="book-next-chapter" type="button" onclick="BooksModule.nextChapter()" data-i18n="books.nextChapter">下一章</button>
-                        </header>
-                        <div class="book-progress" id="book-progress" style="display: none;">
-                            <div class="book-progress-track">
-                                <div class="book-progress-fill" id="book-progress-fill"></div>
-                            </div>
-                            <span class="book-progress-text" id="book-progress-text"></span>
-                        </div>
-                        <div class="book-reader-body">
-                            <nav class="book-reader-toc" id="book-reader-toc"></nav>
-                            <div class="book-reader-scroll" id="book-reader-scroll">
-                                <article class="book-reader-content" id="book-reader-content"></article>
-                            </div>
-                            <aside class="book-chat-pane" id="book-chat-pane" style="display: none;">
-                                <div class="book-chat-header">
-                                    <span class="book-chat-title" data-i18n="books.chatTitle">问这本书</span>
-                                    <select id="book-chat-scope" class="book-chat-scope" title="检索范围">
-                                        <option value="chapter" data-i18n="books.scopeChapter">当前章</option>
-                                        <option value="book" data-i18n="books.scopeBook">全书</option>
-                                        <option value="source" data-i18n="books.scopeSource">素材</option>
-                                    </select>
-                                    <button class="books-create-close" type="button" onclick="BooksModule.closeChat()" title="关闭" data-i18n-title="books.close">×</button>
-                                </div>
-                                <div class="book-chat-messages" id="book-chat-messages">
-                                    <div class="book-chat-empty" data-i18n="books.chatEmpty">基于当前书稿提问，回答会标注可跳转的章节与素材引用。</div>
-                                </div>
-                                <div class="book-chat-input-row">
-                                    <textarea id="book-chat-input" class="book-chat-input" rows="2" placeholder="输入问题，Enter 发送" data-i18n-placeholder="books.chatPlaceholder"></textarea>
-                                    <button class="book-nav-btn books-create-submit" id="book-chat-send" type="button" onclick="BooksModule.sendChat()" data-i18n="books.send">发送</button>
-                                </div>
-                            </aside>
-                        </div>
-                    </section>
-                </div>
-
-                <div class="books-create-overlay" id="books-create-overlay" style="display: none;">
-                    <div class="books-create-dialog" role="dialog" aria-modal="true" aria-label="新建书">
-                        <div class="books-create-header">
-                            <span data-i18n="books.newBook">新建书</span>
-                            <button class="books-create-close" type="button" onclick="BooksModule.cancelCreate()" title="关闭" data-i18n-title="books.close">×</button>
-                        </div>
-                        <label class="books-create-field">
-                            <span data-i18n="books.fieldTitle">书名</span>
-                            <input id="book-create-title" type="text" placeholder="例如：从零理解检索增强生成" data-i18n-placeholder="books.titlePlaceholder">
-                        </label>
-                        <label class="books-create-field">
-                            <span data-i18n="books.fieldTopic">主题范围（可选）</span>
-                            <input id="book-create-topic" type="text" placeholder="填写主题或标签，留空则使用全部素材" data-i18n-placeholder="books.topicPlaceholder">
-                        </label>
-                        <div class="books-create-row">
-                            <label class="books-create-field">
-                                <span data-i18n="books.fieldStyle">文体</span>
-                                <select id="book-create-style">
-                                    <option value="教材体" data-i18n="books.styleTextbook">教材体</option>
-                                    <option value="手册体" data-i18n="books.styleManual">手册体</option>
-                                    <option value="综述体" data-i18n="books.styleSurvey">综述体</option>
-                                </select>
-                            </label>
-                            <label class="books-create-field">
-                                <span data-i18n="books.fieldWords">目标字数</span>
-                                <input id="book-create-words" type="number" min="10000" step="1000" value="30000">
-                            </label>
-                        </div>
-                        <div class="books-create-footer">
-                            <button class="book-nav-btn" type="button" onclick="BooksModule.cancelCreate()" data-i18n="books.cancel">取消</button>
-                            <button class="book-nav-btn" type="button" onclick="BooksModule.submitCreate(true)" data-i18n="books.oneClick">一键成书</button>
-                            <button class="book-nav-btn books-create-submit" type="button" onclick="BooksModule.submitCreate()" data-i18n="books.create">创建</button>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="books-review-overlay books-outline-overlay" id="books-outline-overlay" style="display: none;">
-                    <div class="books-review-dialog books-outline-dialog" role="dialog" aria-modal="true">
-                        <div class="books-create-header">
-                            <span data-i18n="books.editOutline">编辑大纲</span>
-                            <button class="books-create-close" type="button" onclick="BooksModule.closeOutlineEditor()" title="关闭" data-i18n-title="books.close">×</button>
-                        </div>
-                        <p class="settings-hint" style="margin:0 14px 8px;" data-i18n="books.outlineEditorHint"></p>
-                        <div class="books-review-items books-outline-editor-list" id="books-outline-editor-list"></div>
-                        <div class="books-create-footer" style="flex-wrap:wrap;gap:6px;">
-                            <button class="book-nav-btn" type="button" onclick="BooksModule.addOutlineChapter()" data-i18n="books.addChapter">新增章节</button>
-                            <button class="book-nav-btn" type="button" onclick="BooksModule.regenerateOutlineFromEditor()" data-i18n="books.regenOutlineAi">AI 重新规划大纲</button>
-                            <span style="flex:1;"></span>
-                            <button class="book-nav-btn" type="button" onclick="BooksModule.closeOutlineEditor()" data-i18n="books.close">关闭</button>
-                            <button class="book-nav-btn books-create-submit" type="button" id="books-outline-save-btn" onclick="BooksModule.saveOutlineEditor()" data-i18n="books.saveOutline">保存大纲</button>
-                        </div>
-                    </div>
-                </div>
-                <div class="books-review-overlay" id="books-review-overlay" style="display: none;">
-                    <div class="books-review-dialog" role="dialog" aria-modal="true" aria-label="审校报告">
-                        <div class="books-create-header">
-                            <span data-i18n="books.reviewTitle">审校报告</span>
-                            <button class="books-create-close" type="button" onclick="BooksModule.closeReview()" title="关闭" data-i18n-title="books.close">×</button>
-                        </div>
-                        <div class="books-review-summary" id="books-review-summary"></div>
-                        <div class="books-review-items" id="books-review-items"></div>
-                        <div class="books-create-footer">
-                            <span class="books-review-hint" id="books-review-status"></span>
-                            <button class="book-nav-btn" type="button" onclick="BooksModule.closeReview()" data-i18n="books.close">关闭</button>
-                            <button class="book-nav-btn books-create-submit" id="book-publish-btn" type="button" onclick="BooksModule.publishBook()" data-i18n="books.publish">确认发布</button>
-                        </div>
-                    </div>
-                </div>
-
             </div>
 
             <div class="preview-panel" id="preview-panel" style="display: none;">
@@ -707,12 +580,6 @@
                                     <path d="M4 16h4"></path>
                                 </svg>
                             </button>
-                            <button class="tiptap-btn" data-action="taskList" data-i18n-title="editor.taskList">
-                                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
-                                    <path d="M9 11l3 3L22 4"></path>
-                                    <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
-                                </svg>
-                            </button>
                             <div class="tiptap-separator"></div>
                             <button class="tiptap-btn" data-action="blockquote" data-i18n-title="editor.blockquote">
                                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
@@ -723,19 +590,6 @@
                                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
                                     <polyline points="16 18 22 12 16 6"></polyline>
                                     <polyline points="8 6 2 12 8 18"></polyline>
-                                </svg>
-                            </button>
-                            <button class="tiptap-btn" data-action="link" data-i18n-title="editor.link">
-                                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
-                                    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
-                                    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
-                                </svg>
-                            </button>
-                            <button class="tiptap-btn" data-action="image" data-i18n-title="editor.image">
-                                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
-                                    <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
-                                    <circle cx="8.5" cy="8.5" r="1.5"></circle>
-                                    <polyline points="21 15 16 10 5 21"></polyline>
                                 </svg>
                             </button>
                             <div class="tiptap-separator"></div>
@@ -795,7 +649,6 @@
                             <div class="ai-chat-header-actions">
                                 <button type="button" class="ai-chat-header-btn" id="ai-new-chat-btn" data-i18n-title="assistant.newChat" data-i18n-aria="assistant.newChat">
                                     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
-                                    <span data-i18n="assistant.newChat"></span>
                                 </button>
                                 <button type="button" class="ai-chat-header-btn ai-chat-history-btn" id="ai-chat-list-btn" data-i18n-title="assistant.chatList" data-i18n-aria="assistant.chatList" aria-expanded="false" aria-controls="ai-chat-list-panel">
                                     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>
@@ -1779,7 +1632,7 @@
         <div class="modal-dialog">
             <div class="modal-header">
                 <h3 data-i18n="weeklyBrief.title"></h3>
-                <button class="modal-close-btn" onclick="window.WeeklyBriefModule && WeeklyBriefModule.close()" data-i18n-title="common.close">
+                <button class="modal-close-btn" onclick="window.HomeDashboardModule && HomeDashboardModule.close()" data-i18n-title="common.close">
                     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M18 6 6 18"></path>
                         <path d="m6 6 12 12"></path>

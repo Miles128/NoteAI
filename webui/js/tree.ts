@@ -182,22 +182,6 @@ function showTreeContextMenu(e: MouseEvent, itemEl: Element) {
     }
 
     if (isFolder) {
-        var topicName = '';
-        if (path && typeof path === 'string') {
-            var parts = path.split('/');
-            if (parts.length === 2 && parts[0] === 'Notes' && parts[1]) topicName = parts[1];
-        }
-        if (topicName) {
-            items.push({
-                label: window.t('books.createFromTopic'),
-                icon: Icons.get('docLines'),
-                action: function() {
-                    if (window.BooksModule && window.BooksModule.createFromTopic) {
-                        window.BooksModule.createFromTopic(topicName);
-                    }
-                }
-            });
-        }
         items.push({
             label: window.t('tree.deleteTopicFolder'),
             icon: Icons.get('trash'),

@@ -111,8 +111,9 @@ def test_cascade_retry_runs_and_attempts_are_persisted(workspace: Path, monkeypa
 
     assert calls == ["AI > 测试", "AI > 测试"]
     assert stats["cascade_retries"] == 0
+    assert load_cascade_failures() == []
     state = json.loads((workspace / ".noteai" / "pending_automation_state.json").read_text(encoding="utf-8"))
-    assert state["attempts"]["cascade:AI > 测试"] == 2
+    assert state["attempts"] == {}
 
 
 def test_ingest_retry_runs_once_per_failure(workspace: Path, monkeypatch) -> None:
@@ -176,6 +177,107 @@ def test_stale_survey_retry_is_capped(workspace: Path, monkeypatch) -> None:
 
     assert calls == ["AI > 测试", "AI > 测试"]
     assert stats["survey_refreshes"] == 0
+
+
+def test_topic_without_candidates_uses_existing_topic(workspace: Path, monkeypatch) -> None:
+    monkeypatch.setattr(config, "pending_auto_enabled", True, raising=False)
+    monkeypatch.setattr(config, "auto_topic", True, raising=False)
+    (workspace / "Notes" / "AI").mkdir()
+    (workspace / "Notes" / "AI" / "已有.md").write_text("---\ntopic: AI\n---\n", encoding="utf-8")
+    (workspace / "Notes" / "无候选.md").write_text("正文", encoding="utf-8")
+    save_pending([{"file": "Notes/无候选.md", "title": "无候选", "candidates": []}])
+
+    stats = auto_resolve_pending(str(workspace))
+
+    assert stats["topics"] == 1
+    assert load_pending() == []
+    assert (workspace / "Notes" / "AI" / "无候选.md").exists()
+
+
+def test_auto_merges_similar_topics_and_resolves_merge_group(workspace: Path, monkeypatch) -> None:
+    monkeypatch.setattr(config, "pending_auto_enabled", True, raising=False)
+    monkeypatch.setattr(config, "auto_topic", True, raising=False)
+    monkeypatch.setattr(config, "api_key", "", raising=False)
+    first = workspace / "Notes" / "AI"
+    second = workspace / "Notes" / "AI 学习"
+    first.mkdir()
+    second.mkdir()
+    (first / "a.md").write_text("---\ntopic: AI\n---\n\n正文", encoding="utf-8")
+    (second / "b.md").write_text("---\ntopic: AI 学习\n---\n\n正文", encoding="utf-8")
+    app_dir = workspace / ".noteai"
+    app_dir.mkdir()
+    (app_dir / "chunk_similarity_graph.json").write_text(
+        json.dumps(
+            {
+                "chunks": [],
+                "candidates": [
+                    {
+                        "files": ["Notes/AI/a.md", "Notes/AI 学习/b.md"],
+                        "score": 0.9,
+                        "reason": "chunk_overlap",
+                        "pairs": [],
+                    }
+                ],
+                "topic_candidates": [
+                    {
+                        "topics": ["AI", "AI 学习"],
+                        "score": 0.9,
+                        "name_score": 0.9,
+                        "content_score": 0.9,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    stats = auto_resolve_pending(str(workspace))
+
+    assert stats["topic_merge_resolved"] == 1
+    assert stats["merge_groups"] == 1
+    assert second.exists()
+    assert (first / "a.md").exists()
+    assert (second / "b.md").exists()
+    from sidecar.pending_items import collect_pending_items
+
+    items = collect_pending_items(str(workspace))
+    assert not any(item.get("type") == "merge_candidate" for item in items)
+    assert not any(item.get("type") == "topic_merge_candidate" for item in items)
+
+
+def test_misplaced_note_is_auto_kept_and_leaves_inbox(workspace: Path, monkeypatch) -> None:
+    monkeypatch.setattr(config, "pending_auto_enabled", True, raising=False)
+    monkeypatch.setattr(config, "auto_topic", True, raising=False)
+    topic_dir = workspace / "Notes" / "理财"
+    topic_dir.mkdir()
+    note = topic_dir / "投资.md"
+    note.write_text("---\ntopic: 理财\n---\n\n正文", encoding="utf-8")
+    app_dir = workspace / ".noteai"
+    app_dir.mkdir()
+    (app_dir / "lint_report.json").write_text(
+        json.dumps(
+            {
+                "issues": [
+                    {
+                        "kind": "misplaced_note",
+                        "file_path": "Notes/理财/投资.md",
+                        "current_topic": "理财",
+                        "topic": "烹饪",
+                        "suggested_score": 0.4,
+                        "message": "内容更接近「烹饪」",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    stats = auto_resolve_pending(str(workspace))
+
+    assert stats["lint_resolved"] == 1
+    from sidecar.pending_items import collect_pending_items
+
+    assert not any(item.get("lint_kind") == "misplaced_note" for item in collect_pending_items(str(workspace)))
 
 
 def test_disabled_flag_skips_everything(workspace: Path, monkeypatch) -> None:

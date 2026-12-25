@@ -101,3 +101,81 @@ def test_verify_missing_workspace_fails(tmp_path: Path) -> None:
     report = demo_verify.verify_workspace(tmp_path / "missing", skip_models=True, skip_retrieval=True)
     assert report.failed
     assert any(level == "FAIL" for level, _name, _detail in report.checks)
+
+
+def test_tech_pack_is_valid_and_optional_meta_passthrough(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import sys
+    import types
+
+    from scripts import demo_packs
+
+    tech = demo_packs.load_pack("tech")
+    assert tech.notes and tech.surveys and tech.questions
+    assert demo_packs.validate_pack(tech) == []
+    assert "tech" in demo_packs.available_packs()
+    with pytest.raises(SystemExit):
+        demo_packs.load_pack("no-such-pack")
+
+    broken = demo_packs.DemoPack(
+        name="broken",
+        description="",
+        notes=[{"topic": "宏观 > 利率", "title": "缺标签", "tags": [], "body": "x"}],
+        surveys={},
+        questions=[{"question": "q", "expected_paths": ["Notes/不存在.md"]}],
+        config_overrides={},
+    )
+    issues = demo_packs.validate_pack(broken)
+    assert any("tags" in issue for issue in issues)
+    assert any("主题综述" in issue for issue in issues)
+    assert any("不存在于 NOTES" in issue for issue in issues)
+    bad_topic = demo_packs.DemoPack(
+        name="bad_topic",
+        description="",
+        notes=[{"topic": "单主题", "title": "无二级", "tags": ["x"], "body": "x"}],
+        surveys={"单主题": "x"},
+        questions=[],
+        config_overrides={},
+    )
+    assert any("topic" in issue for issue in demo_packs.validate_pack(bad_topic))
+
+    module = types.ModuleType("scripts.demo_packs.fake_fin")
+    module.NAME = "fake_fin"
+    module.DESCRIPTION = "测试用金融 pack"
+    module.NOTES = [
+        {
+            "topic": "宏观 > 利率",
+            "title": "实际利率与金价",
+            "tags": ["实际利率", "黄金"],
+            "body": "## 机制\n\n实际利率上行会压制黄金价格。实际利率属于利率的一种。",
+            "source": "公开数据",
+            "source_url": "https://example.invalid/fred",
+            "publisher": "FRED",
+            "published_at": "2026-01-01",
+            "as_of": "2026-01-31",
+            "doc_type": "macro",
+        }
+    ]
+    module.SURVEYS = {"利率": "## 核心结论\n\n- 实际利率是金价的关键变量。\n\n## 延伸阅读\n\n- 详见：实际利率与金价.md\n"}
+    module.QUESTIONS = [
+        {"question": "实际利率如何影响金价？", "expected_paths": ["Notes/宏观/利率/实际利率与金价.md"], "shape": "讲解"}
+    ]
+    module.CONFIG_OVERRIDES = {"rag_enabled": True}
+    sys.modules[module.__name__] = module
+    monkeypatch.setitem(demo_packs.PACK_MODULES, "fake_fin", module.__name__)
+    monkeypatch.setattr(config, "workspace_path", config.workspace_path)
+
+    workspace = tmp_path / "fin_ws"
+    result = demo_seed.write_demo_workspace(workspace, reset=True, pack="fake_fin")
+    assert result["pack"] == "fake_fin"
+    assert result["notes"] == 1
+    note = workspace / "Notes" / "宏观" / "利率" / "实际利率与金价.md"
+    text = note.read_text(encoding="utf-8")
+    assert "source_url: https://example.invalid/fred" in text
+    assert "as_of: '2026-01-31'" in text or "as_of: 2026-01-31" in text
+    assert "doc_type: macro" in text
+    marker = json.loads((workspace / demo_seed.DEMO_MARKER).read_text(encoding="utf-8"))
+    assert marker["pack"] == "fake_fin"
+    assert marker["questions"][0]["question"] == "实际利率如何影响金价？"
+
+    report = demo_verify.verify_workspace(workspace, skip_models=True, skip_retrieval=True)
+    assert ("PASS", "演示 pack", "fake_fin") in report.checks

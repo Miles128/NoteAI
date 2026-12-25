@@ -6,7 +6,7 @@
 
 # 🧠 NoteAI
 
-**English** · **[中文](#中文)** · [📋 PRD](./documents/PRD.md) · [🧭 方案提案（评审中）](./docs/PROPOSALS.md)
+**English** · **[中文](#中文)** · [📋 PRD](./documents/PRD.md)
 
 ---
 
@@ -149,7 +149,7 @@ File operations (create topics, move notes, refresh surveys, trigger ingest) are
 Q&A mode notes:
 
 - 💬 **Conversation history** — persisted per workspace in `.noteai/chat/chat.db` (max 100 conversations, messages >16KB zlib-compressed); reopen/rename/delete from the chat list and continue with limited L2 context (last 6 messages sent to the model)
-- 🌐 **Web AI search** — `rag_web_search_enabled` is **off by default** (privacy opt-in): enable **Web AI search** in Settings → Knowledge Q&A to use DeepSeek's server-side `deepseek_web_search` tool on `api.deepseek.com` with verified model names (`deepseek-flash` and supported aliases like `deepseek-chat`/`deepseek-reasoner`, not `deepseek-v4-pro`), or client-side Bing → DuckDuckGo → Baidu fetching (capped by a 3.5s total deadline budget with background cancellation and graceful local-only fallback on other models/providers). Full local note bodies are never sent as search queries (see [proposal A](./docs/PROPOSALS.md) for the decision record)
+- 🌐 **Web AI search** — `rag_web_search_enabled` is **off by default** (privacy opt-in): enable **Web AI search** in Settings → Knowledge Q&A to use DeepSeek's server-side `deepseek_web_search` tool on `api.deepseek.com` with verified model names (`deepseek-flash` and supported aliases like `deepseek-chat`/`deepseek-reasoner`, not `deepseek-v4-pro`), or client-side Bing → DuckDuckGo → Baidu fetching (capped by a 3.5s total deadline budget with background cancellation and graceful local-only fallback on other models/providers). Full local note bodies are never sent as search queries (see PRD §8 for the decision record)
 - 📎 **Sentence-level citation boundary** — factual sentences carry `[n]` at sentence end (multi-source `[1][3]`, local and web aspects split into separate sentences); model general-knowledge supplements are labeled `(通用知识补充)` without `[n]`. Web citations render in a distinct violet accent with a "Web" badge vs local "Note" badges, so external info is visually separable from vault evidence
 - 💾 **Saving output** — weekly briefs can be saved as notes; each Q&A answer bubble has a **Save as note** button that writes a note under `Notes/知识问答/` with `type: qa_archive` frontmatter and a Sources footer. QA archive notes are **excluded from RAG retrieval by default** (`include_qa_archive=False`) so AI answers do not cite their own past answers (echo-chamber guard); explicit `include_qa_archive: true` opts back in. Appending directly into `wiki/*_综述.md` is intentionally not offered (surveys are rebuilt views)
 - 🧠 **User profile (L1)** — edit or clear it in Settings → Knowledge Q&A → **User profile** (saved per workspace to `.ai_memory/user_profile.json` with 0600 permission, max 4000 chars, never calls the LLM to distill). Injected in its own prompt section outside dialogue history and evidence, so it is never treated as an `[n]` source (proposal B1, landed)
@@ -244,17 +244,17 @@ npx tsc --noEmit -p webui/js/tsconfig.json
 python3 scripts/sync_rpc_whitelist.py
 ```
 
-See [PRD](./documents/PRD.md) for the active product definition and [Proposals](./docs/PROPOSALS.md) for non-active candidate plans.
+See [PRD](./documents/PRD.md) for the active product definition and decision record.
 
 ### 🗺️ Roadmap
 
-Aligned with the active [PRD](./documents/PRD.md) §5; non-active candidate directions are reviewed in [Proposals](./docs/PROPOSALS.md) before entering the PRD.
+Aligned with the active [PRD](./documents/PRD.md) §5.
 
 | Priority | Focus |
 |----------|-------|
-| 🔥 P0 / decision | 20-query golden-set evaluation of topic-first learning loop; optional web-search weak-hit trigger policy (default-off privacy, sentence-level citations, and a 3.5s deadline/cancellable client-fetch budget already landed in [proposal A](./docs/PROPOSALS.md)) |
-| 🟡 P1 | Apple Developer ID signing & notarization for public DMG distribution (ad-hoc build/smoke already works); public DMG signing ([proposal H](./docs/PROPOSALS.md)) |
-| 🟢 P2 | RPC IDL phase 2 codegen (deferred); CSS ownership & `any` tightening (I4 unspecified); unified dual-graph canvas (K1 pending confirmation). Landed: I1 phase 1 param validation, citation renumbering, I3/K2 splits, G1 relation integration & digestion ([proposal I](./docs/PROPOSALS.md)) |
+| 🔥 P0 / decision | 20-query golden-set evaluation of topic-first learning loop; optional web-search weak-hit trigger policy (default-off privacy, sentence-level citations, and a 3.5s deadline/cancellable client-fetch budget already landed) |
+| 🟡 P1 | Apple Developer ID signing & notarization for public DMG distribution (ad-hoc build/smoke already works); public DMG signing (not planned short term; see PRD) |
+| 🟢 P2 | Unified dual-graph canvas (K1 not planned). Landed: I1 phase 1+2 RPC contract/param validation/codegen, I3/K2 splits, I4 TS `any` tightening & CSS ownership + computed-style regression gate, I5 coverage hardening, G1 relation integration & digestion |
 
 ### 🤝 Contributing
 
@@ -428,7 +428,7 @@ uv run python run.py
 问答模式要点：
 
 - 💬 **会话历史** — 按工作区持久化到 `.noteai/chat/chat.db`（最多保留 100 个对话，单条 >16KB zlib 压缩）；可从对话列表重开续聊、重命名或删除，送入模型的历史限最近 6 条
-- 🌐 **联网 AI 搜索** — `rag_web_search_enabled` **默认关闭**（隐私优先、显式授权）：在 设置 → 知识问答 开启「联网 AI 搜索」后，提问文本作为搜索词外发——仅 DeepSeek 官方 API + 实测白名单模型（`deepseek-flash` 及 `deepseek-chat`/`deepseek-reasoner` 等兼容别名，`deepseek-v4-pro` 除外）走服务端 `deepseek_web_search` 工具；其他模型/服务商回退客户端抓取 Bing → DuckDuckGo → Baidu 网页（客户端抓取共享 3.5s 绝对总预算、超时取消后台请求并降级本地证据）。本地笔记正文不会整篇作为搜索词外发（决策与工程配套记录见 [提案 A](./docs/PROPOSALS.md)）
+- 🌐 **联网 AI 搜索** — `rag_web_search_enabled` **默认关闭**（隐私优先、显式授权）：在 设置 → 知识问答 开启「联网 AI 搜索」后，提问文本作为搜索词外发——仅 DeepSeek 官方 API + 实测白名单模型（`deepseek-flash` 及 `deepseek-chat`/`deepseek-reasoner` 等兼容别名，`deepseek-v4-pro` 除外）走服务端 `deepseek_web_search` 工具；其他模型/服务商回退客户端抓取 Bing → DuckDuckGo → Baidu 网页（客户端抓取共享 3.5s 绝对总预算、超时取消后台请求并降级本地证据）。本地笔记正文不会整篇作为搜索词外发（决策与工程配套记录见 PRD §8/§12.7）
 - 📎 **句级引用与来源边界** — 事实/观点句句末紧跟 `[n]`（多源 `[1][3]`、本地与网页不同方面分句标注）；模型通用知识补充句注明「（通用知识补充）」且不挂编号。正文角标与来源卡片对最终引用子集统一连续重编号为 `[1..K]`（角标与卡片编号严格一一对应、无跳号），并用「笔记 / 网页 / 对象」徽标与分节区分来源（网页引用为独立紫色系，点击打开网页；笔记点击定位原文小节/行号），一眼分清哪句话来自哪里
 - 💾 **输出保存** — 知识库周报可一键保存为笔记；对话回答气泡工具栏有「存为笔记」按钮，把回答正文（剥离追问哨兵）与参考来源列表存为 `Notes/知识问答/` 下的笔记（frontmatter 标 `type: qa_archive`）。存档笔记**默认不进入 RAG 检索**（防止 AI 引用自己上一轮回答的回音壁，显式 `include_qa_archive: true` 才可包含）；不直接拼接进会被重算覆盖的 `wiki/*_综述.md`
 - 🧠 **用户画像（L1）** — 在 设置 → 知识问答 →「用户画像（可选）」编辑或清空，按工作区存入 `.ai_memory/user_profile.json`（0600 权限、上限 4000 字、保存不调 LLM 提炼）。通过独立 `{profile_section}` 段落注入，与对话历史和证据分离，不作为 `[n]` 引用来源（提案 B1 已落地）
@@ -525,17 +525,17 @@ npx tsc --noEmit -p webui/js/tsconfig.json
 python3 scripts/sync_rpc_whitelist.py
 ```
 
-生效产品定义 → [PRD](./documents/PRD.md)；评审中的候选方案 → [方案提案](./docs/PROPOSALS.md)
+生效产品定义 → [PRD](./documents/PRD.md)
 
 ### 🗺️ 路线图
 
-与生效 [PRD](./documents/PRD.md) §5 对齐；未落地的候选方向先评审 [方案提案](./docs/PROPOSALS.md)，采纳后并入 PRD。
+与生效 [PRD](./documents/PRD.md) §5 对齐。
 
 | 优先级 | 方向 |
 |--------|------|
-| 🔥 P0 / 待决策 | 「10 分钟学懂主题」20 题黄金集实测验收；可选的联网触发策略（本地弱命中才联网——默认关闭隐私授权、句级引用标注与 3.5s 客户端抓取总预算已落地，见 [提案 A](./docs/PROPOSALS.md)） |
-| 🟡 P1 | macOS 对外分发 Developer ID 签名与公证（ad-hoc 打包与包内冒烟已通过）；对外 DMG 签名公证（[提案 H](./docs/PROPOSALS.md)） |
-| 🟢 P2 | RPC IDL 阶段 2 代码生成（暂缓）；CSS 归位与 `any` 收紧（I4 未指定）；双图谱合一画布（K1 待确认）。已落地：I1 阶段 1 入参校验、引用编号重编、I3/K2 大文件拆分、G1 关系整合消化（[提案 I](./docs/PROPOSALS.md)） |
+| 🔥 P0 / 待决策 | 「10 分钟学懂主题」20 题黄金集实测验收；可选的联网触发策略（本地弱命中才联网——默认关闭隐私授权、句级引用标注与 3.5s 客户端抓取总预算已落地，见 PRD §8） |
+| 🟡 P1 | macOS 对外分发 Developer ID 签名与公证（ad-hoc 打包与包内冒烟已通过；短期不做公证/公开分发，见 PRD） |
+| 🟢 P2 | 双图谱合一画布（K1 不做）。已落地：I1 阶段 1+2 RPC 契约/入参校验/代码生成、引用编号重编、I3/K2 大文件拆分、I4 TS `any` 收紧与 CSS 归位/计算样式回归门禁、I5 覆盖率补强、G1 关系整合消化 |
 
 ### 🤝 贡献
 

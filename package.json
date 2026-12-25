@@ -11,7 +11,9 @@
     "stage:webui": "node scripts/stage-webui.mjs",
     "clean:pycache": "node scripts/clean-python-artifacts.mjs",
     "dev:webui": "node scripts/build-webui.mjs --watch",
-    "build:desktop": "npm run build:tiptap"
+    "build:desktop": "npm run build:tiptap",
+    "css:snapshot": "node scripts/css-style-snapshot.mjs",
+    "css:check": "node scripts/css-style-snapshot.mjs --baseline tests/fixtures/css_style_baseline.json.gz && node scripts/css-style-snapshot.mjs --width 600 --height 900 --baseline tests/fixtures/css_style_baseline_600x900.json.gz"
   },
   "keywords": [],
   "author": "Miles",

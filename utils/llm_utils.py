@@ -434,12 +434,14 @@ def call_llm_raw(
     temperature: float = 0.7,
     max_tokens: int | None = None,
     disable_thinking: bool | None = None,
+    model_name: str | None = None,
 ) -> str:
     """统一 LLM 调用入口（原始文本模式），带指数退避重试。
 
     disable_thinking：None=跟随全局 config.disable_thinking；
     True/False=强制禁用/启用推理模式（仅对 deepseek.com 生效）。
     判断类任务（分类/核查等）可显式传 False 走 reasoning。
+    model_name：可选模型覆盖（评测 judge 等场景与回答模型解耦）；缺省用 config.model_name。
     """
     if not prompt_text:
         return ""
@@ -449,10 +451,11 @@ def call_llm_raw(
     from config import config
 
     budget = config.max_context_tokens if config.max_context_tokens > 0 else 128000
-    prompt_text = _clamp_prompt_text(prompt_text, budget, config.model_name)
+    effective_model = model_name or config.model_name
+    prompt_text = _clamp_prompt_text(prompt_text, budget, effective_model)
 
     def _invoke():
-        llm = _create_llm(temperature, max_tokens, disable_thinking=disable_thinking)
+        llm = _create_llm(temperature, max_tokens, disable_thinking=disable_thinking, model_name=model_name)
         return llm.invoke(prompt_text)
 
     response = _retry_with_backoff(lambda: _run_llm_with_timeout(_invoke))

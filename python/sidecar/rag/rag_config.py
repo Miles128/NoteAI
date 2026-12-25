@@ -44,6 +44,11 @@ def web_search_enabled() -> bool:
     return bool(getattr(config, "rag_web_search_enabled", False))
 
 
+def answer_critic_enabled() -> bool:
+    """回答阶段在线 critic 自修复是否开启，默认关闭（由设置开关显式开启）。"""
+    return bool(getattr(config, "answer_eval_critic_enabled", False))
+
+
 DEFAULT_WEB_SEARCH_TIMEOUT_SECONDS = 3.5
 
 

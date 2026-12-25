@@ -20,12 +20,11 @@ def test_prd_single_source_and_content_guard_passes() -> None:
 
 def test_docs_do_not_reintroduce_known_stale_claims() -> None:
     prd = (ROOT / "documents" / "PRD.md").read_text(encoding="utf-8")
-    proposals = (ROOT / "docs" / "PROPOSALS.md").read_text(encoding="utf-8")
     agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
 
-    assert "非生效 PRD" in proposals
-    assert "docs/PROPOSALS.md" in prd
+    assert not (ROOT / "docs" / "PROPOSALS.md").exists()
+    assert "docs/PROPOSALS.md" not in prd
     assert "Notes/RAG对话" not in readme
     assert "Claude Code / OpenCode" not in readme and "Claude Code、OpenCode" not in readme
     assert "3 秒防抖" not in agents and "5 秒" in agents
@@ -35,7 +34,6 @@ def test_docs_do_not_reintroduce_known_stale_claims() -> None:
     assert "默认开启联网搜索" not in prd and "默认开启联网搜索" not in readme
     assert "`rag_web_search_enabled`（当前默认 True）" not in agents
     assert "`rag_web_search_enabled`（当前默认 True）" not in prd
-    assert "已拍板落地" in proposals
 
     app_config_src = (ROOT / "config" / "app_config.py").read_text(encoding="utf-8")
     assert 'api_base: str = "https://api.deepseek.com"' in app_config_src

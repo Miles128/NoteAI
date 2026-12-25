@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from sidecar.handlers.base import BaseHandler
+from sidecar.rpc_schemas import LlmRewriteApplyParams
 from utils.atomic_write import atomic_write_text
 
 
@@ -191,5 +192,5 @@ class IntelHandler(BaseHandler):
 
     def register_routes(self, router):
         router.register("llm_rewrite_stream", self._llm_rewrite_stream, slow=True)
-        router.register("llm_rewrite_apply", self._llm_rewrite_apply)
+        router.register("llm_rewrite_apply", self._llm_rewrite_apply, params_model=LlmRewriteApplyParams)
         router.register("search_files", self._search_files)

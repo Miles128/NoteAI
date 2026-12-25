@@ -1,7 +1,8 @@
 """工作区级 AI 对话历史存储（SQLite + WAL）。
 
 位置：``<workspace>/.noteai/chat/chat.db``
-- 默认最多保留 100 个对话，超出按 updated_at 淘汰最旧记录（级联删除消息）。
+- 默认最多保留 100 个对话，超出按 updated_at 淘汰最旧记录（级联删除消息）；
+  置顶（pinned）对话不参与淘汰、不占 100 条额度，列表排序置顶优先。
 - 单条消息原始 Markdown 始终保留；超过 ``COMPRESS_THRESHOLD_BYTES`` 时使用
   zlib 无损压缩存盘，读取时透明解压。
 - 对话按工作区隔离，不参与文件树、索引、链接图等知识库流程。
@@ -23,7 +24,7 @@ from config.settings import WORKSPACE_APP_FOLDER
 from utils.logger import logger
 
 DB_FILENAME = "chat.db"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 3
 MAX_CONVERSATIONS = 100
 COMPRESS_THRESHOLD_BYTES = 16 * 1024
 TITLE_MAX_CHARS = 40
@@ -43,7 +44,8 @@ CREATE TABLE IF NOT EXISTS conversations (
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     message_count INTEGER NOT NULL DEFAULT 0,
-    preview TEXT NOT NULL DEFAULT ''
+    preview TEXT NOT NULL DEFAULT '',
+    pinned INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS messages (
@@ -58,6 +60,7 @@ CREATE TABLE IF NOT EXISTS messages (
     citations_json TEXT,
     citation_quality_json TEXT,
     suggestions_json TEXT,
+    trace_id TEXT,
     created_at INTEGER NOT NULL,
     FOREIGN KEY(conversation_id) REFERENCES conversations(id) ON DELETE CASCADE,
     UNIQUE(conversation_id, seq)
@@ -92,6 +95,14 @@ def _connect(workspace: str) -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA synchronous = NORMAL")
     conn.executescript(_SCHEMA)
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(conversations)")}
+    if "pinned" not in columns:
+        conn.execute("ALTER TABLE conversations ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0")
+        conn.commit()
+    message_columns = {row["name"] for row in conn.execute("PRAGMA table_info(messages)")}
+    if "trace_id" not in message_columns:
+        conn.execute("ALTER TABLE messages ADD COLUMN trace_id TEXT")
+        conn.commit()
     conn.execute(
         "INSERT OR IGNORE INTO meta(key, value) VALUES('schema_version', ?)",
         (str(SCHEMA_VERSION),),
@@ -156,6 +167,7 @@ def _row_summary(row: sqlite3.Row) -> dict[str, Any]:
         "message_count": int(row["message_count"] or 0),
         "preview": row["preview"] or "",
         "title_source": row["title_source"] or "auto",
+        "pinned": bool(row["pinned"]),
     }
 
 
@@ -204,6 +216,8 @@ def append_message(workspace: str, payload: dict[str, Any]) -> dict[str, Any]:
         else None
     )
     suggestions_json = _normalize_json_field(payload.get("suggestions"), max_items=3) if role == "assistant" else None
+    trace_id: str | None = str(payload.get("trace_id") or "").strip()[:128] if role == "assistant" else ""
+    trace_id = trace_id or None
 
     with _store_lock:
         try:
@@ -231,8 +245,8 @@ def append_message(workspace: str, payload: dict[str, Any]) -> dict[str, Any]:
                 conn.execute(
                     "INSERT INTO messages("
                     "id, conversation_id, seq, role, content, content_z, content_encoding, content_chars,"
-                    " citations_json, citation_quality_json, suggestions_json, created_at"
-                    ") VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    " citations_json, citation_quality_json, suggestions_json, trace_id, created_at"
+                    ") VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         message_id,
                         conversation_id,
@@ -245,6 +259,7 @@ def append_message(workspace: str, payload: dict[str, Any]) -> dict[str, Any]:
                         citations_json,
                         quality_json,
                         suggestions_json,
+                        trace_id,
                         created_at,
                     ),
                 )
@@ -261,7 +276,8 @@ def append_message(workspace: str, payload: dict[str, Any]) -> dict[str, Any]:
 
                 cursor = conn.execute(
                     "DELETE FROM conversations WHERE id IN ("
-                    " SELECT id FROM conversations ORDER BY updated_at DESC, created_at DESC LIMIT -1 OFFSET ?"
+                    " SELECT id FROM conversations WHERE pinned = 0"
+                    " ORDER BY updated_at DESC, created_at DESC LIMIT -1 OFFSET ?"
                     ")",
                     (MAX_CONVERSATIONS,),
                 )
@@ -300,11 +316,6 @@ def list_conversations(workspace: str, params: dict[str, Any] | None = None) -> 
         offset = max(0, int(params.get("offset") or 0))
     except (TypeError, ValueError):
         offset = 0
-    try:
-        limit = int(params.get("limit") or MAX_CONVERSATIONS)
-    except (TypeError, ValueError):
-        limit = MAX_CONVERSATIONS
-    limit = max(1, min(limit, MAX_CONVERSATIONS))
 
     with _store_lock:
         try:
@@ -313,9 +324,23 @@ def list_conversations(workspace: str, params: dict[str, Any] | None = None) -> 
             logger.error(f"[chat_store] open db failed: {e}")
             return {"success": False, "message": f"打开对话存储失败：{e}"}
         try:
+            pinned_row = conn.execute("SELECT COUNT(*) AS c FROM conversations WHERE pinned = 1").fetchone()
+            pinned_count = int(pinned_row["c"]) if pinned_row is not None else 0
+            capacity = MAX_CONVERSATIONS + pinned_count
+            try:
+                raw_limit = params.get("limit")
+                raw_limit = params.get("limit")
+                if raw_limit not in (None, "") and isinstance(raw_limit, (int, str)):
+                    limit = int(raw_limit)
+                else:
+                    limit = 0
+            except (TypeError, ValueError):
+                limit = 0
+            limit = capacity if limit <= 0 else limit
+            limit = max(1, min(limit, MAX_PAGE_SIZE))
             total = int(conn.execute("SELECT COUNT(*) FROM conversations").fetchone()[0])
             rows = conn.execute(
-                "SELECT * FROM conversations ORDER BY updated_at DESC, created_at DESC LIMIT ? OFFSET ?",
+                "SELECT * FROM conversations ORDER BY pinned DESC, updated_at DESC, created_at DESC LIMIT ? OFFSET ?",
                 (limit, offset),
             ).fetchall()
             summaries = [_row_summary(row) for row in rows]
@@ -329,7 +354,7 @@ def list_conversations(workspace: str, params: dict[str, Any] | None = None) -> 
         "success": True,
         "conversations": summaries,
         "total": total,
-        "limit": MAX_CONVERSATIONS,
+        "limit": capacity,
         "offset": offset,
         "has_more": offset + len(summaries) < total,
     }
@@ -405,6 +430,8 @@ def get_conversation(workspace: str, params: dict[str, Any] | None = None) -> di
                         item["suggestions"] = json.loads(row["suggestions_json"])
                     except (json.JSONDecodeError, ValueError):
                         pass
+                if row["trace_id"]:
+                    item["trace_id"] = str(row["trace_id"])
                 messages.append(item)
             summary = _row_summary(conv_row)
         except sqlite3.Error as e:
@@ -454,6 +481,40 @@ def rename_conversation(workspace: str, params: dict[str, Any] | None = None) ->
         finally:
             conn.close()
 
+    return {"success": True, "conversation": summary}
+
+
+def set_conversation_pinned(workspace: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    params = params or {}
+    conversation_id = str(params.get("id") or "").strip()
+    if not conversation_id:
+        return {"success": False, "message": "对话 ID 无效"}
+    pinned_raw = params.get("pinned")
+    with _store_lock:
+        try:
+            conn = _connect(workspace)
+        except Exception as e:
+            return {"success": False, "message": f"打开对话存储失败：{e}"}
+        try:
+            with conn:
+                row = _load_conversation(conn, conversation_id)
+                if row is None:
+                    return {"success": False, "message": "对话不存在"}
+                if pinned_raw is None:
+                    pinned = 0 if row["pinned"] else 1
+                else:
+                    pinned = 1 if bool(pinned_raw) else 0
+                conn.execute(
+                    "UPDATE conversations SET pinned = ? WHERE id = ?",
+                    (pinned, conversation_id),
+                )
+                updated = _load_conversation(conn, conversation_id)
+                summary = _row_summary(updated) if updated else None
+        except sqlite3.Error as e:
+            logger.error(f"[chat_store] pin failed: {e}")
+            return {"success": False, "message": f"更新置顶失败：{e}"}
+        finally:
+            conn.close()
     return {"success": True, "conversation": summary}
 
 

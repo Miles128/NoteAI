@@ -56,6 +56,13 @@ def test_append_list_get_rename_delete(tmp_path: Path) -> None:
     assert renamed["conversation"]["title"] == "向量检索入门"
     assert renamed["conversation"]["title_source"] == "user"
 
+    assert saved["conversation"]["pinned"] is False
+    pinned = chat_store.set_conversation_pinned(workspace, {"id": conversation_id, "pinned": True})
+    assert pinned["success"] is True and pinned["conversation"]["pinned"] is True
+    toggled = chat_store.set_conversation_pinned(workspace, {"id": conversation_id})
+    assert toggled["conversation"]["pinned"] is False
+    assert chat_store.set_conversation_pinned(workspace, {"id": "missing", "pinned": True})["success"] is False
+
     deleted = chat_store.delete_conversation(workspace, {"id": conversation_id})
     assert deleted == {"success": True, "deleted": True}
     assert chat_store.list_conversations(workspace)["total"] == 0
@@ -110,6 +117,63 @@ def test_default_limit_is_100_and_prunes_oldest(tmp_path: Path) -> None:
     assert chat_store.get_conversation(workspace, {"id": ids[0]})["success"] is False
 
 
+def test_pinned_conversations_are_excluded_from_pruning_and_sorted_first(tmp_path: Path) -> None:
+    workspace = str(tmp_path)
+    pinned_id = chat_store.append_message(workspace, {"role": "user", "content": "置顶问题"})["conversation_id"]
+    assert chat_store.set_conversation_pinned(workspace, {"id": pinned_id, "pinned": True})["success"]
+
+    ids = []
+    for index in range(chat_store.MAX_CONVERSATIONS + 2):
+        res = chat_store.append_message(workspace, {"role": "user", "content": f"问题 {index}"})
+        ids.append(res["conversation_id"])
+
+    # 置顶对话不参与淘汰；未置顶仍最多保留 100 条
+    assert chat_store.get_conversation(workspace, {"id": pinned_id})["success"] is True
+    assert chat_store.get_conversation(workspace, {"id": ids[0]})["success"] is False
+    listed = chat_store.list_conversations(workspace)
+    assert listed["total"] == chat_store.MAX_CONVERSATIONS + 1
+    assert listed["limit"] == chat_store.MAX_CONVERSATIONS + 1
+    assert listed["conversations"][0]["id"] == pinned_id
+    assert listed["conversations"][0]["pinned"] is True
+    assert len(listed["conversations"]) == chat_store.MAX_CONVERSATIONS + 1
+
+    explicit = chat_store.list_conversations(workspace, {"limit": 5})
+    assert len(explicit["conversations"]) == 5
+    assert explicit["has_more"] is True
+    assert explicit["conversations"][0]["id"] == pinned_id
+
+
+def test_legacy_schema_gets_pinned_column_migrated(tmp_path: Path) -> None:
+    import sqlite3
+
+    workspace = str(tmp_path)
+    path = chat_store.db_path(workspace)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(path))
+    conn.executescript(
+        """
+        CREATE TABLE conversations (
+            id TEXT PRIMARY KEY, title TEXT NOT NULL, title_source TEXT NOT NULL DEFAULT 'auto',
+            created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+            message_count INTEGER NOT NULL DEFAULT 0, preview TEXT NOT NULL DEFAULT ''
+        );
+        CREATE TABLE messages (
+            id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, seq INTEGER NOT NULL, role TEXT NOT NULL,
+            content TEXT NOT NULL DEFAULT '', content_z BLOB, content_encoding TEXT NOT NULL DEFAULT 'plain',
+            content_chars INTEGER NOT NULL DEFAULT 0, citations_json TEXT, citation_quality_json TEXT,
+            suggestions_json TEXT, created_at INTEGER NOT NULL, UNIQUE(conversation_id, seq)
+        );
+        INSERT INTO conversations(id, title, created_at, updated_at) VALUES('chat_old', '旧对话', 1, 1);
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    listed = chat_store.list_conversations(workspace)
+    assert listed["total"] == 1
+    assert listed["conversations"][0]["pinned"] is False
+
+
 def test_pagination_before_seq_returns_older_messages(tmp_path: Path) -> None:
     workspace = str(tmp_path)
     conversation_id = chat_store.append_message(workspace, {"role": "user", "content": "q0"})["conversation_id"]
@@ -160,6 +224,7 @@ def test_chat_store_rpc_handlers_use_workspace(tmp_path: Path, monkeypatch) -> N
     assert handler._chat_conversation_list({})["total"] == 1
     assert handler._chat_conversation_get({"id": cid})["conversation"]["id"] == cid
     assert handler._chat_conversation_rename({"id": cid, "title": "新标题"})["conversation"]["title"] == "新标题"
+    assert handler._chat_conversation_pin({"id": cid, "pinned": True})["conversation"]["pinned"] is True
     assert handler._chat_conversation_delete({"id": cid})["deleted"] is True
 
 

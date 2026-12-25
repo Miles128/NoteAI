@@ -181,7 +181,6 @@ def test_rag_citations_carry_chunk_line_numbers(monkeypatch, tmp_path) -> None:
 
 def test_object_evidence_uses_separate_numbering(monkeypatch, tmp_path) -> None:
     config.workspace_path = str(tmp_path)
-    monkeypatch.setattr(config, "rag_semantic_objects_v2", True)
     events = []
     handler = RagHandler(
         SimpleNamespace(

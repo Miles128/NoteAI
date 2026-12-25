@@ -13,6 +13,7 @@ from config import config
 from sidecar.rag import degrade_stats, rag_config
 from sidecar.rag.chat_stream import RagChatChunkBatcher
 from sidecar.rag.chat_support import _load_user_profile, renumber_cited_subset
+from sidecar.rag.knowledge_scope import resolve_rag_workspaces, workspace_kb_name
 from sidecar.rag.qa_archive import filter_qa_archive
 from sidecar.rag.question_shape import classify_question_shape
 from sidecar.rag.web_augment import (
@@ -207,6 +208,7 @@ def answer_without_retrieval(
                 for i, result in enumerate(web_results, 1)
                 if result.get("url")
             ]
+    raw_answer = answer
     body_text, final_cites, new_suggestions = renumber_cited_subset(answer, citations if intent == "web" else [])
     return handler._finish_chat(
         question,
@@ -214,6 +216,12 @@ def answer_without_retrieval(
         citations=final_cites,
         answer_prefix=answer_prefix,
         suggestions=new_suggestions,
+        trace_ctx={
+            "question_shape": "general" if intent != "web" else "web",
+            "intent": intent,
+            "retrieval_debug": None,
+        },
+        raw_answer=raw_answer,
     )
 
 
@@ -252,45 +260,100 @@ def _collect_object_and_relations(
     question: str,
     topics: list[str] | None,
     tags: list[str] | None,
+    workspaces: list[str] | None = None,
 ) -> tuple[list[dict], list[dict], list[dict]]:
+    ws_list = list(workspaces) if workspaces is not None else resolve_rag_workspaces()
     object_items: list[dict] = []
-    try:
-        from sidecar.rag.object_context import retrieve_object_context
-
-        object_items = retrieve_object_context(config.workspace_path, question, topics=topics, tags=tags)
-    except Exception as e:
-        _note_injection_failure(retrieval_debug, "object_context", e)
-
     relation_items: list[dict] = []
-    if bool(getattr(config, "rag_semantic_objects_v2", True)) and object_items:
+    path_items: list[dict] = []
+
+    for ws in ws_list:
+        ws_objects: list[dict] = []
+        try:
+            from sidecar.rag.object_context import retrieve_object_context
+
+            raw_objects = retrieve_object_context(ws, question, topics=topics, tags=tags) or []
+            for item in raw_objects:
+                if not isinstance(item, dict):
+                    continue
+                row = dict(item)
+                row.setdefault("workspace", ws)
+                ws_objects.append(row)
+            object_items.extend(ws_objects)
+        except Exception as e:
+            _note_injection_failure(retrieval_debug, "object_context", e)
+
+        if not ws_objects:
+            continue
         try:
             from sidecar.rag.relation_context import retrieve_relation_context
 
-            relation_items = retrieve_relation_context(config.workspace_path, object_items)
+            raw_relations = retrieve_relation_context(ws, ws_objects) or []
+            for item in raw_relations:
+                if not isinstance(item, dict):
+                    continue
+                row = dict(item)
+                row.setdefault("workspace", ws)
+                relation_items.append(row)
         except Exception as e:
             _note_injection_failure(retrieval_debug, "relation_context", e)
 
-    path_items: list[dict] = []
-    if bool(getattr(config, "rag_relation_paths", False)) and object_items:
-        try:
-            from sidecar.rag.relation_paths import retrieve_relation_paths
+        if bool(getattr(config, "rag_relation_paths", False)):
+            try:
+                from sidecar.rag.relation_paths import retrieve_relation_paths
 
-            path_items = retrieve_relation_paths(config.workspace_path, object_items)
-        except Exception as e:
-            _note_injection_failure(retrieval_debug, "relation_paths", e)
+                raw_paths = retrieve_relation_paths(ws, ws_objects) or []
+                for item in raw_paths:
+                    if not isinstance(item, dict):
+                        continue
+                    row = dict(item)
+                    row.setdefault("workspace", ws)
+                    path_items.append(row)
+            except Exception as e:
+                _note_injection_failure(retrieval_debug, "relation_paths", e)
     return object_items, relation_items, path_items
 
 
-def _collect_topic_overview(retrieval_debug: dict | None, question: str, question_shape: str) -> list[dict]:
+def _collect_topic_overview(
+    retrieval_debug: dict | None,
+    question: str,
+    question_shape: str,
+    workspaces: list[str] | None = None,
+) -> list[dict]:
     topic_overview: list[dict] = []
-    if bool(getattr(config, "rag_topic_overview", True)) and _is_broad_question(question, question_shape):
+    if not bool(getattr(config, "rag_topic_overview", True)) or not _is_broad_question(question, question_shape):
+        return topic_overview
+    ws_list = list(workspaces) if workspaces is not None else resolve_rag_workspaces()
+    for ws in ws_list:
         try:
             from sidecar.semantic.communities import build_topic_overview
 
-            topic_overview = build_topic_overview(config.workspace_path)
+            raw_overview = build_topic_overview(ws) or []
+            for item in raw_overview:
+                if not isinstance(item, dict):
+                    continue
+                row = dict(item)
+                row.setdefault("workspace", ws)
+                topic_overview.append(row)
         except Exception as e:
             _note_injection_failure(retrieval_debug, "topic_overview", e)
     return topic_overview
+
+
+def _workspace_citation_fields(item: dict) -> dict:
+    workspace = str(item.get("workspace") or "").strip()
+    if not workspace:
+        return {}
+    fields: dict = {"workspace": workspace, "kb_name": workspace_kb_name(workspace)}
+    active = str(getattr(config, "workspace_path", "") or "").strip()
+    if active:
+        try:
+            active_norm = str(Path(active).resolve())
+        except OSError:
+            active_norm = active
+        if workspace != active_norm:
+            fields["external_workspace"] = True
+    return fields
 
 
 def build_rag_context_blocks(
@@ -299,94 +362,70 @@ def build_rag_context_blocks(
     relation_items: list[dict],
     path_items: list[dict],
     topic_overview: list[dict],
-    *,
-    objects_v2: bool = True,
 ) -> ContextBlocks:
     """纯函数：把各类证据候选拼装为分段上下文文本与 citations，无副作用。"""
     context_parts: list[str] = []
     citations: list[dict] = []
-    seen_paths: set[str] = set()
+    seen_paths: set[tuple[str, str]] = set()
 
     object_parts: list[str] = []
-    if objects_v2:
-        for r in object_items:
-            body = (r.get("content") or "").strip()
-            if not body:
-                continue
-            label = r.get("source_label") or "知识库对象"
-            aliases = [str(alias) for alias in (r.get("aliases") or []) if alias]
-            alias_hint = f"（别名：{'、'.join(aliases)}）" if aliases else ""
-            origin = r.get("mention_path") or ""
-            section = r.get("section_title") or ""
-            origin_hint = f"｜来源：{origin}{' · ' + section if section else ''}" if origin else ""
-            index = f"O{len(object_parts) + 1}"
-            object_parts.append(f"{index} {label}｜{body}{alias_hint}{origin_hint}")
-            citations.append(
-                {
-                    "index": index,
-                    "file_path": origin,
-                    "file_name": Path(origin).stem if origin else "",
-                    "source_label": label,
-                    "section_title": section,
-                    "topic": r.get("topic") or "",
-                    "source_type": "object",
-                    "score": r.get("score", 0),
-                    "object_id": r.get("object_id") or "",
-                    "object_kind": r.get("object_kind") or "",
-                    "start_line": r.get("start_line"),
-                    "end_line": r.get("end_line"),
-                }
-            )
-    else:
-        for r in object_items:
-            body = (r.get("content") or "").strip()
-            if not body:
-                continue
-            idx = len(context_parts) + 1
-            label = r.get("source_label") or "知识库对象"
-            context_parts.append(f"[{idx}] {label}\n{body}")
-            citations.append(
-                {
-                    "index": idx,
-                    "file_path": "",
-                    "file_name": "",
-                    "source_label": label,
-                    "section_title": "",
-                    "topic": r.get("topic") or "",
-                    "source_type": "object",
-                    "score": r.get("score", 0),
-                }
-            )
+    for r in object_items:
+        body = (r.get("content") or "").strip()
+        if not body:
+            continue
+        label = r.get("source_label") or "知识库对象"
+        aliases = [str(alias) for alias in (r.get("aliases") or []) if alias]
+        alias_hint = f"（别名：{'、'.join(aliases)}）" if aliases else ""
+        origin = r.get("mention_path") or ""
+        section = r.get("section_title") or ""
+        origin_hint = f"｜来源：{origin}{' · ' + section if section else ''}" if origin else ""
+        index = f"O{len(object_parts) + 1}"
+        object_parts.append(f"{index} {label}｜{body}{alias_hint}{origin_hint}")
+        object_cite = {
+            "index": index,
+            "file_path": origin,
+            "file_name": Path(origin).stem if origin else "",
+            "source_label": label,
+            "section_title": section,
+            "topic": r.get("topic") or "",
+            "source_type": "object",
+            "score": r.get("score", 0),
+            "object_id": r.get("object_id") or "",
+            "object_kind": r.get("object_kind") or "",
+            "start_line": r.get("start_line"),
+            "end_line": r.get("end_line"),
+        }
+        object_cite.update(_workspace_citation_fields(r))
+        citations.append(object_cite)
 
     relation_parts: list[str] = []
-    if objects_v2:
-        for r in relation_items:
-            evidence = (r.get("evidence_text") or "").strip()
-            origin = r.get("file_path") or ""
-            section = r.get("section_title") or ""
-            origin_hint = f"｜来源：{origin}{' · ' + section if section else ''}" if origin else ""
-            evidence_hint = f"｜证据：{evidence}" if evidence else ""
-            index = f"R{len(relation_parts) + 1}"
-            relation_parts.append(
-                f"{index} {r.get('relation_label') or r.get('relation_type')}："
-                f"{r.get('source_name')} → {r.get('target_name')}{evidence_hint}{origin_hint}"
-            )
-            citations.append(
-                {
-                    "index": index,
-                    "file_path": origin,
-                    "file_name": Path(origin).stem if origin else "",
-                    "source_label": f"关系证据·{r.get('relation_label') or r.get('relation_type')}",
-                    "section_title": section,
-                    "topic": "",
-                    "source_type": "relation",
-                    "score": r.get("confidence", 0),
-                    "relation_id": r.get("relation_id") or "",
-                    "relation_type": r.get("relation_type") or "",
-                    "start_line": r.get("start_line"),
-                    "end_line": r.get("end_line"),
-                }
-            )
+    for r in relation_items:
+        evidence = (r.get("evidence_text") or "").strip()
+        origin = r.get("file_path") or ""
+        section = r.get("section_title") or ""
+        origin_hint = f"｜来源：{origin}{' · ' + section if section else ''}" if origin else ""
+        evidence_hint = f"｜证据：{evidence}" if evidence else ""
+        index = f"R{len(relation_parts) + 1}"
+        relation_parts.append(
+            f"{index} {r.get('relation_label') or r.get('relation_type')}："
+            f"{r.get('source_name')} → {r.get('target_name')}{evidence_hint}{origin_hint}"
+        )
+        relation_cite = {
+            "index": index,
+            "file_path": origin,
+            "file_name": Path(origin).stem if origin else "",
+            "source_label": f"关系证据·{r.get('relation_label') or r.get('relation_type')}",
+            "section_title": section,
+            "topic": "",
+            "source_type": "relation",
+            "score": r.get("confidence", 0),
+            "relation_id": r.get("relation_id") or "",
+            "relation_type": r.get("relation_type") or "",
+            "start_line": r.get("start_line"),
+            "end_line": r.get("end_line"),
+        }
+        relation_cite.update(_workspace_citation_fields(r))
+        citations.append(relation_cite)
 
     path_parts: list[str] = []
     for r in path_items:
@@ -442,29 +481,30 @@ def build_rag_context_blocks(
         fp = r.get("file_path", "")
         if not fp:
             continue
-        if fp in seen_paths:
+        dedupe_key = (str(r.get("workspace") or ""), fp)
+        if dedupe_key in seen_paths:
             continue
-        seen_paths.add(fp)
+        seen_paths.add(dedupe_key)
         label = r.get("source_label") or r.get("file_name") or fp or ""
         section = (r.get("section_title") or "").strip()
         if section and section not in label:
             label = f"{label} › {section}" if label else section
         idx = len(context_parts) + 1
         context_parts.append(f"[{idx}] {label}\n{body}")
-        citations.append(
-            {
-                "index": idx,
-                "file_path": fp,
-                "file_name": r.get("file_name") or Path(fp).stem,
-                "source_label": r.get("source_label") or "",
-                "section_title": r.get("section_title") or "",
-                "topic": r.get("topic") or "",
-                "source_type": r.get("source_type") or "vector",
-                "score": r.get("rerank_score", r.get("score")),
-                "start_line": r.get("start_line"),
-                "end_line": r.get("end_line"),
-            }
-        )
+        search_cite = {
+            "index": idx,
+            "file_path": fp,
+            "file_name": r.get("file_name") or Path(fp).stem,
+            "source_label": r.get("source_label") or "",
+            "section_title": r.get("section_title") or "",
+            "topic": r.get("topic") or "",
+            "source_type": r.get("source_type") or "vector",
+            "score": r.get("rerank_score", r.get("score")),
+            "start_line": r.get("start_line"),
+            "end_line": r.get("end_line"),
+        }
+        search_cite.update(_workspace_citation_fields(r))
+        citations.append(search_cite)
     sections: list[str] = []
     if object_parts:
         sections.append("【结构化知识】\n" + "\n".join(object_parts))
@@ -553,6 +593,7 @@ def run_rag_llm_stream(
     web_section: str,
     native_web: bool,
     question_shape: str,
+    trace_ctx: dict | None = None,
 ) -> dict:
     """选择 prompt、执行带哨兵扣留的流式调用与异常兜底、后处理引用并结束会话。"""
     cls = type(handler)
@@ -621,13 +662,33 @@ def run_rag_llm_stream(
             if native_citations:
                 citations.extend(native_citations)
 
+    raw_answer = answer
     body_text, final_cites, new_suggestions = renumber_cited_subset(answer, citations)
+    critic_applied = False
+    if rag_config.answer_critic_enabled():
+        from sidecar.rag.answer_critic import critic_repair
+
+        debug = trace_ctx.get("retrieval_debug") if isinstance(trace_ctx, dict) else None
+        degraded = debug.get("degraded") if isinstance(debug, dict) else []
+        critic_res = critic_repair(
+            question,
+            body_text,
+            final_cites,
+            context=context,
+            degraded=degraded if isinstance(degraded, list) else [],
+        )
+        if critic_res.get("applied"):
+            body_text = str(critic_res.get("answer") or body_text)
+            critic_applied = True
+    merged_ctx = {**(trace_ctx or {}), "question_shape": question_shape, "critic_applied": critic_applied}
     return handler._finish_chat(
         question,
         body_text,
         citations=final_cites,
         answer_prefix=answer_prefix,
         suggestions=new_suggestions,
+        trace_ctx=merged_ctx,
+        raw_answer=raw_answer,
     )
 
 
@@ -648,6 +709,7 @@ def answer_with_rag(
     current_file = params.get("current_file") or ""
 
     allow_web = not params.get("selection_lookup") and rag_config.web_search_enabled()
+    workspaces = resolve_rag_workspaces()
 
     retrieval_debug: dict | None = None
     hyde_enabled_flag = False
@@ -656,7 +718,12 @@ def answer_with_rag(
         anchors = cls._session_topic_anchors(params.get("history"))
         retrieval_query = f"{question} {' '.join(anchors)}" if anchors else question
         include_qa = bool(params.get("include_qa_archive"))
-        retrieve_kwargs: dict = {"topics": topics, "tags": tags, "current_file": current_file}
+        retrieve_kwargs: dict = {
+            "topics": topics,
+            "tags": tags,
+            "current_file": current_file,
+            "workspaces": workspaces,
+        }
         if include_qa:
             retrieve_kwargs["include_qa_archive"] = True
         retrieval = vector_retrieve(retrieval_query, **retrieve_kwargs)
@@ -670,7 +737,9 @@ def answer_with_rag(
         cls._record_error(f"检索失败: {e}")
         return handler._fail_rag(f"检索失败: {e}")
 
-    object_items, relation_items, path_items = _collect_object_and_relations(retrieval_debug, question, topics, tags)
+    object_items, relation_items, path_items = _collect_object_and_relations(
+        retrieval_debug, question, topics, tags, workspaces=workspaces
+    )
     question_shape = classify_question_shape(question)
 
     web_future = None
@@ -690,14 +759,15 @@ def answer_with_rag(
             web_cancel = threading.Event()
             web_future = _start_web_search(question, deadline=web_deadline, cancel_event=web_cancel)
 
-    topic_overview = _collect_topic_overview(retrieval_debug, question, question_shape)
+    topic_overview = _collect_topic_overview(
+        retrieval_debug, question, question_shape, workspaces=workspaces
+    )
     blocks = build_rag_context_blocks(
         search_results,
         object_items,
         relation_items,
         path_items,
         topic_overview,
-        objects_v2=bool(getattr(config, "rag_semantic_objects_v2", True)),
     )
     web_section, citations = augment_web_evidence(
         web_future=web_future,
@@ -743,4 +813,9 @@ def answer_with_rag(
         web_section=web_section,
         native_web=native_web,
         question_shape=question_shape,
+        trace_ctx={
+            "intent": intent,
+            "retrieval_debug": retrieval_debug,
+            "context_text": blocks.context + (f"\n\n[联网补充]\n{web_section}" if web_section else ""),
+        },
     )

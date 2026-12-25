@@ -35,6 +35,16 @@
     justify-content: space-between;
     border-bottom: 1px solid var(--chrome-border);
     gap: 8px;
+    width: 100%;
+    height: var(--column-header-height);
+    min-height: var(--column-header-height);
+    max-height: var(--column-header-height);
+    padding-top: 0;
+    padding-bottom: 0;
+    padding-left: var(--column-header-padding-x);
+    padding-right: var(--column-header-padding-x);
+    box-sizing: border-box;
+    flex-shrink: 0;
 }
 
 .note-list-title {
@@ -970,4 +980,14 @@
 /* When note-list is collapsed, hide its resizer too */
 .note-list-panel.collapsed ~ #note-list-resizer {
     display: none;
+}
+
+/* 检查器 Tab 与面板样式（原 layout.css 归位） */
+
+#inspector-content-ai .ai-panel-messages .ai-msg-content.ai-chat-md :is(th, td) {
+    padding: 4px 6px;
+    border: 1px solid var(--border);
+    text-align: left;
+    overflow-wrap: anywhere;
+    word-break: break-word;
 }

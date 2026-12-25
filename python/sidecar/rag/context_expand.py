@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from config import config
 from config.constants import TOPIC_SEP
 from sidecar.cascade import get_survey_path
-from utils.link_indexer import load_links
 from utils.logger import logger
 from utils.text_utils import parse_frontmatter
 
@@ -18,10 +18,27 @@ _MAX_BACKLINK_CHARS = 700
 _BACKLINK_SCORE = 0.25
 
 
-def _confirmed_neighbor_paths(file_path: str) -> list[str]:
+def _load_workspace_links(workspace: str) -> list[dict]:
+    """Read a workspace's .links.json without normalizing/writing it back.
+
+    Extra knowledge bases are read-only for Q&A, so expansion must never mutate
+    their link index as a side effect of retrieval.
+    """
+    path = Path(workspace) / ".links.json"
+    if not path.is_file():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    links = data.get("links", []) if isinstance(data, dict) else []
+    return [link for link in links if isinstance(link, dict)]
+
+
+def _confirmed_neighbor_paths(file_path: str, workspace: str) -> list[str]:
     neighbors: list[str] = []
     seen: set[str] = set()
-    for link in load_links().get("links", []):
+    for link in _load_workspace_links(workspace):
         if link.get("status") != "confirmed":
             continue
         other = ""
@@ -68,7 +85,7 @@ def _survey_items(workspace: str, topic_keys: list[str]) -> list[dict]:
         if len(items) >= _MAX_SURVEY_TOPICS:
             break
 
-        survey_path = get_survey_path(topic)
+        survey_path = get_survey_path(topic, workspace=workspace)
         if not survey_path or not survey_path.is_file():
             continue
         try:
@@ -107,7 +124,7 @@ def _backlink_items(workspace: str, seed_paths: list[str], exclude: set[str]) ->
     for seed in seed_paths:
         if len(items) >= _MAX_BACKLINK_FILES:
             break
-        for neighbor in _confirmed_neighbor_paths(seed):
+        for neighbor in _confirmed_neighbor_paths(seed, workspace):
             if neighbor in exclude or neighbor in added:
                 continue
             if len(items) >= _MAX_BACKLINK_FILES:

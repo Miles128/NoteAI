@@ -37,10 +37,10 @@ def _safe_topic_path(topic: str) -> str:
     return "/".join(safe_parts)
 
 
-def get_survey_path(topic: str) -> Path | None:
+def get_survey_path(topic: str, workspace: str | None = None) -> Path | None:
     if not topic:
         return None
-    workspace = config.workspace_path
+    workspace = workspace or config.workspace_path
     if not workspace:
         return None
     leaf_name = _safe_topic_segment(topic.rsplit(TOPIC_SEP, maxsplit=1)[-1])

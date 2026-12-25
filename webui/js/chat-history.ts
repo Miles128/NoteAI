@@ -19,7 +19,7 @@
     var _currentOldestSeq: number | null = null;
     var _currentHasMore = false;
     var _loadingOlder = false;
-    var _appendChain: Promise<any> = Promise.resolve();
+    var _appendChain: Promise<void> = Promise.resolve();
     var _listError = '';
 
     function _tr(key: string, fallback: string, params?: Record<string, string | number>): string {
@@ -105,6 +105,7 @@
             var item = document.createElement('div');
             item.className = 'ai-chat-list-item';
             if (summary.id && summary.id === _currentConversationId) item.classList.add('is-active');
+            if (summary.pinned) item.classList.add('is-pinned');
 
             var openBtn = document.createElement('button');
             openBtn.type = 'button';
@@ -137,6 +138,21 @@
             var actions = document.createElement('div');
             actions.className = 'ai-chat-list-item-actions';
 
+            var pinBtn = document.createElement('button');
+            pinBtn.type = 'button';
+            pinBtn.className = 'ai-chat-list-item-action ai-chat-list-item-pin' + (summary.pinned ? ' is-pinned' : '');
+            pinBtn.title = summary.pinned
+                ? _tr('assistant.chatListUnpin', '取消置顶')
+                : _tr('assistant.chatListPin', '置顶对话（不参与 100 条自动清理）');
+            pinBtn.setAttribute('aria-label', pinBtn.title);
+            pinBtn.setAttribute('aria-pressed', summary.pinned ? 'true' : 'false');
+            pinBtn.innerHTML = '<svg viewBox="0 0 24 24" width="13" height="13" fill="' + (summary.pinned ? 'currentColor' : 'none') + '" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"></path><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"></path></svg>';
+            pinBtn.addEventListener('click', function(e) {
+                e.stopPropagation();
+                _togglePinConversation(summary);
+            });
+            actions.appendChild(pinBtn);
+
             var renameBtn = document.createElement('button');
             renameBtn.type = 'button';
             renameBtn.className = 'ai-chat-list-item-action';
@@ -167,7 +183,7 @@
 
     function refreshList(): Promise<void> {
         if (!window.api || !window.api.chatConversationList) return Promise.resolve();
-        return window.api.chatConversationList({ limit: 100, offset: 0 }).then(function(res) {
+        return window.api.chatConversationList({ limit: 0, offset: 0 }).then(function(res) {
             if (!res || res.success === false) {
                 _listError = _tr('assistant.chatListLoadFailed', '加载对话列表失败: {message}', {
                     message: (res && res.message) || window.t('common.unknownError')
@@ -209,7 +225,8 @@
         });
         if (!found) _summaries.push(summary);
         _summaries.sort(function(a, b) {
-            return (b.updated_at || 0) - (a.updated_at || 0);
+            return ((b.pinned ? 1 : 0) - (a.pinned ? 1 : 0))
+                || ((b.updated_at || 0) - (a.updated_at || 0));
         });
         if (_summaries.length > _limit) _summaries = _summaries.slice(0, _limit);
         _total = _summaries.length;
@@ -217,7 +234,7 @@
         if (_listOpen) _renderList();
     }
 
-    function _enqueueAppend(payload: Record<string, any>): Promise<void> {
+    function _enqueueAppend(payload: Record<string, unknown>): Promise<void> {
         _appendChain = _appendChain.then(function() {
             if (!window.api || !window.api.chatMessageAppend) return;
             return window.api.chatMessageAppend(payload).then(function(res) {
@@ -252,9 +269,10 @@
         citations?: RagCitation[];
         citation_quality?: RagCitationQuality;
         suggestions?: string[];
+        trace_id?: string;
     }) {
         var conversationId = ensureConversationId();
-        var payload: Record<string, any> = {
+        var payload: Record<string, unknown> = {
             conversation_id: conversationId,
             role: 'assistant',
             content: content
@@ -263,6 +281,7 @@
             if (extras.citations && extras.citations.length) payload.citations = extras.citations;
             if (extras.citation_quality) payload.citation_quality = extras.citation_quality;
             if (extras.suggestions && extras.suggestions.length) payload.suggestions = extras.suggestions;
+            if (extras.trace_id) payload.trace_id = extras.trace_id;
         }
         _enqueueAppend(payload);
     }
@@ -287,6 +306,27 @@
             var failMsg = (err && err.message) || String(err || '');
             if (window.updateStatus) {
                 window.updateStatus(_tr('assistant.chatListRenameFailed', '重命名失败: {message}', { message: failMsg }));
+            }
+        });
+    }
+
+    function _togglePinConversation(summary: ChatConversationSummary) {
+        if (!summary.id || !window.api || !window.api.chatConversationPin) return;
+        var nextPinned = !summary.pinned;
+        window.api.chatConversationPin(summary.id, nextPinned).then(function(res) {
+            if (!res || res.success === false) {
+                var failMsg = (res && res.message) || window.t('common.unknownError');
+                if (window.updateStatus) {
+                    window.updateStatus(_tr('assistant.chatListPinFailed', '更新置顶失败: {message}', { message: failMsg }));
+                }
+                return;
+            }
+            if (res.conversation) _upsertSummary(res.conversation as ChatConversationSummary);
+            else refreshList();
+        }).catch(function(err) {
+            var failMsg = (err && err.message) || String(err || '');
+            if (window.updateStatus) {
+                window.updateStatus(_tr('assistant.chatListPinFailed', '更新置顶失败: {message}', { message: failMsg }));
             }
         });
     }

@@ -35,7 +35,7 @@ def main() -> int:
         for phrase in forbidden_stale:
             if phrase in body:
                 errors.append(f"Stale/removed scope phrase reintroduced in canonical PRD: {phrase!r}")
-        for required in ("relation_types.py", "docs/PROPOSALS.md"):
+        for required in ("relation_types.py",):
             if required not in body:
                 errors.append(f"Canonical PRD missing expected reference: {required}")
         if "13 类" not in body and "13 种" not in body:

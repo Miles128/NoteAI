@@ -49,6 +49,7 @@ def materialize_documents(
         if item.get("kind") in {"entity", "concept"} and item.get("id") and item.get("name")
     }
 
+    cleared: set[tuple[str, str]] = set()
     if document_ids:
         placeholders = ",".join("?" for _ in document_ids)
 
@@ -82,17 +83,20 @@ def materialize_documents(
 
         try:
             topic_rows, object_rows = _retry_lock(load_inputs)
+            cleared.add(("inputs", "documents"))
             topics.update(row["topic"] for row in topic_rows)
             for object_row in object_rows:
                 if object_row["name"]:
                     objects[(object_row["kind"], object_row["id"])] = dict(object_row)
         except (OSError, ValueError, sqlite3.Error) as exc:
+            failures = [{"kind": "inputs", "id": "documents", "error": str(exc)}]
+            _sync_failure_queue(store, failures, set(), document_ids, topics)
             return {
                 "entities": 0,
                 "concepts": 0,
                 "topics": 0,
                 "removed": {"entities": 0, "concepts": 0},
-                "failures": [{"kind": "inputs", "id": "documents", "error": str(exc)}],
+                "failures": failures,
             }
 
     result: dict[str, Any] = {
@@ -108,6 +112,7 @@ def materialize_documents(
     if document_ids:
         try:
             _retry_lock(partial(store.rebuild_document_relations, document_ids))
+            cleared.add(("relations", "documents"))
         except Exception as exc:  # 派生视图 best-effort：任何异常都不拖垮编译
             result["failures"].append({"kind": "relations", "id": "documents", "error": str(exc)})
     dirty_kinds: set[str] = set()
@@ -144,12 +149,14 @@ def materialize_documents(
     for kind in sorted(dirty_kinds):
         try:
             _retry_lock(partial(materialize_object_collection, store, kind))
+            cleared.add((f"{kind}_collection", kind))
         except (OSError, ValueError, sqlite3.Error) as exc:
             result["failures"].append({"kind": f"{kind}_collection", "id": kind, "error": str(exc)})
     for topic in sorted(topics):
         try:
             _retry_lock(partial(materialize_topic_state, store, topic))
             result["topics"] += 1
+            cleared.add(("topic", topic))
         except (OSError, ValueError, sqlite3.Error) as exc:
             result["failures"].append({"kind": "topic", "id": topic, "error": str(exc)})
     # Topic wiki pages aggregate per top-level topic (one merged file per top).
@@ -157,6 +164,34 @@ def materialize_documents(
         try:
             _retry_lock(partial(materialize_topic_wiki_page, store, top))
             result["wiki_pages"] += 1
+            cleared.add(("topic_wiki", top))
         except (OSError, ValueError, sqlite3.Error) as exc:
             result["failures"].append({"kind": "topic_wiki", "id": top, "error": str(exc)})
+    _sync_failure_queue(store, result["failures"], cleared, document_ids, topics)
     return result
+
+
+def _sync_failure_queue(
+    store: SemanticStore,
+    failures: list[dict],
+    cleared: set[tuple[str, str]],
+    document_ids: set[str],
+    topics: set[str],
+) -> None:
+    """把本轮物化失败写入工作区队列并清掉已恢复条目（best-effort，不影响物化结果）。"""
+    if not failures and not cleared:
+        return
+    try:
+        from sidecar.semantic_materialize_failures import update_semantic_materialize_failures
+
+        update_semantic_materialize_failures(
+            workspace=str(store.workspace),
+            failures=failures,
+            cleared_keys=cleared,
+            document_ids=document_ids,
+            topics=topics,
+        )
+    except Exception as exc:  # 队列写入失败不影响物化主流程
+        from utils.logger import logger
+
+        logger.warning(f"[semantic/materializer] failure queue sync failed: {exc}")

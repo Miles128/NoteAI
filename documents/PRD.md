@@ -1,12 +1,12 @@
 # NoteAI PRD — AI 原生个人知识库
 
-**版本**：v4.4.22（关系整合消化自动引擎落地，保留 13 类定义不变）
-**日期**：2026-12-24
+**版本**：v4.4.25（I4 CSS 计算样式回归门禁 + layout.css 跨组件归位/去重落地）
+**日期**：2026-12-25
 **状态**：当前产品定义（唯一有效 PRD）
 
 > 本文件是 NoteAI 唯一有效的产品需求文档。历史方案仅可存放在 `docs/archive/`，不得作为功能范围、架构决策或开发优先级的依据。
 >
-> **2026-12-24 对齐修订说明（v4.4.1）**：对齐现行定义与实际代码：清理了 C2b 已下线命题（Claim）层的残留验收条款、已移除的 PDF/图片 OCR 现行 P0 描述、未接线的画像编辑/单章重生成/回答追加综述入口、关系类型数量描述与代码 13 类不一致、工作台与检查器/布局描述过时等问题。**产品与功能候选方案统一放在 [`docs/PROPOSALS.md`](../docs/PROPOSALS.md)（非生效 PRD，供负责人评审后并入本文件）**；修订前原文可从 git 提交 `8033cd1` 追溯。
+> **2026-12-24 对齐修订说明（v4.4.1）**：对齐现行定义与实际代码：清理了 C2b 已下线命题（Claim）层的残留验收条款、已移除的 PDF/图片 OCR 现行 P0 描述、未接线的画像编辑/单章重生成/回答追加综述入口、关系类型数量描述与代码 13 类不一致、工作台与检查器/布局描述过时等问题。**已拍板的历史提案（A–I）均已并入本文件或明确不做，提案原文已从仓库删除（可从 git 历史追溯）**；修订前原文可从 git 提交 `8033cd1` 追溯。
 >
 > **2026-12-24 产品决策修订说明（v4.4.2）**：并入负责人拍板的三项产品决策（详见 §5.1、§8、§11.2、§12 与提案 A 决策记录）：① 隐私预期冲突由 设置 → 知识问答 →「联网 AI 搜索」开关显式授权治理，`rag_web_search_enabled` 默认 `False`；② 引用边界采用句级/方面级引用标注（句末 `[n]`、跨源分句标注、通用知识补充注明且不挂编号、本地 `[n]` 与原生网页 `annotations` 分流），前端角标与来源卡片区分「笔记 / 网页 / 对象」；③ 默认模型配置改为 `api_base="https://api.deepseek.com"`、`model_name="deepseek-flash"`（用户已保存配置与环境变量优先，首启预填输入框值）。
 >
@@ -36,9 +36,15 @@
 >
 > **2026-12-24 提案落地修订说明（v4.4.15）**：并入 I1 阶段 1（§3）：新增 `python/sidecar/rpc_schemas.py` 与 `RpcRouter` `params_model` 入参闸门，首批覆盖 `save_file_content`（含 `frontmatter_patch` 兼容）、`move_file`、`rag_chat`、`book_get`、`book_chapter`、`book_outline_save`、`book_generate_chapter`、`save_ui_config` 共 8 个高故障面方法；缺必填/空白串/错误类型在 handler 执行前返回 `INVALID_PARAMS`（零文件/任务副作用），`save_ui_config` 空 `{}` 正常通过且保留原有 `_coerce_*` 容错语义。I1 阶段 2 全量 IDL 代码生成暂缓；`scripts/sync_rpc_whitelist.py` 保持纯 stdlib。
 >
+> **2026-12-25 CSS 归位修订说明（v4.4.25）**：落地 I4 的 CSS 治理部分：① 新增无额外依赖的计算样式快照回归门禁 `scripts/css-style-snapshot.mjs`（`npm run css:snapshot`/`css:check`）：无头 Chrome 加载 `webui/index.html` 静态标记 + 按原顺序链接的全部 CSS，采样 1587 个元素 × 7 个状态（default / views-open / settings-open / books-overlays-open / modals-open / semantic-panes-open / chat-page-open）的 `getComputedStyle`（含 `::before`/`::after`），基线存 `tests/fixtures/css_style_baseline.json.gz`（1440×900）与 `tests/fixtures/css_style_baseline_600x900.json.gz`（600×900 覆盖 ≤980/960/900/720/620/520 媒体查询断点）；`tests/unit/test_css_style_regression.py` 在有 Chrome 的环境自动跑双视口比对（缺失时 skip）。② 按回归结果分批归位：layout.css（3929→1143 行，定位为外壳布局/顶栏/状态栏/侧栏/分栏与共享壳样式）——隐藏待办与 Inbox 归 `pending.css`、首页仪表盘/周报/图谱首页归 `home.css`、设置面板与排版设置归 `settings.css`（三者在 index.html 紧随 layout.css 之后加载以保持原级联）；AI 对话面板/消息/引用/对话列表与 ai-pulse/ai-blink/ai-locate-flash 动画归 `assistant.css`；检查器面板样式归 `inspector.css`；`.note-list-header`/`.preview-header`/`.tiptap-toolbar`/`.graph-panel-header` 跨四组件共享顶栏规则拆分归位到各自组件 CSS。③ 去重：`.modal-overlay/.modal-header/.modal-body/.modal-footer` 重复定义合并到 `components.css`（保留原 tree.css 生效级联值：z-index 2000、display:none + `.active{display:flex}`、padding/border 取值不变）；`.semantic-detail-section` 保留 `semantic-workbench.css` 权威定义；`body` 基础规则保留 `layout.css`（variables.css 去重）。跨文件重复选择器 11→0；两视口计算样式快照逐项与基线零差异，全量 pytest 通过。
+>
+> **2026-12-25 架构与类型修订说明（v4.4.24）**：按负责人 2026-12-25 决定「I1 阶段 2 可以做、I4 同意、I2 K1 不做」落档：① **I1 阶段 2 已落地**——新增单一事实源声明表 `config/rpc_contract.json`（每个 RPC 方法声明 `slow` / `write` / `frontend` / `params_model` / 可选 `ts` 包装签名，覆盖全部已注册方法），`scripts/sync_rpc_whitelist.py` 保持纯 stdlib 并升级为：校验声明表 ↔ Python 注册 ↔ `api.ts` 包装 ↔ `rpc_schemas.py` 模型，`--fix` 由声明表生成 Rust `ALLOWED_PYTHON_METHODS` 与 `webui/js/rpc-types.generated.d.ts`（`RpcTypedApi` 类型安全包装 + `RpcMethodName` 联合类型）；`params_model` 入口闸门由 9 个扩展到 35 个方法（新增文件读写/删除/预览、创建草稿、改写写回、对话历史 CRUD、配置保存、主题解析/删除、语义关系状态与实体合并、导入/网页下载等），缺必填/空白/类型错误在 handler 前返回 `INVALID_PARAMS`；`globals.d.ts` 的 `WindowApi extends RpcTypedApi` 并移除 43 个已生成包装的手写 `Promise<any>` 声明。② **I4 的 TS 部分已落地**：`api.ts` 级联/特殊 API 返回 `RpcResult`、`getTauriInvoke`/`getTauriEventAPI` 显式类型、`_isRetryableError`/`_translateError` 入参 `unknown`、`ApiDef.params` 返回 `Record<string, unknown>`；`assistant.ts`/`state.ts`/`chat-history.ts` 的显式 `any` 清零（`AiContentElement` 类型、`RagChatRequestOptions`、`unknown` 状态读写、`Record<string, unknown>` 负载）；`globals.d.ts` 显式 `any` 由 330 降至 285。③ **I4 CSS 归位与 I2 K1 仍暂缓**：CSS 需要先具备计算样式回归基线，本次未盲改样式；K1 合一画布不做。
+>
+> **2026-12-25 提案收尾修订说明（v4.4.23）**：按负责人 2026-12-25 拍板落档：D2（Kimi ACP 批准桥）不做、H（公证/公开分发/Windows-Linux/进一步压体积）不做、I 维持暂缓（I1 阶段 2 / I4 CSS 与 `any` 收紧 / K1 合一画布不启动）；E4 采纳最小版（对话置顶不参与 100 条自动淘汰，不引入 LLM 自动起标题）；落地附录清理项：① 移除已完成迁移残留开关 `rag_semantic_objects_v2`（对象/关系证据恒为 `O`/`R` 编号，删除旧 v1 回退分支与配置字段）；② 文档明确组件按需安装（`package_manager` 安装到独立 app venv）仅为开发态/非打包态能力，打包版依赖随包内置，不作为打包态可用的运行时安装功能；③ 删除本地旧暂存目录 `src-tauri/resources/release/`（已被 `sidecar-python/` 流程取代）；④ `import_files` 改为先占位任务锁再复制 `Raw/`，任务忙碌时不再留下副本残留；⑤ 语义物化失败写入 `.noteai/semantic_materialize_failures.json` 并以第 9 类 Inbox 条目 `semantic_materialize_fail` 呈现，提供 `retry_semantic_materialize` / `dismiss_semantic_materialize_failure` RPC，下次成功物化自动清除对应条目。
+>
 > **2026-12-25 关系整合消化修订说明（v4.4.22）**：按负责人拍板「关系整合消化直接做」落地关系自动整合消化引擎（§10.3，提案 G1 决策配套能力），`relation_types.py` 仍保持 13 类一字未动：① 新增 `python/sidecar/semantic/relation_digest.py` 与 `relation_decisions` 表，所有规则从 `relation_types.py` 元数据集合运行时读取、源码零硬编码关系类型代码字符串（AST 测试锁定），未来类型集合变化无需改消化代码即自动进入处理；② 自动触发点：批量语义编译抽取后（物化之前）、失败块重试后、后台维护任务（节流 ≥60s），另提供 RPC `digest_semantic_relations`（`slow=True`、超时 120s、pydantic 入参模型支持 `dry_run`/`auto_confirm`）与 设置 → 语义知识库 开关「关系自动整合消化」（默认开）及「立即整合消化关系」按钮；③ 修复块重抽先删再插导致人工确认/驳回状态被重置的真实缺陷（决策按块+规范三元组持久化并在块重抽、实体合并与同名自动合并时回放/重映射，手动挂起 `pending` 不被自动提升）；④ 统一查询闸门：`rejected` 边在语义星云图、对象详情、聚合页与检查器笔记语义区块全部隐藏；⑤ 待确认消化以证据吸收与跨独立文档佐证为准（遵循置信度不表示命题真伪概率），其余保留人工审阅不盲拒。终验本机 CI 同款 `pytest --cov` 实测 **1144 passed、总覆盖率 74.38%**（较 v4.4.21 提升 0.23 个百分点，`fail_under=68` 通过），全量测试前后真实用户配置与凭据文件 SHA-256/mtime 完全不变。
 >
-> **2026-12-24 决策与终验修订说明（v4.4.21）**：① G1 落档：负责人拍板保留 13 类关系、不改 `relation_types.py` 与关系总量代码约束（不采纳 R1 收敛 9 类、不改 R2 补写代码），关系总量变化由关系整合消化处理（该引擎已在 v4.4.22 落地，见 §10.3）；§10.3/§10.7 相关说明同步。② 文档漂移总核对：README 中英文检查器标签编辑与 G4 T1 自动标签规则、CLI Agent 沙箱/目录边界（D3+D1+G5 已落地）更新为代码现状；PRD §5 CLI 权限说明与 §10 G1 后续方向、`docs/PROPOSALS.md` 总览表与各提案标题/决策栏按真实落地与拍板状态对齐。③ 终验实测（本机）：CI 同款 `pytest --cov --cov-report=term` 全量 **1130 passed、总覆盖率 74.15%**（`fail_under=68` 通过；126 个单元测试模块 + 2 个集成测试模块）；`ruff check`/`ruff format --check`/`mypy`/`tsc`/前端构建与 staging/`node --check`/Rust `fmt`/`clippy`/`cargo test --lib`（14 passed）/RPC 白名单对账/`check_prd_single_source.py` 全绿；全量测试前后真实 `config/config.json`、`api_config.json` 与 `credentials/api_key.dat` 的 SHA-256、mtime 与权限位完全不变。
+> **2026-12-24 决策与终验修订说明（v4.4.21）**：① G1 落档：负责人拍板保留 13 类关系、不改 `relation_types.py` 与关系总量代码约束（不采纳 R1 收敛 9 类、不改 R2 补写代码），关系总量变化由关系整合消化处理（该引擎已在 v4.4.22 落地，见 §10.3）；§10.3/§10.7 相关说明同步。② 文档漂移总核对：README 中英文检查器标签编辑与 G4 T1 自动标签规则、CLI Agent 沙箱/目录边界（D3+D1+G5 已落地）更新为代码现状；PRD §5 CLI 权限说明与 §10 G1 后续方向、历史提案稿总览表与各提案标题/决策栏按真实落地与拍板状态对齐。③ 终验实测（本机）：CI 同款 `pytest --cov --cov-report=term` 全量 **1130 passed、总覆盖率 74.15%**（`fail_under=68` 通过；126 个单元测试模块 + 2 个集成测试模块）；`ruff check`/`ruff format --check`/`mypy`/`tsc`/前端构建与 staging/`node --check`/Rust `fmt`/`clippy`/`cargo test --lib`（14 passed）/RPC 白名单对账/`check_prd_single_source.py` 全绿；全量测试前后真实 `config/config.json`、`api_config.json` 与 `credentials/api_key.dat` 的 SHA-256、mtime 与权限位完全不变。
 >
 > **2026-12-24 打包与分发边界修订说明（v4.4.20）**：按负责人拍板「短期内不对外分发，但可以做瘦身」落地 H 的部分项：① 明确不做 Apple Developer ID 签名/公证、公开 Release 下载引导、Windows/Linux 跨平台；② `tauri.conf.json` `identifier` 改为 `app.noteai.desktop`（消除 `.app` 后缀冲突警告；后端数据目录与凭据路径不随 identifier 变化）；③ `bundle_sidecar_python.sh` 安全裁剪孤儿 `py.py`/`ast_serialize`、按被删开发包与保留包 `RECORD` 顶层条目差集清理 mypy 残留 `<hash>__mypyc.so`（保留 `charset_normalizer`/`chardet` 的 mypyc 运行时 `.so`，严禁按文件名一刀切）、包内 `tests/` 与 `*.pyi`（保留 `*.dist-info`/`py.typed`/`numpy/testing`）及 `jieba/lac_small`；④ 冒烟脚本改用 `-B` + `PYTHONDONTWRITEBYTECODE=1` 防把 `.pyc` 烤进包内并在末尾复清，冒烟新增 `pdfplumber`/`pdfminer`/cmap/jieba 分词断言。实测同代码受控对比：`.app` 353.02→279.54 MiB（-20.8%）、DMG 137.59→106.53 MiB（-22.6%），`codesign --verify --deep --strict`、`hdiutil verify`、包内冒烟与包内 PDF 转换实测全通过。`strip` 符号剥离与换 standalone Python 未做。
 >
@@ -120,6 +126,7 @@ RAG 定位为知识问答的检索层；图谱可视化已实现，语义邻域�
 | RSS | 已移除：订阅、手动拉取与导入能力一并下线 |
 | 凭据存储 | 环境变量只读优先；持久化凭据以明文文件（0600 权限）保存到 NoteAI 应用环境目录，不接入 macOS Keychain 等系统钥匙串（曾用 Fernet 加密，因 hostname 变更导致静默失效，改明文为有意权衡） |
 | RPC 入参校验（I1 阶段 1） | `RpcRouter.register(..., params_model=...)` 支持 pydantic `BaseModel` / `TypeAdapter` 入口校验；失败在调用 handler 前返回结构化 `INVALID_PARAMS`（`details.errors` 只含 `loc`/`msg`/`type` 纯 JSON 字段），通过后把原始 `params` 原样传给 handler，模型统一 `extra="ignore"` 灰度兼容多传字段 |
+| RPC 契约声明表与代码生成（I1 阶段 2） | `config/rpc_contract.json` 为方法名/`slow`/`write`/`frontend`/`params_model`/TS 包装类型单一事实源；`scripts/sync_rpc_whitelist.py`（纯 stdlib，CI `--no-project`）校验 Python 注册、`api.ts` 包装、`rpc_schemas.py` 模型并生成 Rust `ALLOWED_PYTHON_METHODS` 与 `webui/js/rpc-types.generated.d.ts`（`--fix` 重写）；`params_model` 闸门覆盖 35 个方法；43 个前端包装迁移到生成类型安全签名（其余方法逐步迁移） |
 
 ---
 
@@ -144,7 +151,7 @@ RAG 定位为知识问答的检索层；图谱可视化已实现，语义邻域�
 
 ## 5. 当前优先级
 
-> 「已实现」指当前代码链路可用；未接线的入口或待负责人拍板的策略明确标注并指向 `docs/PROPOSALS.md`（非生效方案）。
+> 「已实现」指当前代码链路可用；未接线的入口或待负责人拍板的策略直接在本文件标注（不再另设非生效提案稿）。
 
 | 改什么 | 为什么 | 状态 / 优先级 |
 |---|---|---|
@@ -157,17 +164,17 @@ RAG 定位为知识问答的检索层；图谱可视化已实现，语义邻域�
 | 智能内容整合（笔记合并候选） | 重叠与加权相似候选进 Inbox，用户审阅后才整合 | P0（代码已实现；§9.7 准确率 85% 目标需人工标注集实测验证） |
 | 问答题型 + 综述作讲解骨架 | 定义 / 讲解 / 对比 / 缺口四型；综述组织讲解、Notes 作 `[n]` 证据 | P0（已实现） |
 | 常规问答联网搜索补充（`rag_web_search_enabled`） | **默认 False（保护提问隐私）**，由 设置 → 知识问答 →「联网 AI 搜索」显式开启；开启后按需触发（弱命中/缺口/时效词才联网）；DeepSeek 白名单模型走原生工具，其余走客户端搜索抓取 | 代码已实现（提案 A 决策 + A2 已落地） |
-| 对话会话历史持久化 | `.noteai/chat/chat.db`（SQLite WAL），最多 100 对话、>16KB 压缩、重开续聊/重命名/删除 | 已实现 |
+| 对话会话历史持久化 | `.noteai/chat/chat.db`（SQLite WAL），最多 100 个未置顶对话、>16KB 压缩、重开续聊/重命名/置顶/删除；置顶对话不参与淘汰且排在列表最前 | 已实现 |
 | 相似主题整合 | LLM 提议 3 个新主题名，预览冲突后迁移并写主题别名 | P1（已实现） |
 | 全局视觉整理 | 目录/列表/正文三栏 + 顶部「笔记/图形/对话」切换与可展开检查器 | P1（进行中） |
 | 整理巡检与主题错位阈值处理 | 非破坏巡检；高阈值错位自动移动、低阈值进 Inbox | P1（已实现） |
 | 打包为独立桌面 App（macOS） | 自包含 sidecar（瘦身裁剪）、ad-hoc 资源封印签名、headless DMG、包内隔离冒烟均本机通过；`identifier=app.noteai.desktop`；短期不对外分发 | P1（**本机打包与冒烟已实现**；用户拍板短期不做 Developer ID 公证、公开分发与 Windows/Linux，见提案 H 与 v4.4.20 修订说明） |
 | 全量实体语义知识库 | Entity/Concept 规范化、聚合页、增量失效与语义工作台（不含已下线 Claim 层） | P0（已实现） |
-| 语义自动物化 | 抽取或合并后刷新实体/概念聚合页及受影响主题语义页，失败保留旧版 | P0（已实现；物化失败进 Inbox 未接线，见提案附录 7） |
+| 语义自动物化 | 抽取或合并后刷新实体/概念聚合页及受影响主题语义页，失败保留旧版并写入 `semantic_materialize_fail` Inbox 条目可重试/忽略 | P0（已实现） |
 | 采集导入闭环 | 网页剪藏、PDF（文字层）/DOCX/DOC/PPTX/PPT/HTML/TXT、来源 URL/哈希去重、Raw 归档 | P0（已实现；不做 OCR） |
 | 对话引用与追问 | `[n]` 点击定位笔记行/小节，追问建议 chips | P0（已实现） |
 | AI 整篇正文改写 | 流式改写剥离 frontmatter 后的整篇正文，diff 对比确认后原子合并写回（保留磁盘原 frontmatter） | P1（已实现） |
-| 自动整理与统一 Inbox | 只读快照聚合 8 类事项；清理/自动确认/阈值移动在去重后台维护任务里跑；链接不进 Inbox | P1（已实现；G6 L-A 已落地） |
+| 自动整理与统一 Inbox | 只读快照聚合 9 类事项；清理/自动确认/阈值移动在去重后台维护任务里跑；链接不进 Inbox | P1（已实现；G6 L-A 已落地） |
 | 回顾与输出（周报 / 主题简报） | 知识变化周报与主题简报（LLM 失败时输出结构化记录） | P1（已实现） |
 | 本地可靠性 | 工作区备份/恢复、笔记导出、存储占用与缓存清理、索引健康检查 | P1（已实现） |
 | 20 题主题黄金集与 Claim 黄金评测 | 产品赌注「10 分钟搞清主题」需黄金集验证；原 Claim 门禁评测随 C2b 下线 | 主题黄金集待建/验收（§1.1 前提）；Claim 评测已下线 |
@@ -255,10 +262,10 @@ RAG 定位为知识问答的检索层；图谱可视化已实现，语义邻域�
 
 ## 7. 统一 Inbox（已实现）
 
-统一 Inbox 复用既有任务与队列文件，不另建第二份人工待办库。`_get_all_pending` 快照调用的 `collect_pending_items()` **当前实际产出以下 8 类 `type`**：
+统一 Inbox 复用既有任务与队列文件，不另建第二份人工待办库。`_get_all_pending` 快照调用的 `collect_pending_items()` **当前实际产出以下 9 类 `type`**：
 
 1. `ingest`：未完成、取消、失败或中断的入库状态；
-2. `convert_fail`（文件转换失败）与 `cascade_fail`（主题综述生成失败）：支持逐项重试或忽略；
+2. `convert_fail`（文件转换失败）、`cascade_fail`（主题综述生成失败）与 `semantic_materialize_fail`（语义派生页物化失败，读取 `.noteai/semantic_materialize_failures.json`；支持重试 `retry_semantic_materialize` 或忽略 `dismiss_semantic_materialize_failure`，下次成功物化自动清除对应条目）：支持逐项重试或忽略；
 3. `topic`：主题归属待确认项（`.ai` / pending topics 队列；支持选择目标主题或保留当前）；
 4. `lint`：知识库健康检查问题（按当前文件状态过滤过期项，断链等走对应修复动作）；
 5. `merge_candidate`（笔记合并候选）与 `topic_merge_candidate`（相似主题合并候选）；
@@ -266,7 +273,7 @@ RAG 定位为知识问答的检索层；图谱可视化已实现，语义邻域�
 
 **链接建议与 Inbox 的现状（重要边界）**：
 
-- 代码**不产出** `link` / `link_batch` 类型的 Inbox 项（G6 L-A 已落地）：`pending_items._PRIORITY` 只含上述 8 类真实类型键，前端 `pending.ts` 与 `home.ts` 已无链接卡片/链接计数分支及相关 locale 键（`test_pending_items.py` 防回归锁定）。链接不在 Inbox 展示，也不在首页待办按链接计数。
+- 代码**不产出** `link` / `link_batch` 类型的 Inbox 项（G6 L-A 已落地）：`pending_items._PRIORITY` 只含上述 9 类真实类型键，前端 `pending.ts` 与 `home.ts` 已无链接卡片/链接计数分支及相关 locale 键（`test_pending_items.py` 防回归锁定）。链接不在 Inbox 展示，也不在首页待办按链接计数。
 - 链接建议的实际处理路径是：后台维护任务中的 `pending_automation.auto_resolve_pending` 在 `pending_auto_enabled`（默认 True）开启时执行 `_auto_confirm_links()` 批量自动确认；语义工作台「双向链接」分类与工作台链接详情也可查看/处理链接。弱启发式补链与 `_SEMANTIC_SHARE_MIN`（=6）门槛继续遵守 AGENTS §7 的历史反爆炸规则（不要把共享标签/邻居传播等弱边挂回）。
 
 每项携带稳定类型、优先级和可执行动作。首页、Inbox 与标题栏的状态查询必须是**只读快照**：`_get_all_pending` 同步阶段只读 `collect_pending_items` 与主题候选标签，**不得在快照 RPC 里同步执行全库断链修复、文件移动或索引重建**。清理、错位阈值自动移动与自动确认由 `schedule_pending_maintenance` 触发的去重后台任务（`pending_maintenance`）执行；大工作区中状态 RPC 应在 2 秒内返回。后台请求失败必须在对应界面转成可理解的状态提示，不得产生全局未处理 Promise rejection。
@@ -282,7 +289,7 @@ RAG 定位为知识问答的检索层；图谱可视化已实现，语义邻域�
 
 - 普通 AI 对话默认进入工作区 RAG；常规问答在 `rag_web_search_enabled` 开启时（默认关闭，需用户在 设置 → 知识问答 →「联网 AI 搜索」显式开启）按 **A2 按需策略**补充联网搜索：先本地检索，仅在非寒暄问题满足「含强时效词（最新/今天/汇率/实时等或英文 latest/news 整词）｜缺口题型 `gap`｜无本地可引原文（综述/图谱背景/backlink 不算）｜本地原文最高 `score` 低于 `hyde_threshold`（默认 0.33）」任一条件时才触发联网——本地命中良好时客户端零网页抓取、原生模型也不声明 `tools`，提问词零外发。触发联网时：DeepSeek 官方 API 白名单模型用服务端 `deepseek_web_search` 工具并把 `annotations` 转为可点击网页引用，其他 provider 回退客户端检索；开关关闭时常规问答不发出任何网页搜索请求、不声明联网工具；划词「问知识库」仍只走本地证据，划词菜单显式选「联网」属单次主动指令，不使用 LLM 将 chat/general 静默分流到无检索回答。
 - 当前打开笔记仅作为向量检索候选，与其他笔记共同排序；只有进入最终证据集时才可引用。
-- 候选整数编号在**送入模型的上下文**中按进入【可引用原文】的顺序分配（本地 Notes 原文在前，联网补充网页候选续接在后）；结构化对象、关系与关系路径在 `rag_semantic_objects_v2` 开启时使用独立的 `O1`/`R1`/`P1` 编号（其中 `P` 段提示词明确要求不得写成引用）。**展示层对最终引用子集连续重编号为 `[1..K]`（提案 G2 已落地，`chat_support.renumber_cited_subset`）**：先对原始回答按全量候选归一化全角 `【1】` 与合并写法 `[1,2]` 为 `[1][2]` 并剔除越界编号（如 `[9]`），用 `json.JSONDecoder().raw_decode`（行首锚定哨兵）剥离 `SUGGESTIONS_JSON` 后，在正文里按 `[n]` **首次出现顺序**把实际引用的数字编号单次 `re.sub` 映射为 `1..K`（绝不循环 `replace`，编号互换如旧 `[2]`→新 `[1]`、旧 `[1]`→新 `[2]` 也不会二次替换串号），同步生成重编后的 `citations` 子集（每项 `index` 与正文一致、顺序按正文首现、复制 dict 不改入参）；`O1`/`R1` 保持原形式；追问建议里的数字编号同步用同一映射表替换，指向正文未引用旧编号的 `[n]` 去掉并收敛空格（避免错指重编后的其他来源），无建议时仍用模板兜底。哨兵里的 `[n]` 不会把未引用来源拉进列表。流式过程中 `answer_with_rag` 的 `RagChatChunkBatcher(hold_sentinel=True)` 独立扣留尾部与行首哨兵 `\nSUGGESTIONS_JSON:` 前缀匹配的部分，确认哨兵后不再向 UI 转发后续 token（定时器也不放出扣留尾；误匹配前缀立即放出、flush 时未确认哨兵则放出全部残余），因此正文流式输出时不再闪现 `SUGGESTIONS_JSON:[...]` 机器字符；完整哨兵仍保留在 LLM 返回字符串供 `raw_decode` 解析。底部卡片按类型分节时保留各条 `cite.index` 不变（组内编号递增、跨组以角标数字与正文对应），实现角标与来源严格一一对应且无跳号。
+- 候选整数编号在**送入模型的上下文**中按进入【可引用原文】的顺序分配（本地 Notes 原文在前，联网补充网页候选续接在后）；结构化对象、关系与关系路径使用独立的 `O1`/`R1`/`P1` 编号（其中 `P` 段提示词明确要求不得写成引用）。**展示层对最终引用子集连续重编号为 `[1..K]`（提案 G2 已落地，`chat_support.renumber_cited_subset`）**：先对原始回答按全量候选归一化全角 `【1】` 与合并写法 `[1,2]` 为 `[1][2]` 并剔除越界编号（如 `[9]`），用 `json.JSONDecoder().raw_decode`（行首锚定哨兵）剥离 `SUGGESTIONS_JSON` 后，在正文里按 `[n]` **首次出现顺序**把实际引用的数字编号单次 `re.sub` 映射为 `1..K`（绝不循环 `replace`，编号互换如旧 `[2]`→新 `[1]`、旧 `[1]`→新 `[2]` 也不会二次替换串号），同步生成重编后的 `citations` 子集（每项 `index` 与正文一致、顺序按正文首现、复制 dict 不改入参）；`O1`/`R1` 保持原形式；追问建议里的数字编号同步用同一映射表替换，指向正文未引用旧编号的 `[n]` 去掉并收敛空格（避免错指重编后的其他来源），无建议时仍用模板兜底。哨兵里的 `[n]` 不会把未引用来源拉进列表。流式过程中 `answer_with_rag` 的 `RagChatChunkBatcher(hold_sentinel=True)` 独立扣留尾部与行首哨兵 `\nSUGGESTIONS_JSON:` 前缀匹配的部分，确认哨兵后不再向 UI 转发后续 token（定时器也不放出扣留尾；误匹配前缀立即放出、flush 时未确认哨兵则放出全部残余），因此正文流式输出时不再闪现 `SUGGESTIONS_JSON:[...]` 机器字符；完整哨兵仍保留在 LLM 返回字符串供 `raw_decode` 解析。底部卡片按类型分节时保留各条 `cite.index` 不变（组内编号递增、跨组以角标数字与正文对应），实现角标与来源严格一一对应且无跳号。
 - **句级与方面级引用标注（引用边界）**：`rag_assistant.yaml` 要求每一句包含事实、数据、观点或结论的话都在**句末标点之前**紧随支撑它的编号（如 `……[1]。`），不只在段末统一挂一个编号；多源共同支撑写 `[1][3]`；库内与网页或不同来源的不同方面**分句写、分别标注**，不跨来源共用句末一个编号。模型自有知识/推断补充句须注明「（通用知识补充）」且不挂 `[n]`。联网引用规则按模式注入 `{web_citation_rule}`（`RAG_CHAT_WEB_RULE_CLIENT` / `RAG_CHAT_WEB_RULE_NATIVE`）：客户端抓取模式手写【联网搜索】块的 `[n]`；DeepSeek 原生模式本地 `[n]` 仍手写，网页引用不手写编号/网址而由服务端 `annotations`（`url_citation` 的 `start_index`/`end_index` Unicode 码点区间，官方在最后一个带 `finish_reason` 的 chunk `delta` 一次性下发，已于 2026-12-24 用真实 `deepseek-flash` 流式响应实测确认：`delta.annotations` 在 `finish_reason="stop"` chunk 一次性下发 2 条区间，插入点精确落在句号之前）精确插入到对应句子末尾，prompt 引导每个网页信息点单独成句、一句聚焦一个方面以便区间落准。流式 `_capture_stream_metadata` 对 `annotations` 做幂等合并（兼容累计快照或分片增量网关，不重复插入）。
 - **引用来源边界的前端标识**：正文 `[n]` 按钮与底部来源卡片按来源类型区分——本地笔记用主题主色（徽标「笔记」）、网页来源用独立紫色系 `--color-link-outgoing`（徽标「网页」，点击新窗口打开 URL）、结构化对象用点线下划线（徽标「对象」，点击打开语义工作台详情）；底部卡片在存在多类来源时按「知识库笔记 / 联网网页（外部来源）/ 知识库对象」分节展示（`groupCitationsByOrigin` 只分组不改组内顺序与 `cite.index` 编号；仅一类来源时不额外显示分组小标题）。角标悬停提示标明「知识库笔记 / 网页来源 / 知识库对象」+ 标题 + 行号。代码块、行内代码、链接、script/style 内的 `[n]` 文本不转成引用按钮，避免代码下标被误标为引用。
 - 主题综述可作为**讲解骨架**进入问答上下文，用来组织「已知 / 要点 / 缺口 / 下一步读哪几篇」；不得作为 `[n]` 引用来源，也不能单独充当事实。
@@ -499,7 +506,7 @@ Scan → Normalize → Parse → Semantic Extract → Resolve → Link
 | LLM 输出非法 JSON / 不符合 Schema | 尝试一次修复（`build_repair_prompt`）；仍失败按块记录失败状态，不把未过校验的对象或边写入正式有效数据 |
 | 单块抽取失败 | 其他块继续编译，文档状态为部分失败（`partial`）；工作台/概览展示完整/部分/待处理覆盖计数 |
 | 数据库写入异常 | SQLite 事务回滚当前批次写入，保留已提交的历史有效数据；受 SQLite lock 时按 `materializer` 锁重试策略重试 |
-| Wiki / 语义页物化失败 | 各页面写入器采用临时文件 + 原子替换，失败保留旧文件不留半写文件并记日志。**注意**：当前物化失败不会自动写入统一 Inbox 可重试条目（缺口记录于提案附录 7） |
+| Wiki / 语义页物化失败 | 各页面写入器采用临时文件 + 原子替换，失败保留旧文件不留半写文件并记日志，同时写入工作区 `.noteai/semantic_materialize_failures.json` 并以统一 Inbox `semantic_materialize_fail` 条目暴露（`retry_semantic_materialize` 按记录的 `kind`/`target_id` 重试，支持 `relations`/`inputs` 按记录的文档与主题范围重跑 `materialize_documents`；`dismiss_semantic_materialize_failure` 忽略；下次成功物化自动清除对应条目） |
 | 文件在编译中再次变化 | 内容哈希/块哈希不一致使旧抽取不复用或重跑，下次增量/全库编译按新哈希补编 |
 
 
@@ -521,7 +528,7 @@ Scan → Normalize → Parse → Semantic Extract → Resolve → Link
 - Entity 规范化与别名表（`entity_aliases` / `concept_aliases`）、别名添加 RPC、实体显式合并（预览影响范围、事务合并、写审计）；跨实体/概念同名候选审核与合并治理。
 - `wiki/semantic/实体.md` 与 `wiki/semantic/概念.md` 聚合页、`wiki/semantic/{一级主题}_语义.md` 主题语义页、TopicState 物化及旧逐对象派生页清理。
 - 语义工作台（实体/概念、实体质量、双向链接三类）、语义关系星云图（多布局、路径查找、SVG/PNG 导出）、检查器「关系」Tab 的当前笔记语义区块。
-- RAG 侧可选增强：`object_context` 对象注入（`O` 编号）、`relation_context` 一跳关系证据（`R` 编号，默认随 `rag_semantic_objects_v2` 开启）、可选 `relation_paths` 两跳路径（`P` 编号，`rag_relation_paths` 默认 False）、可选 `topic_overview` 主题全景（`rag_topic_overview` 默认 True 且仅宽泛问题注入）以及 `rag_semantic_expand`（默认 False）图谱扩展候选召回。
+- RAG 侧可选增强：`object_context` 对象注入（`O` 编号）、`relation_context` 一跳关系证据（`R` 编号，随对象注入启用）、可选 `relation_paths` 两跳路径（`P` 编号，`rag_relation_paths` 默认 False）、可选 `topic_overview` 主题全景（`rag_topic_overview` 默认 True 且仅宽泛问题注入）以及 `rag_semantic_expand`（默认 False）图谱扩展候选召回。
 
 **后续方向**：
 
@@ -672,7 +679,7 @@ Scan → Normalize → Parse → Semantic Extract → Resolve → Link
 
 #### 边界与验收
 
-- 所有聚合页与主题语义页都由 `semantic.db` 当前事实层派生；写入走原子替换，物化失败保留上一版本页面（Inbox 物化失败重试项未接线已在提案附录说明）。
+- 所有聚合页与主题语义页都由 `semantic.db` 当前事实层派生；写入走原子替换，物化失败保留上一版本页面并进入统一 Inbox `semantic_materialize_fail` 可重试/忽略，成功物化后自动清除对应失败条目。
 - 合并、别名维护、关系状态审核与质量忽略/审阅均为用户显式动作并写审计/审核队列；不改写 `Notes/` 正文。
 - 检查器加载当前笔记语义上下文（`note_semantic_context`）为只读 SQL 查询，不触发 LLM、全库扫描或索引重建。
 - 后端单元测试覆盖关系校验/端点 kind/物化门槛/质量问题 fingerprint/合并事务与审计；前端契约测试覆盖工作台分类白名单与检查器关系跳转 `kind` 使用真实字段；`uv run pytest` 全量通过。
@@ -693,7 +700,7 @@ Scan → Normalize → Parse → Semantic Extract → Resolve → Link
 ### 11.2 对话与可保存输出（P0）
 
 - 知识问答先判题型（定义 / 讲解 / 对比 / 缺口），用主题综述做讲解骨架，用 `Notes` 原文块做可点击 `[n]` 证据；`wiki/semantic/` 语义页与结构化对象不能成为唯一事实来源。
-- L2 会话上下文每次请求最多携带最近 6 条消息（预算见 §5.1/§12.6）。对话记录持久化在工作区 `.noteai/chat/chat.db`（最多 100 个对话）供列表查看、重开恢复界面与继续追问；重开恢复的是消息记录本身，送入模型时仍截取最近 6 条且不提炼长期人格记忆（本分支已修复重开对话后前端 `_chatHistory` 未回填导致追问丢上下文的 bug）。
+- L2 会话上下文每次请求最多携带最近 6 条消息（预算见 §5.1/§12.6）。对话记录持久化在工作区 `.noteai/chat/chat.db`（最多 100 个未置顶对话；置顶对话不参与淘汰、不占名额）供列表查看、重开恢复界面与继续追问；重开恢复的是消息记录本身，送入模型时仍截取最近 6 条且不提炼长期人格记忆（本分支已修复重开对话后前端 `_chatHistory` 未回填导致追问丢上下文的 bug）。
 - 联网补充受 `rag_web_search_enabled`（默认 False）与 A2 按需触发条件共同控制，联网网页证据放【联网搜索】独立块；隐私冲突由设置「联网 AI 搜索」开关治理（默认关闭、显式开启，且开启后本地命中良好仍零外发，开关旁常驻说明）。
 - **E3a 问答回流（已落地）**：回答气泡工具栏提供「存为笔记」按钮，点击后调用 `createNoteFromDraft`（传 `archive_qa: true` 与 `qa_citations`）保存到 `Notes/知识问答/<标题>.md`（重名自动加 `_2` 序号）；`build_qa_archive_markdown` 生成 frontmatter `type: qa_archive` 与 `origin: assistant`、去掉追问哨兵的正文和文末「参考来源」列表（本地来源含路径/小节/行号，网页来源为 HTTP(S) 链接），保存后不额外触发 LLM 链接建议任务（普通文件监听索引照常），保存成功后按钮变为「已保存 · 打开笔记」可点击查看。**防回音壁**：`chunker._annotate_doc_kind` 把 `type: qa_archive` 标为独立 `doc_kind = "qa_archive"`；`retriever.retrieve` 默认 `include_qa_archive=False` 在初检、HyDE 后与最终扩展结果多层调用 `filter_qa_archive` 排除（缓存键也含 `include_qa_archive` 区分，`Notes/知识问答/` 路径同时兜底），书稿 `doc_kinds=["note", "survey"]` 取材也天然排除它；只有显式传 RPC 参数 `include_qa_archive: true` 才允许包含。明确不采用手拼进会被重算覆盖的 `wiki/*_综述.md`（E3b 不采纳）。
 
@@ -802,7 +809,7 @@ NoteAI 使用两层上下文：工作区绑定的 L1 画像，以及仅发送当
 L2 送入模型的历史只包含当前会话最近 6 条消息（前端单次发送最多带最近 12 条供后端截断与主题锚定使用，后端 `_limited_history` 截取最后 6 条并应用 §5.1 字符预算；会话主题锚定可对更早历史用 `_extractive_compress` 后做 jieba 提词取最多 5 个锚点词辅助检索 query）：
 
 - 对话历史保存在当前工作区 `.noteai/chat/chat.db`（SQLite + WAL），按工作区隔离，不进入知识库索引与链接图
-- 对话列表默认最多保留 100 个对话，超出按更新时间淘汰最旧记录
+- 对话列表最多保留 100 个未置顶对话，超出按更新时间淘汰最旧记录；置顶（pinned）对话不参与淘汰、不占 100 条额度，列表排序置顶优先（数据表 `pinned` 列在旧库连接时自动迁移补列）
 - 单条消息超过 16KB 时以 zlib 无损压缩落盘，读取时透明解压；原始 Markdown 不丢失
 - 发送给模型的历史受上下文预算限制，超长回答只在请求副本中自动首尾压缩，不修改存储原文
 - 不调用 LLM 对用户画像做提炼，不形成长期人格记忆
@@ -829,6 +836,7 @@ L2 送入模型的历史只包含当前会话最近 6 条消息（前端单次�
 - Ingest 总开关默认开启；用户关闭后只允许手动触发。
 - RAG 只做知识问答并给出引用，不执行文件移动、创建或归档。
 - 文件操作统一交给已接通的外部 CLI Agent（OpenCode / Codex / Gemini / Kimi）。CLI 安全边界（提案 D3+D1 已落地）：显式传入 `workspace_path` 时解析符号链接后必须等于或位于当前 `config.workspace_path` 内，越界目录/`..`/symlink 逃逸在 handler 同步拒绝并在 `_validate_and_prepare` 双重拦截；macOS 上对无原生沙箱的 Kimi/Gemini/OpenCode 默认用系统自带 `sandbox-exec -p` 套 Seatbelt 外层写沙箱（`(allow default)` + `(deny file-write*)` + 仅放行当前工作区、系统临时目录与该 CLI 自身状态目录的写入，SBPL 路径转义 `"` 与 `\`），Codex 沿用原生 `--sandbox workspace-write` 不重复包裹；非 macOS、`sandbox-exec` 缺失或显式 `sandbox_enabled=False` 时降级直接启动，`cli_agent_start` 事件带 `sandbox_enforced`/`sandbox_mode`/`sandbox_reason` 且前端在 `sandbox_enforced === false` 时显示未启用系统沙箱警告。OpenCode 上下文 prompt 路径示例改为运行时真实工作区第一篇笔记相对路径（无真实文件时用通用 `Notes/主题A/术语手册.md` 占位），不再硬编码个人目录名（G5 已落地）。
+- 组件按需安装（`package_manager` 把依赖组安装到 `SYSTEM_APP_DATA_DIR/venv`）仅定位为**开发态/非打包态高级能力**：打包版依赖随包内置并禁止卸载，不作为打包态可用的运行时安装功能；当前 sidecar 进程不会自动加载独立 app venv 的 `site-packages`，开发态以 `uv sync` 安装到主 `.venv` 为准。
 - 云同步引擎与设置入口已全部移除；未来重新引入须先明确冲突策略、加密边界与恢复路径。
 - RSS 能力已整体移除，不引入后台静默轮询/抓取；问答联网搜索默认关闭，用户可在 设置 → 知识问答 开启「联网 AI 搜索」，开启后仅在提问时按设置执行。
 - 知识问答联网 AI 搜索默认关闭（`rag_web_search_enabled = False`），隐私预期冲突由设置开关显式授权 + 开启后 A2 按需触发双重治理：开关文案明示默认关闭、触发条件与外发范围，本地笔记正文不会整篇作为搜索词外发。触发联网后，DeepSeek 服务端工具仅在 `api_base` 主机为 `api.deepseek.com`、`model_name` 属于当前白名单 `_DEEPSEEK_SERVER_SEARCH_MODELS`（`{"deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp", "deepseek-chat", "deepseek-reasoner"}`，2026-12-24 对线上 API 实测均 HTTP 200 接受工具声明；`deepseek-v4-pro` 实测 HTTP 400 明确不支持、不在白名单）且配置了 Key 时声明 `deepseek_web_search` 工具，流结束后把 `annotations` 区间转为正文 `[n]` 与网页来源；其他 provider 或模型（含 `deepseek-v4-pro`、非官方 API 主机）回退客户端抓取（Bing → DuckDuckGo → Baidu，跳过极短寒暄词）；设置开关描述文案已同步写明原生工具与回退抓取各自的适用配置，结果放在独立「【联网搜索】」外部证据块参与回答，不冒充知识库原文；客户端抓取在 A2 判定需要联网后启动（与后续语义注入/上下文拼装并行），共享 `rag_web_search_timeout_seconds`（默认 3.5s，可配置范围夹取 1–12s）的抓取时间预算（从抓取启动时计）；单次 HTTP socket 超时按剩余预算夹取，搜索/正文页抓取在预算耗尽或收到 `cancel_event` 时停止后续请求（超时的正文页在预算内退回 snippet），主流程取用结果或超时立即置位取消标志。客户端搜索失败/超时会降级为本地证据并计入一次 `degrade_stats` 的 `web_search` 计数以及本次 `retrieval_debug.degraded`（前端显示降级徽章）。

@@ -1,6 +1,7 @@
 {
   "default_timeout_secs": 60,
   "method_timeouts": {
+    "answer_repair_propose": 180,
     "cancel_ingest": 120,
     "digest_semantic_relations": 120,
     "ensure_ingest": 120,

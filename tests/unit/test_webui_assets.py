@@ -408,8 +408,8 @@ console.log(JSON.stringify({
     assistant_ts = (WEBUI / "js" / "assistant.ts").read_text(encoding="utf-8")
     assert "groupCitationsByOrigin" in assistant_ts
     assert "shouldShowCitationGroupHeaders" in assistant_ts
-    layout_css = (WEBUI / "css" / "layout.css").read_text(encoding="utf-8")
-    assert ".ai-citation-group-header" in layout_css
+    assistant_css = (WEBUI / "css" / "assistant.css").read_text(encoding="utf-8")
+    assert ".ai-citation-group-header" in assistant_css
 
 
 def test_user_profile_editor_ui_and_rpc_wired() -> None:

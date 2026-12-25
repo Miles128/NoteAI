@@ -106,20 +106,26 @@ def test_import_files_validation_and_real_copy_collision_and_skips(transfer_env,
 
     res = h._import_files({"files": [str(a_src), str(unsupported), str(src_dir / "missing.pdf")]})
     assert res["success"] is True and res["file_count"] == 1, res
-    assert (raw_dir / "a_1.pdf").read_bytes() == b"new-content"
-    assert (raw_dir / "a.pdf").read_bytes() == b"existing"
+    # 占位任务只登记，复制发生在任务线程内：未跑任务前 Raw/ 不应出现副本
+    assert not (raw_dir / "a_1.pdf").exists()
     assert a_src.exists(), "import must copy, not move source"
 
     assert len(transfer_env.tasks) == 1
     name, fn, args, kwargs = transfer_env.tasks[0]
     assert name == "file_import" and fn == h._do_file_import
     assert kwargs["kind"] == "conversion"
-    copied, ws_arg, skipped = args
-    assert copied == [str(raw_dir / "a_1.pdf")]
+    sources, ws_arg, skipped = args
+    assert sources == [str(a_src)]
     assert ws_arg == str(transfer_env.ws)
     assert len(skipped) == 2
     reasons = {item["reason"] for item in skipped}
     assert "文件不存在" in reasons and any("不支持的格式" in r for r in reasons)
+
+    # 任务执行时复制进 Raw/，同名冲突自动 _1 后缀且不覆盖已有文件
+    fn(*args)
+    assert (raw_dir / "a_1.pdf").read_bytes() == b"new-content"
+    assert (raw_dir / "a.pdf").read_bytes() == b"existing"
+    assert a_src.exists()
 
 
 def test_import_files_no_copied_and_busy_task_side_effect(transfer_env, tmp_path: Path) -> None:
@@ -135,16 +141,22 @@ def test_import_files_no_copied_and_busy_task_side_effect(transfer_env, tmp_path
     transfer_env.state["start_ok"] = False
     busy = h._import_files({"files": [str(doc)]})
     assert busy["success"] is False and "正在进行中" in busy["message"]
-    assert (transfer_env.ws / RAW_FOLDER / "doc.pdf").read_bytes() == b"data"
+    # 先占位任务锁再复制：忙碌时不产生 Raw/ 残留副本
+    assert not (transfer_env.ws / RAW_FOLDER / "doc.pdf").exists()
+    assert doc.read_bytes() == b"data"
 
 
-def test_do_file_import_success_and_error_events(transfer_env) -> None:
+def test_do_file_import_success_and_error_events(transfer_env, tmp_path: Path) -> None:
     h = transfer_env.handler
+    a_src = tmp_path / "a.pdf"
+    a_src.write_bytes(b"a")
+    b_src = tmp_path / "b.pdf"
+    b_src.write_bytes(b"b")
     transfer_env.converter.results = [
         {"success": True, "source": "a"},
         {"success": False, "source": "b", "error": "bad"},
     ]
-    h._do_file_import(["a", "b"], str(transfer_env.ws), [{"file": "c", "reason": "skip"}])
+    h._do_file_import([str(a_src), str(b_src)], str(transfer_env.ws), [{"file": "c", "reason": "skip"}])
     assert len(transfer_env.progress) == 2
     done = next(e["result"] for e in transfer_env.sent if e.get("result", {}).get("type") == "file_import_complete")
     assert done["data"]["imported"] == 1
@@ -152,12 +164,21 @@ def test_do_file_import_success_and_error_events(transfer_env) -> None:
     assert done["data"]["skipped"][0]["file"] == "c"
     assert transfer_env.recorded and transfer_env.recorded[0][0]["source"] == "a"
     assert transfer_env.converter.batch_calls[0][1] == str(transfer_env.ws / NOTES_FOLDER)
+    raw_dir = transfer_env.ws / RAW_FOLDER
+    assert transfer_env.converter.batch_calls[0][0] == [str(raw_dir / "a.pdf"), str(raw_dir / "b.pdf")]
 
     transfer_env.sent.clear()
     transfer_env.converter.error = RuntimeError("converter exploded")
-    h._do_file_import(["a"], str(transfer_env.ws), [])
+    h._do_file_import([str(a_src)], str(transfer_env.ws), [])
     err_ev = next(e["result"] for e in transfer_env.sent if e.get("result", {}).get("type") == "file_import_error")
     assert "converter exploded" in err_ev["error"]
+
+    transfer_env.sent.clear()
+    h._do_file_import([str(tmp_path / "missing.pdf")], str(transfer_env.ws), [])
+    done = next(e["result"] for e in transfer_env.sent if e.get("result", {}).get("type") == "file_import_complete")
+    assert done["data"]["success"] is False
+    assert done["data"]["imported"] == 0
+    assert done["data"]["skipped"][0]["reason"] == "文件不存在"
 
 
 def test_auto_convert_pending_and_do_auto_convert(transfer_env, monkeypatch: pytest.MonkeyPatch) -> None:

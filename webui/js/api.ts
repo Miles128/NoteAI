@@ -14,7 +14,7 @@ function checkIsTauri(): boolean | null {
     return _isTauri;
 }
 
-function getTauriInvoke(): any {
+function getTauriInvoke(): TauriInvokeFn | null {
     if (window.__TAURI__) {
         if (typeof window.__TAURI__.invoke === 'function') return window.__TAURI__.invoke;
         if (window.__TAURI__.core && typeof window.__TAURI__.core.invoke === 'function') return window.__TAURI__.core.invoke;
@@ -27,7 +27,7 @@ function getTauriInvoke(): any {
     return null;
 }
 
-function getTauriEventAPI(): any {
+function getTauriEventAPI(): TauriEventApi | null {
     if (window.__TAURI__ && window.__TAURI__.event) return window.__TAURI__.event;
     if (window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.event) return window.__TAURI_INTERNALS__.event;
     return null;
@@ -36,9 +36,9 @@ function getTauriEventAPI(): any {
 var _pyCallRetries = 2;
 var _pyCallRetryDelayMs = 300;
 
-function _isRetryableError(e: any): boolean {
+function _isRetryableError(e: unknown): boolean {
     if (!e) return false;
-    var msg = String(e.message || e).toLowerCase();
+    var msg = String((e as { message?: unknown } | null)?.message || e).toLowerCase();
     // 仅限明确的传输层错误；宽泛关键字（如 invoke）会把业务错误也纳入重试，
     // 叠加断管重发可能导致请求重复执行
     return msg.indexOf('aborted') !== -1 ||
@@ -50,8 +50,8 @@ function _isRetryableError(e: any): boolean {
         msg.indexOf('sidecar') !== -1;
 }
 
-function _translateError(e: any): Error {
-    var msg = String(e && (e.message || e));
+function _translateError(e: unknown): Error {
+    var msg = String((e as { message?: unknown } | null)?.message || e);
     var lower = msg.toLowerCase();
     if (msg.indexOf('Not running in Tauri') !== -1) {
         return new Error('应用未在 Tauri 环境中运行');
@@ -65,10 +65,10 @@ function _translateError(e: any): Error {
     if (lower.indexOf('sidecar') !== -1 || lower.indexOf('python') !== -1) {
         return new Error('后端服务暂时不可用，请重启应用');
     }
-    return e;
+    return e as Error;
 }
 
-async function pyCall(method: string, params?: Record<string, any>, options?: { noRetry?: boolean }): Promise<any> {
+async function pyCall(method: string, params?: Record<string, unknown>, options?: { noRetry?: boolean }): Promise<RpcResult> {
     if (!checkIsTauri()) {
         throw _translateError(new Error('Not running in Tauri'));
     }
@@ -77,7 +77,7 @@ async function pyCall(method: string, params?: Record<string, any>, options?: { 
 
     var opts = options || {};
     var retries = opts.noRetry ? 0 : _pyCallRetries;
-    var lastError: any = null;
+    var lastError: unknown = null;
     for (var attempt = 0; attempt <= retries; attempt++) {
         try {
             var result = await invoke('py_call', {
@@ -119,7 +119,7 @@ function concatUint8(chunks: Uint8Array[]): Uint8Array {
     return out;
 }
 
-function hydrateSemanticPreviewRpc(result: any): any {
+function hydrateSemanticPreviewRpc(result: RpcResult): RpcResult {
     if (!result || !result.success) return result;
     if (
         result.preview_delivery === 'semantic_b64'
@@ -163,20 +163,26 @@ function sliceChunkToUint8(b64: string): Uint8Array {
 // 特殊 API 函数：涉及 Tauri 原生对话框 / 多步逻辑 / 分页预览，无法配置化生成
 // ---------------------------------------------------------------------------
 
-async function openWorkspace(): Promise<any> {
+async function openWorkspace(): Promise<RpcResult> {
     if (!checkIsTauri()) {
         throw new Error('必须在 Tauri 环境中运行');
     }
-    var invoke = getTauriInvoke();
+    var invoke = _requireTauriInvoke();
     var folder = await invoke('open_folder_dialog');
     if (folder) {
-        var pyResult = await pyCall('set_workspace_path', { path: folder });
+        var pyResult = await pyCall('set_workspace_path', { path: String(folder) });
         if (pyResult && pyResult.success) {
-            await invoke('set_workspace_path', { path: folder });
+            await invoke('set_workspace_path', { path: String(folder) });
         }
         return pyResult || { success: false, message: '设置工作区失败' };
     }
     return { success: false, message: '未选择文件夹' };
+}
+
+function _requireTauriInvoke(): TauriInvokeFn {
+    var invoke = getTauriInvoke();
+    if (!invoke) throw new Error('Tauri invoke not available');
+    return invoke;
 }
 
 async function getThemePreference(): Promise<string> {
@@ -184,15 +190,14 @@ async function getThemePreference(): Promise<string> {
     return (cfg && cfg.theme_preference) || 'system';
 }
 
-async function saveThemePreference(theme: string): Promise<any> {
+async function saveThemePreference(theme: string): Promise<RpcResult> {
     return pyCall('save_ui_config', { theme_preference: theme }, { noRetry: true });
 }
 
-async function getWorkspaceStatus(): Promise<any> {
+async function getWorkspaceStatus(): Promise<RpcResult> {
     var result = await pyCall('get_workspace_status');
     if (result && result.is_set && checkIsTauri()) {
-        var invoke = getTauriInvoke();
-        await invoke('set_workspace_path', { path: result.workspace_path });
+        await _requireTauriInvoke()('set_workspace_path', { path: result.workspace_path });
     }
     return result;
 }
@@ -202,17 +207,15 @@ async function addFiles(): Promise<string[]> {
     if (!checkIsTauri()) {
         throw new Error('必须在 Tauri 环境中运行');
     }
-    var invoke = getTauriInvoke();
-    var files = await invoke('open_file_dialog');
+    var files = await _requireTauriInvoke()('open_file_dialog');
     return files || [];
 }
 
-async function importFilesToWorkspace(): Promise<any> {
+async function importFilesToWorkspace(): Promise<RpcResult> {
     if (!checkIsTauri()) {
         throw new Error('必须在 Tauri 环境中运行');
     }
-    var invoke = getTauriInvoke();
-    var files = await invoke('open_file_dialog');
+    var files = await _requireTauriInvoke()('open_file_dialog');
     if (!files || files.length === 0) return { cancelled: true };
     return pyCall('import_files', { files: files });
 }
@@ -221,20 +224,18 @@ async function browseFolder(): Promise<string> {
     if (!checkIsTauri()) {
         throw new Error('必须在 Tauri 环境中运行');
     }
-    var invoke = getTauriInvoke();
-    var folder = await invoke('open_folder_dialog');
+    var folder = await _requireTauriInvoke()('open_folder_dialog');
     return folder || '';
 }
 
-async function openArchiveDialog(): Promise<any> {
+async function openArchiveDialog(): Promise<RpcResult> {
     if (!checkIsTauri()) {
         throw new Error('必须在 Tauri 环境中运行');
     }
-    var invoke = getTauriInvoke();
-    return await invoke('open_archive_dialog');
+    return await _requireTauriInvoke()('open_archive_dialog');
 }
 
-async function getFilePreview(path: string): Promise<any> {
+async function getFilePreview(path: string): Promise<RpcResult> {
     var raw = await pyCall('get_file_preview', { path: path });
     if (!raw || !raw.success) return raw;
 
@@ -264,7 +265,7 @@ async function getFilePreview(path: string): Promise<any> {
 // 独立窗口：直接调用 Tauri 窗口 API，不走 pyCall
 // ---------------------------------------------------------------------------
 
-async function openFileInNewWindow(path: string, name?: string): Promise<any> {
+async function openFileInNewWindow(path: string, name?: string): Promise<RpcResult> {
     if (checkIsTauri()) {
         var invoke = getTauriInvoke();
         if (invoke) {
@@ -287,13 +288,15 @@ async function openFileInNewWindow(path: string, name?: string): Promise<any> {
 interface ApiDef {
     name: string;
     method: string;
-    params?: (...args: any[]) => any;
+    params?: (...args: any[]) => Record<string, unknown>;
     write?: boolean;
 }
 
-function createApiFunction(def: ApiDef): (...args: any[]) => Promise<any> {
-    return async function(this: any) {
-        var params = def.params ? def.params.apply(null, arguments as any) : {};
+type GeneratedApiFn = (...args: any[]) => Promise<RpcResult>;
+
+function createApiFunction(def: ApiDef): GeneratedApiFn {
+    return async function(this: unknown, ...args: any[]) {
+        var params = def.params ? def.params.apply(null, args) : {};
         return pyCall(def.method, params, { noRetry: !!def.write });
     };
 }
@@ -304,13 +307,15 @@ var API_DEFS: ApiDef[] = [
     { name: 'getTopicTree', method: 'get_topic_tree' },
     { name: 'topicMeta', method: 'topic_meta', params: function(topic) { return { topic: topic }; } },
     { name: 'createTopic', method: 'create_topic', params: function(name, parent) { return { name: name, parent: parent || '' }; }, write: true },
-    { name: 'createNoteFromDraft', method: 'create_note_from_draft', params: function(title, topic, content, extra) { var out: any = { title: title, topic: topic || '', content: content || '' }; if (extra && typeof extra === 'object') { if (extra.archive_qa) out.archive_qa = true; if (Array.isArray(extra.qa_citations)) out.qa_citations = extra.qa_citations; } return out; }, write: true },
+    { name: 'createNoteFromDraft', method: 'create_note_from_draft', params: function(title, topic, content, extra) { var out: Record<string, unknown> = { title: title, topic: topic || '', content: content || '' }; if (extra && typeof extra === 'object') { if (extra.archive_qa) out.archive_qa = true; if (Array.isArray(extra.qa_citations)) out.qa_citations = extra.qa_citations; } return out; }, write: true },
     { name: 'getAllPending', method: 'get_all_pending' },
     { name: 'retryCascadeTopic', method: 'retry_cascade_topic', params: function(topic) { return { topic: topic }; }, write: true },
     { name: 'retryAllCascadeFailures', method: 'retry_all_cascade_failures', params: function() { return {}; }, write: true },
     { name: 'dismissCascadeFailure', method: 'dismiss_cascade_failure', params: function(topic) { return { topic: topic }; }, write: true },
     { name: 'retryConvertFile', method: 'retry_convert_file', params: function(file) { return { file: file }; }, write: true },
     { name: 'dismissConvertFailure', method: 'dismiss_convert_failure', params: function(file) { return { file: file }; }, write: true },
+    { name: 'retrySemanticMaterialize', method: 'retry_semantic_materialize', params: function(kind, id) { return { target_kind: kind || '', target_id: id || '' }; }, write: true },
+    { name: 'dismissSemanticMaterializeFailure', method: 'dismiss_semantic_materialize_failure', params: function(kind, id) { return { target_kind: kind || '', target_id: id || '' }; }, write: true },
     { name: 'getDashboardStatus', method: 'get_dashboard_status' },
     { name: 'resolveTopic', method: 'resolve_topic', params: function(filePath, topic) { return { file_path: filePath, topic: topic }; }, write: true },
     { name: 'keepNoteInTopic', method: 'keep_note_in_topic', params: function(filePath, currentTopic, suggestedTopic) { return { file_path: filePath, current_topic: currentTopic, suggested_topic: suggestedTopic }; }, write: true },
@@ -354,8 +359,8 @@ var API_DEFS: ApiDef[] = [
     { name: 'autoConvertPending', method: 'auto_convert_pending', params: function() { return {}; }, write: true },
     { name: 'refreshLog', method: 'refresh_log' },
     { name: 'onFileSelected', method: 'on_file_selected', params: function(path) { return { path: path }; } },
-    { name: 'saveFileContent', method: 'save_file_content', params: function(path, content, extra) { var out: any = { path: path, content: content }; if (extra && extra.frontmatter_patch) out.frontmatter_patch = extra.frontmatter_patch; return out; }, write: true },
-    { name: 'readFileRaw', method: 'read_file_raw', params: function(path) { return { path: path }; } },
+    { name: 'saveFileContent', method: 'save_file_content', params: function(path, content, extra) { var out: Record<string, unknown> = { path: path, content: content }; if (extra && extra.frontmatter_patch) out.frontmatter_patch = extra.frontmatter_patch; return out; }, write: true },
+    { name: 'readFileRaw', method: 'read_file_raw', params: function(path, workspace) { return workspace ? { path: path, workspace: workspace } : { path: path }; } },
     { name: 'importFilesDirect', method: 'import_files', params: function(files) { return { files: files }; }, write: true },
     { name: 'listWatchedFolders', method: 'list_watched_folders', params: function() { return {}; } },
     { name: 'addWatchedFolder', method: 'add_watched_folder', params: function(path, recursive) { return { path: path || '', recursive: !!recursive }; }, write: true },
@@ -409,12 +414,18 @@ var API_DEFS: ApiDef[] = [
 
     // ---- RAG ----
     { name: 'ragChat', method: 'rag_chat', params: function(question, topics, tags, currentFile, options) { var opts = options || {}; return { question: question, topics: topics || null, tags: tags || null, current_file: currentFile || null, history: opts.history || [], session_id: opts.sessionId || '', selection_lookup: !!opts.selectionLookup, selection_route: opts.selectionRoute || 'auto', selection_context: opts.selectionContext || '', force_retry: !!(opts.forceRetry || opts.force_retry) }; } },
-    { name: 'chatConversationList', method: 'chat_conversation_list', params: function(options) { var opts = options || {}; return { limit: opts.limit || 100, offset: opts.offset || 0 }; } },
+    { name: 'chatConversationList', method: 'chat_conversation_list', params: function(options) { var opts = options || {}; return { limit: opts.limit || 0, offset: opts.offset || 0 }; } },
     { name: 'chatConversationGet', method: 'chat_conversation_get', params: function(id, options) { var opts = options || {}; return { id: id, limit: opts.limit || 200, before_seq: opts.before_seq != null ? opts.before_seq : null }; } },
     { name: 'chatConversationRename', method: 'chat_conversation_rename', params: function(id, title) { return { id: id, title: title || '' }; }, write: true },
+    { name: 'chatConversationPin', method: 'chat_conversation_pin', params: function(id, pinned) { return { id: id || '', pinned: !!pinned }; }, write: true },
     { name: 'chatConversationDelete', method: 'chat_conversation_delete', params: function(id) { return { id: id || '' }; }, write: true },
     { name: 'chatMessageAppend', method: 'chat_message_append', params: function(message) { return message || {}; }, write: true },
-    { name: 'ragRebuildIndex', method: 'rag_rebuild_index', params: function() { return {}; }, write: true },
+    { name: 'answerFeedbackSubmit', method: 'answer_feedback_submit', params: function(traceId, rating, tags, suggestion, dimensions) { return { trace_id: traceId || '', rating: rating, tags: tags || [], suggestion: suggestion || '', dimensions: dimensions || {} }; }, write: true },
+    { name: 'answerFeedbackList', method: 'answer_feedback_list', params: function(traceId, limit) { return { trace_id: traceId || '', limit: limit || 200 }; } },
+    { name: 'answerRepairPropose', method: 'answer_repair_propose', params: function(options) { var opts = options || {}; return { min_support: opts.minSupport || 2, max_clusters: opts.maxClusters || 5, dry_run: !!opts.dryRun }; }, write: true },
+    { name: 'answerRepairList', method: 'answer_repair_list', params: function() { return {}; } },
+    { name: 'answerRepairDecide', method: 'answer_repair_decide', params: function(proposalId, status, note) { return { proposal_id: proposalId || '', status: status || '', note: note || '' }; }, write: true },
+    { name: 'ragRebuildIndex', method: 'rag_rebuild_index', params: function(options) { var opts = options || {}; return opts.workspace ? { workspace: opts.workspace } : {}; }, write: true },
     { name: 'ragIndexStatus', method: 'rag_index_status', params: function() { return {}; } },
     { name: 'runKbLint', method: 'run_kb_lint', params: function() { return {}; }, write: true },
     { name: 'getDuplicateReview', method: 'get_duplicate_review', params: function(filePath, relatedFile) { return { file_path: filePath, related_file: relatedFile }; } },
@@ -456,12 +467,12 @@ var API_DEFS: ApiDef[] = [
     { name: 'revealInFinder', method: 'reveal_in_finder', params: function(path) { return { path: path }; } }
 ];
 
-var generatedApi: Record<string, (...args: any[]) => Promise<any>> = {};
+var generatedApi: Record<string, GeneratedApiFn> = {};
 API_DEFS.forEach(function(def) {
     generatedApi[def.name] = createApiFunction(def);
 });
 
-var builtApi: Record<string, any> = {};
+var builtApi: Record<string, unknown> = {};
 Object.assign(builtApi, generatedApi, {
     invoke: pyCall,
 
@@ -479,7 +490,7 @@ Object.assign(builtApi, generatedApi, {
     // 独立窗口
     openFileInNewWindow: openFileInNewWindow
 });
-window.api = builtApi as WindowApi;
+window.api = builtApi as unknown as WindowApi;
 
 window.getTauriEventAPI = getTauriEventAPI;
 

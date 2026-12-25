@@ -654,15 +654,17 @@ async function _loadFileTreeOnce(force: boolean) {
         return;
     }
 
+    var treeData: WorkspaceTreeNode[] = [];
     try {
-        var treeData = await Promise.race([
+        var racedTree: WorkspaceTreeNode[] | unknown = await Promise.race([
             window.api.getWorkspaceTree(),
-            new Promise(function(_, reject) { setTimeout(function() { reject(new Error(window.t('tree.loadTimeout'))); }, FILE_TREE_LOAD_TIMEOUT_MS); })
+            new Promise<never>(function(_, reject) { setTimeout(function() { reject(new Error(window.t('tree.loadTimeout'))); }, FILE_TREE_LOAD_TIMEOUT_MS); })
         ]);
 
-        if (!Array.isArray(treeData)) {
-            throw new Error(window.t('tree.invalidFormat', { detail: _describeTreeLoadError(treeData) }));
+        if (!Array.isArray(racedTree)) {
+            throw new Error(window.t('tree.invalidFormat', { detail: _describeTreeLoadError(racedTree) }));
         }
+        treeData = racedTree as WorkspaceTreeNode[];
 
         var newFileSet = extractFileSet(treeData);
         var newSetStr = JSON.stringify(newFileSet);

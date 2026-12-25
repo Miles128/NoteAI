@@ -241,6 +241,7 @@ def test_inbox_link_dead_branches_removed_and_priority_exact() -> None:
         "ingest",
         "cascade_fail",
         "convert_fail",
+        "semantic_materialize_fail",
         "lint",
         "merge_candidate",
         "topic_merge_candidate",

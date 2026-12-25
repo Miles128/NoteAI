@@ -125,12 +125,6 @@
     --content-max-width: 760px;
 }
 
-body {
-    background: var(--bg);
-    height: 100vh;
-    overflow: hidden;
-}
-
 #app-scale-root {
     width: 100%;
     height: 100%;

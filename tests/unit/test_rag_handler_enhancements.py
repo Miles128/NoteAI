@@ -104,7 +104,7 @@ def test_answer_with_rag_pipeline_injects_anchors(tmp_path, monkeypatch):
 
     captured: dict = {}
 
-    def fake_retrieve(query, topics=None, tags=None, current_file=""):
+    def fake_retrieve(query, topics=None, tags=None, current_file="", **_kwargs):
         captured["query"] = query
         return {"results": [], "retrieval_debug": {}}
 

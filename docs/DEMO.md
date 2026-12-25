@@ -10,6 +10,9 @@
 uv run python scripts/demo_seed.py --workspace ~/NoteAI-Demo --reset --demo-config --activate
 ```
 
+`--pack <name>` 可选择演示数据集（默认 `tech`；pack 定义在 `scripts/demo_packs/`，可用
+`uv run python scripts/demo_seed.py --check-pack --pack <name>` 校验数据完整性）。
+
 它会自动完成：
 
 1. 生成 18 篇主题化演示笔记（大模型技术 / 知识工程 / 智能体架构，共 6 个二级主题）及 6 篇主题综述
@@ -59,7 +62,7 @@ bash scripts/build_macos_dmg.sh   # 可选：同时产出经 hdiutil verify 的 
 open "$(cargo metadata --format-version 1 --no-deps --manifest-path src-tauri/Cargo.toml | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')/release/bundle/macos/NoteAI.app"
 ```
 
-> 说明：当前打包是 ad-hoc 签名（资源封印完整、内置 sidecar 已通过隔离冒烟），本机直接 `open` 编译出的 `.app` 不带来自浏览器的隔离属性；若把 DMG 拷到别的 Mac 公网分发，未做 Developer ID 公证会被 Gatekeeper 拦截（见 `docs/PROPOSALS.md` 提案 H）。打包后 `.app` 内的会话历史与配置读写的是用户目录，与开发态共享同一应用数据目录，演示前注意确认当前工作区确实指向 `~/NoteAI-Demo`。
+> 说明：当前打包是 ad-hoc 签名（资源封印完整、内置 sidecar 已通过隔离冒烟），本机直接 `open` 编译出的 `.app` 不带来自浏览器的隔离属性；若把 DMG 拷到别的 Mac 公网分发，未做 Developer ID 公证会被 Gatekeeper 拦截（见 `documents/PRD.md` 打包与分发边界修订说明）。打包后 `.app` 内的会话历史与配置读写的是用户目录，与开发态共享同一应用数据目录，演示前注意确认当前工作区确实指向 `~/NoteAI-Demo`。
 
 1. **首页**：知识动态 / 一键周报（语义编译刚完成，最近变化有数据）。
 2. **语义工作台**：左侧栏「实体与概念」→ 切「实体 / 概念」→ 打开 `RAG`、`Transformer` 或 `知识图谱`，展示描述、来源位置、关联对象，点击来源跳回笔记。也可点「实体质量」看巡检结果（空态属于正常）。

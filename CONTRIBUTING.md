@@ -117,7 +117,7 @@ gh pr checks          # 确认 CI 各 job 状态
 ```
 
 - PR 检查单参考 `.github/PULL_REQUEST_TEMPLATE.md`。CI 包含 6 个 job：`rpc-contract`、`python-lint`、`python-typecheck`、`python-test`（含覆盖率门禁）、`frontend-lint`、`rust-check`，全部变绿后再请求合并。
-- 涉及产品行为变更（新入口、默认开关、权限策略变化）前，先在 `docs/PROPOSALS.md` 提出方案或与维护者对齐；确认采纳后同步更新 `documents/PRD.md`，保持 PRD、AGENTS 与代码一致。
+- 涉及产品行为变更（新入口、默认开关、权限策略变化）前，先与维护者对齐方案；确认采纳后同步更新 `documents/PRD.md`，保持 PRD、AGENTS 与代码一致。
 
 ## 报告问题
 

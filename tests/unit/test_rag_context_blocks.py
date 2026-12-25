@@ -57,7 +57,6 @@ def test_build_rag_context_blocks_classification_dedup_and_numbering() -> None:
         relation_items,
         path_items,
         topic_overview,
-        objects_v2=True,
     )
 
     ctx = blocks.context
@@ -79,26 +78,13 @@ def test_build_rag_context_blocks_classification_dedup_and_numbering() -> None:
     assert other_kinds == {"object", "relation", "vector"}
 
 
-def test_build_rag_context_blocks_v1_fallback_and_empty() -> None:
+def test_build_rag_context_blocks_empty() -> None:
     from sidecar.rag.chat_answer import build_rag_context_blocks
 
-    empty = build_rag_context_blocks([], [], [], [], [], objects_v2=True)
+    empty = build_rag_context_blocks([], [], [], [], [])
     assert empty.context == ""
     assert empty.citations == []
     assert empty.context_parts == []
-
-    v1 = build_rag_context_blocks(
-        [{"source_type": "vector", "file_path": "Notes/a.md", "file_name": "a.md", "content": "正文"}],
-        [{"content": "旧对象内容", "source_label": "旧对象"}],
-        [{"source_name": "A", "target_name": "B", "relation_type": "r"}],
-        [],
-        [],
-        objects_v2=False,
-    )
-    assert "【可引用原文】" in v1.context
-    assert "[1] 旧对象" in v1.context and "[2] a.md" in v1.context
-    assert "【结构化知识】" not in v1.context and "【关系证据】" not in v1.context
-    assert [c["index"] for c in v1.citations] == [1, 2]
 
 
 def test_answer_with_rag_is_thin_orchestrator() -> None:

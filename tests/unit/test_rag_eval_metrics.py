@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 
+import pytest
 from sidecar.rag.eval_metrics import (
     check_gates,
     citation_hit,
@@ -161,3 +162,135 @@ class TestCheckGates:
         gate = check_gates(_report([], recall=0.9), baseline=_report([], recall=0.9), min_recall=0.8)
         assert gate["ok"] is True
         assert gate["failures"] == []
+
+
+class TestExtendedGoldSchema:
+    def test_evidence_hit_and_unanswerable_are_handled(self):
+        results = [
+            {
+                "file_path": "Notes/a.md",
+                "content": "## 机制\n\n实际利率上行会压制黄金价格。",
+            }
+        ]
+
+        def retrieve(question: str):
+            return results
+
+        cases = [
+            {
+                "id": "F1",
+                "type": "fact",
+                "question": "实际利率与金价？",
+                "expected_paths": ["Notes/a.md"],
+                "evidence": [{"path": "Notes/a.md", "quote": "实际利率上行\n会压制黄金价格"}],
+            },
+            {
+                "id": "R1",
+                "type": "unanswerable",
+                "question": "2025Q3 回购金额？",
+                "expected_paths": [],
+                "expected_behavior": "refuse",
+            },
+        ]
+        report = evaluate_cases(cases, retrieve, k=5)
+        assert report["case_count"] == 2
+        assert report["scored_count"] == 1 and report["evidence_case_count"] == 1
+        assert report["recall_at_k"] == 1.0 and report["mrr"] == 1.0
+        assert report["evidence_hit_rate"] == 1.0
+        assert report["cases"][0]["evidence_hits"] == [True]
+        assert report["cases"][0]["evidence_first_rank"] == 1
+        assert report["cases"][1]["scored"] is False
+        assert report["per_type"]["fact"]["recall_at_k"] == 1.0
+        assert report["per_type"]["unanswerable"]["scored_count"] == 0
+
+    def test_evidence_quote_miss_marks_zero(self):
+        report = evaluate_cases(
+            [
+                {
+                    "question": "q",
+                    "expected_paths": ["Notes/a.md"],
+                    "type": "compare",
+                    "evidence": [{"path": "Notes/a.md", "quote": "不存在的原文"}],
+                }
+            ],
+            lambda _q: [{"file_path": "Notes/a.md", "content": "别的内容"}],
+            k=3,
+        )
+        assert report["evidence_hit_rate"] == 0.0
+        assert report["cases"][0]["evidence_first_rank"] is None
+        assert report["cases"][0]["hit"] is True
+
+    def test_loader_keeps_extended_fields_and_validates(self, tmp_path):
+        script = _load_script()
+        fixture = tmp_path / "gold.yaml"
+        fixture.write_text(
+            "cases:\n"
+            "  - id: G1\n"
+            "    type: multi_hop\n"
+            "    theme: chain\n"
+            "    question: 上游是谁？\n"
+            "    expected_paths: [Notes/a.md]\n"
+            "    key_points: [要点一, '  ', 要点二]\n"
+            "    evidence:\n"
+            "      - {path: Notes/a.md, heading: 上游, quote: 原文片段}\n"
+            "    expected_behavior: answer\n"
+            "    as_of: 2026-12-01\n"
+            "  - id: R1\n"
+            "    type: unanswerable\n"
+            "    question: 没有答案的问题？\n",
+            encoding="utf-8",
+        )
+        cases = script.load_fixture(fixture)
+        assert cases[0]["id"] == "G1" and cases[0]["type"] == "multi_hop"
+        assert cases[0]["key_points"] == ["要点一", "要点二"]
+        assert cases[0]["evidence"][0]["quote"] == "原文片段"
+        assert cases[0]["as_of"] == "2026-12-01"
+        assert cases[1]["expected_behavior"] == "refuse" and cases[1]["expected_paths"] == []
+
+        bad_type = tmp_path / "bad_type.yaml"
+        bad_type.write_text("cases:\n  - {question: q, expected_paths: [Notes/a.md], type: bogus}\n", encoding="utf-8")
+        with pytest.raises(SystemExit):
+            script.load_fixture(bad_type)
+
+        refuse_with_path = tmp_path / "bad_refuse.yaml"
+        refuse_with_path.write_text(
+            "cases:\n  - {question: q, expected_paths: [Notes/a.md], expected_behavior: refuse}\n", encoding="utf-8"
+        )
+        with pytest.raises(SystemExit):
+            script.load_fixture(refuse_with_path)
+
+        bad_evidence = tmp_path / "bad_evidence.yaml"
+        bad_evidence.write_text(
+            "cases:\n  - {question: q, expected_paths: [Notes/a.md], evidence: [{path: Notes/a.md}]}\n",
+            encoding="utf-8",
+        )
+        with pytest.raises(SystemExit):
+            script.load_fixture(bad_evidence)
+
+    def test_check_fixture_against_workspace_validates_quotes_and_paths(self, tmp_path):
+        script = _load_script()
+        workspace = tmp_path / "ws"
+        (workspace / "Notes").mkdir(parents=True)
+        (workspace / "Notes" / "a.md").write_text("---\ntitle: a\n---\n\n实际利率 上行会压制金价。\n", encoding="utf-8")
+        good = [
+            {
+                "id": "G1",
+                "question": "q",
+                "expected_paths": ["Notes/a.md"],
+                "evidence": [{"path": "Notes/a.md", "quote": "实际利率 上行会压制金价"}],
+            }
+        ]
+        assert script.check_fixture_against_workspace(good, workspace) == []
+
+        bad = [
+            {
+                "id": "G2",
+                "question": "q",
+                "expected_paths": ["Notes/missing.md"],
+                "evidence": [{"path": "Notes/a.md", "quote": "抄错的片段"}],
+            }
+        ]
+        problems = script.check_fixture_against_workspace(bad, workspace)
+        assert any("G2" in p and "quote" in p for p in problems)
+        assert any("Notes/missing.md" in p for p in problems)
+        assert not any("../" in p for p in problems)

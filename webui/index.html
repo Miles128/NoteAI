@@ -8,6 +8,9 @@
     <link rel="stylesheet" href="css/variables.css">
     <link rel="stylesheet" href="css/ai-gate.css">
     <link rel="stylesheet" href="css/layout.css">
+    <link rel="stylesheet" href="css/pending.css">
+    <link rel="stylesheet" href="css/home.css">
+    <link rel="stylesheet" href="css/settings.css">
     <link rel="stylesheet" href="css/components.css">
     <link rel="stylesheet" href="css/tree.css">
     <link rel="stylesheet" href="css/editor.css">
@@ -1359,8 +1362,25 @@
                                             <span class="switch-slider"></span>
                                         </span>
                                     </label>
+                                    <label class="settings-toggle-row">
+                                        <span class="settings-toggle-label" data-i18n="settings.answerCriticLabel"></span>
+                                        <span class="settings-toggle-desc" data-i18n="settings.answerCriticDesc"></span>
+                                        <span class="switch-container">
+                                            <input type="checkbox" id="settings-answer-critic-enabled" class="switch-input">
+                                            <span class="switch-slider"></span>
+                                        </span>
+                                    </label>
                                     <p class="settings-hint" style="margin-top:10px" data-i18n="settings.qaSemanticHint"></p>
                                     <p class="settings-hint" data-i18n="settings.qaMaintenanceHint"></p>
+                                </div>
+                                <div class="card" id="settings-rag-extra-workspaces-card">
+                                    <div class="card-title" data-i18n="settings.ragExtraWorkspacesTitle"></div>
+                                    <p class="settings-hint" data-i18n="settings.ragExtraWorkspacesHint"></p>
+                                    <div id="settings-rag-extra-workspaces-list" style="margin-top:10px;display:flex;flex-direction:column;gap:6px"></div>
+                                    <div class="btn-group" style="margin-top:10px">
+                                        <button type="button" class="btn btn-secondary" id="settings-rag-extra-workspaces-add" data-i18n="settings.ragExtraWorkspacesAdd"></button>
+                                    </div>
+                                    <p class="settings-hint" id="settings-rag-extra-workspaces-status" style="margin-top:6px"></p>
                                 </div>
                                 <div class="card" id="settings-user-profile-card">
                                     <div class="card-title" data-i18n="settings.profileTitle"></div>

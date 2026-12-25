@@ -15,36 +15,16 @@ declare global {
         [key: string]: any;
     }
 
-    interface WindowApi {
+    interface WindowApi extends RpcTypedApi {
         invoke(method: string, params?: Record<string, any>): Promise<any>;
-        getApiConfig(): Promise<ApiConfig>;
-        getUiConfig(): Promise<UiConfig>;
         getThemePreference(): Promise<string>;
-        saveApiConfig(config: Partial<ApiConfig>): Promise<any>;
-        saveUiConfig(config: Partial<UiConfig>): Promise<any>;
-        getUserProfile(): Promise<any>;
-        saveUserProfile(payload: { profile_md: string }): Promise<any>;
         saveThemePreference(theme: string): Promise<any>;
 
         // 工作区 / 主题 / 标签
-        getWorkspaceTree(): Promise<any>;
-        getTopicTree(): Promise<any>;
-        topicMeta(topic: string): Promise<any>;
-        createTopic(name: string, parent?: string): Promise<any>;
-        createNoteFromDraft(title: string, topic?: string, content?: string, extra?: { archive_qa?: boolean; qa_citations?: RagCitation[] }): Promise<any>;
-        getAllPending(): Promise<any>;
-        retryCascadeTopic(topic: string): Promise<any>;
         retryAllCascadeFailures(): Promise<any>;
-        dismissCascadeFailure(topic: string): Promise<any>;
-        retryConvertFile(file: string): Promise<any>;
-        dismissConvertFailure(file: string): Promise<any>;
         getDashboardStatus(): Promise<any>;
-        resolveTopic(filePath: string, topic: string): Promise<any>;
-        keepNoteInTopic(filePath: string, currentTopic: string, suggestedTopic: string): Promise<any>;
         applyTopicPlacementThreshold(): Promise<any>;
         mergeDuplicateTopics(): Promise<any>;
-        deleteTopic(topicName: string): Promise<any>;
-        moveFile(filePath: string, targetFolder: string): Promise<any>;
 
         // 书库 / 阅读器
         bookList(): Promise<any>;
@@ -75,8 +55,6 @@ declare global {
         autoConvertPending(): Promise<any>;
         refreshLog(): Promise<any>;
         onFileSelected(path: string): Promise<any>;
-        saveFileContent(path: string, content: string, extra?: { frontmatter_patch?: Record<string, any> }): Promise<any>;
-        readFileRaw(path: string): Promise<any>;
         importFilesDirect(files: string[]): Promise<any>;
         importTranscript(title: string, content: string, source: string): Promise<any>;
         listWatchedFolders(): Promise<any>;
@@ -93,14 +71,10 @@ declare global {
         getSemanticPath(options?: any): Promise<any>;
         getSemanticRelationTypes(): Promise<any>;
         listSemanticPendingRelations(options?: any): Promise<any>;
-        updateSemanticRelationStatus(relationId: string, status: string): Promise<any>;
         digestSemanticRelations(options?: { dry_run?: boolean; auto_confirm?: boolean }): Promise<any>;
         exportSemanticGraph(options: any): Promise<any>;
         confirmLink(fromPath: string, toPath: string): Promise<any>;
         rejectLink(fromPath: string, toPath: string): Promise<any>;
-        getSemanticWorkbench(options?: any): Promise<any>;
-        getSemanticDetail(kind: string, id: string): Promise<any>;
-        getNoteSemanticContext(path: string): Promise<any>;
         getSemanticObjectWikiPage(kind: string, id: string): Promise<any>;
         publishSemanticObjectWikiPage(kind: string, id: string): Promise<any>;
         getSemanticCompileStatus(): Promise<any>;
@@ -119,23 +93,19 @@ declare global {
         enqueueCrossKindSemanticMerges(): Promise<any>;
         resolveCrossKindMerges(dryRun?: boolean): Promise<any>;
         getSemanticEntityMergePreview(sourceId: string, targetId: string): Promise<any>;
-        mergeSemanticEntities(sourceId: string, targetId: string): Promise<any>;
         getSemanticTopicWikiPage(topic: string): Promise<any>;
         publishSemanticTopicWikiPage(topic: string): Promise<any>;
-        addSemanticEntityAlias(id: string, alias: string): Promise<any>;
         confirmAllLinks(): Promise<any>;
 
         // LLM 改写
-        llmRewriteStream(filePath: string): Promise<any>;
-        llmRewriteApply(filePath: string, rewrittenText: string): Promise<any>;
 
         // RAG
         ragChat(question: string, topics?: any, tags?: any, currentFile?: string, options?: any): Promise<any>;
-        chatConversationList(options?: any): Promise<any>;
-        chatConversationGet(id: string, options?: any): Promise<any>;
-        chatConversationRename(id: string, title: string): Promise<any>;
-        chatConversationDelete(id: string): Promise<any>;
-        chatMessageAppend(message: any): Promise<any>;
+        answerFeedbackSubmit(traceId: string, rating: number | string, tags?: string[], suggestion?: string, dimensions?: Record<string, number>): Promise<any>;
+        answerFeedbackList(traceId?: string, limit?: number): Promise<any>;
+        answerRepairPropose(options?: { minSupport?: number; maxClusters?: number; dryRun?: boolean }): Promise<any>;
+        answerRepairList(): Promise<any>;
+        answerRepairDecide(proposalId: string, status: string, note?: string): Promise<any>;
         ragRebuildIndex(options?: any): Promise<any>;
         ragIndexStatus(): Promise<any>;
         runKbLint(options?: any): Promise<any>;
@@ -162,16 +132,12 @@ declare global {
         needsWorkspaceRulesSetup(): Promise<any>;
         startIngest(options?: any): Promise<any>;
         cancelIngest(): Promise<any>;
-        retryIngest(options?: any): Promise<any>;
         getIngestStatus(): Promise<any>;
         checkIngestUpdates(options?: any): Promise<any>;
         ensureIngest(options?: any): Promise<any>;
         getJobs(options?: any): Promise<any>;
 
         // 搜索 / 文件操作
-        searchFiles(query: string, topic?: string, tag?: string): Promise<any>;
-        deleteFile(path: string): Promise<any>;
-        revealInFinder(path: string): Promise<any>;
 
         // 特殊 API（对话框 / 多步逻辑 / 分页预览）
         openWorkspace(): Promise<any>;
@@ -180,7 +146,6 @@ declare global {
         importFilesToWorkspace(): Promise<any>;
         browseFolder(): Promise<string>;
         openArchiveDialog(): Promise<any>;
-        getFilePreview(path: string): Promise<any>;
 
         // 独立窗口
         openFileInNewWindow(path: string, name?: string): Promise<any>;
@@ -261,12 +226,12 @@ declare global {
         loadApiConfig(): Promise<ApiConfig | null>;
         loadUiConfig(force?: boolean): Promise<UiConfig | null>;
         loadThemePreference(force?: boolean): Promise<string | null>;
-        saveApiConfig(config: Partial<ApiConfig>): Promise<any>;
-        saveUiConfig(config: Partial<UiConfig>): Promise<any>;
+        saveApiConfig(config: Partial<ApiConfig>): Promise<RpcResult>;
+        saveUiConfig(config: Partial<UiConfig>): Promise<RpcResult>;
         saveThemePreference(theme: string): Promise<void>;
         setWorkspacePath(path: string): void;
-        getUi(key?: string): any;
-        setUi(key: string, value: any): void;
+        getUi(key?: string): unknown;
+        setUi(key: string, value: unknown): void;
     }
 
     /** 会话内 UI 运行时状态（与 state.ts 的 _ui 初始形状一致）。
@@ -291,6 +256,9 @@ declare global {
     interface RagCitation {
         index: number | string;
         file_path?: string;
+        workspace?: string;
+        kb_name?: string;
+        external_workspace?: boolean;
         file_name?: string;
         source_label?: string;
         section_title?: string;
@@ -364,6 +332,7 @@ declare global {
         suggestions?: string[];
         citations?: RagCitation[];
         citation_quality?: RagCitationQuality;
+        trace_id?: string;
         message?: string;
         cooldown?: boolean;
         data?: RagRetrievalData & RagIndexEventPayload;
@@ -390,6 +359,7 @@ declare global {
         citations?: RagCitation[];
         citation_quality?: RagCitationQuality;
         suggestions?: string[];
+        trace_id?: string;
         compressed?: boolean;
     }
 
@@ -401,6 +371,7 @@ declare global {
         message_count: number;
         preview?: string;
         title_source?: string;
+        pinned?: boolean;
     }
 
     /** books/{book_id}/book.json 的目录条目 */
@@ -614,6 +585,8 @@ declare global {
         matches?: Array<{ left?: string; similarity?: number }>;
         message?: string;
         error?: string;
+        target_kind?: string;
+        target_id?: string;
         count?: number;
         reason?: string;
     }
@@ -638,6 +611,8 @@ declare global {
         topics: string[];
         suggestedTitle: string;
         suggestedName: string;
+        targetKind: string;
+        targetId: string;
         actionKind: string;
     }
 
@@ -917,11 +892,21 @@ declare global {
         sandbox_reason?: string;
     }
 
+    interface TauriInvokeFn {
+        (command: string, args?: Record<string, unknown>): Promise<any>;
+    }
+
+    interface TauriEventApi {
+        listen(event: string, handler: (event: { payload: any }) => void): Promise<() => void>;
+        emit?(event: string, payload?: unknown): Promise<unknown>;
+        [key: string]: unknown;
+    }
+
     interface Window {
         api: WindowApi;
         __TAURI__: any;
         __TAURI_INTERNALS__: any;
-        getTauriEventAPI: () => any;
+        getTauriEventAPI: () => TauriEventApi | null;
         Storage: StorageModule;
         state: StateModule;
         uiConfig: UiConfig | null;
@@ -1025,7 +1010,7 @@ declare global {
             init(): void;
             refreshList(): Promise<void>;
             onUserMessage(content: string): string;
-            onAssistantMessage(content: string, extras?: { citations?: RagCitation[]; citation_quality?: RagCitationQuality; suggestions?: string[] }): void;
+            onAssistantMessage(content: string, extras?: { citations?: RagCitation[]; citation_quality?: RagCitationQuality; suggestions?: string[]; trace_id?: string }): void;
             ensureConversationId(): string;
             getCurrentConversationId(): string | null;
             startNewConversation(): void;

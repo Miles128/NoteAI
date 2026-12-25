@@ -99,6 +99,9 @@ def limit_unique_sources(results: list, max_sources: int) -> list:
     seen: set[str] = set()
     for row in results:
         source = str(row.get("file_path") or row.get("id") or "").strip()
+        ws = str(row.get("workspace") or "").strip()
+        if ws and source:
+            source = f"{ws}::{source}"
         if source and source not in seen and len(seen) >= max_sources:
             continue
         if source:

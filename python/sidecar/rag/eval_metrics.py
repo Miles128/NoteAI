@@ -76,6 +76,84 @@ def citation_hit(cited_paths: Iterable, expected: Iterable) -> bool:
     return bool(wanted & _expected_set(cited_paths))
 
 
+def _compact_text(text) -> str:
+    """去掉全部空白，避免换行/空格差异让原文片段匹配失败。"""
+    return "".join(str(text or "").split())
+
+
+def evidence_anchor_hit(results: list[dict], anchor: dict) -> bool:
+    """证据锚点（file path + 原文片段）是否落在返回的 chunk 里。"""
+    if not isinstance(anchor, dict):
+        return False
+    path = normalize_path(anchor.get("path"))
+    quote = _compact_text(anchor.get("quote"))
+    if not path or not quote:
+        return False
+    for row in results or []:
+        if not isinstance(row, dict):
+            continue
+        if normalize_path(row.get("file_path")) != path:
+            continue
+        if quote in _compact_text(row.get("content")):
+            return True
+    return False
+
+
+def _evidence_case_stats(results: list[dict], anchors: list[dict]) -> dict:
+    hits: list[bool] = []
+    first_rank: int | None = None
+    for anchor in anchors or []:
+        hit = evidence_anchor_hit(results, anchor)
+        hits.append(hit)
+        if hit and first_rank is None:
+            path = normalize_path(anchor.get("path")) if isinstance(anchor, dict) else ""
+            for index, row in enumerate(results or [], 1):
+                if not isinstance(row, dict) or normalize_path(row.get("file_path")) != path:
+                    continue
+                if _compact_text(anchor.get("quote")) in _compact_text(row.get("content")):
+                    first_rank = index
+                    break
+    return {
+        "evidence_hits": hits,
+        "evidence_hit_rate": round(sum(hits) / len(hits), 4) if hits else 0.0,
+        "evidence_first_rank": first_rank,
+    }
+
+
+def _mean(values: list[float]) -> float:
+    return round(sum(values) / len(values), 4) if values else 0.0
+
+
+def _per_type_summary(rows: list[dict]) -> dict:
+    summary: dict[str, dict] = {}
+    for row in rows:
+        group = summary.setdefault(
+            str(row.get("type") or "unspecified"),
+            {"count": 0, "scored_count": 0, "evidence_case_count": 0, "_recall": [], "_rr": [], "_hit": [], "_ev": []},
+        )
+        group["count"] += 1
+        if row.get("scored"):
+            group["scored_count"] += 1
+            group["_recall"].append(float(row["recall_at_k"]))
+            group["_rr"].append(float(row["reciprocal_rank"]))
+            group["_hit"].append(1.0 if row["hit"] else 0.0)
+        if row.get("evidence_case"):
+            group["evidence_case_count"] += 1
+            group["_ev"].append(float(row["evidence_hit_rate"]))
+    result: dict[str, dict] = {}
+    for name, group in summary.items():
+        result[name] = {
+            "count": group["count"],
+            "scored_count": group["scored_count"],
+            "evidence_case_count": group["evidence_case_count"],
+            "recall_at_k": _mean(group["_recall"]),
+            "mrr": _mean(group["_rr"]),
+            "hit_rate": _mean(group["_hit"]),
+            "evidence_hit_rate": _mean(group["_ev"]),
+        }
+    return dict(sorted(result.items()))
+
+
 def evaluate_cases(
     cases: list[dict],
     retrieve_fn: Callable[[str], object],
@@ -86,6 +164,12 @@ def evaluate_cases(
 
     ``retrieve_fn`` 接收问题文本，返回检索结果列表，或
     ``{"results": [...]}`` 形式的结果字典。
+
+    扩展字段（均可缺省，缺省时行为与原版一致）：
+    - ``type``：题型分组，用于 ``per_type``；
+    - ``evidence``：``[{path, quote}]`` 段落锚点，命中要求 ``quote`` 是返回
+      chunk 的 ``content`` 子串（去空白后比较）；
+    - 无 ``expected_paths`` 的拒答/无答案题不计入 recall/mrr/hit 分母。
     """
     rows: list[dict] = []
     for case in cases or []:
@@ -96,26 +180,41 @@ def evaluate_cases(
         raw = retrieve_fn(question)
         results = cast(list, raw.get("results") if isinstance(raw, dict) else raw) or []
         ranked = ranked_paths(results)
-        rank = first_relevant_rank(ranked, expected)
+        anchors = [a for a in (case.get("evidence") or []) if isinstance(a, dict)]
+        evidence_stats = _evidence_case_stats(results, anchors)
+        scored = bool(_expected_set(expected))
+        rank = first_relevant_rank(ranked, expected) if scored else None
         rows.append(
             {
+                "id": str(case.get("id") or ""),
                 "question": question,
+                "type": str(case.get("type") or "unspecified"),
+                "expected_behavior": str(case.get("expected_behavior") or ""),
                 "expected_paths": list(expected),
                 "ranked_paths": ranked[: max(k, 5)],
-                "recall_at_k": round(recall_at_k(ranked, expected, k), 4),
+                "scored": scored,
+                "recall_at_k": round(recall_at_k(ranked, expected, k), 4) if scored else 0.0,
                 "first_relevant_rank": rank,
-                "reciprocal_rank": round(reciprocal_rank(ranked, expected), 4),
+                "reciprocal_rank": round(reciprocal_rank(ranked, expected), 4) if scored else 0.0,
                 "hit": rank is not None,
+                "evidence_case": bool(anchors),
+                **evidence_stats,
             }
         )
 
     total = len(rows)
+    scored_rows = [r for r in rows if r["scored"]]
+    evidence_rows = [r for r in rows if r["evidence_case"]]
     return {
         "k": k,
         "case_count": total,
-        "recall_at_k": round(sum(r["recall_at_k"] for r in rows) / total, 4) if total else 0.0,
-        "mrr": round(sum(r["reciprocal_rank"] for r in rows) / total, 4) if total else 0.0,
-        "hit_rate": round(sum(1 for r in rows if r["hit"]) / total, 4) if total else 0.0,
+        "scored_count": len(scored_rows),
+        "evidence_case_count": len(evidence_rows),
+        "recall_at_k": _mean([float(r["recall_at_k"]) for r in scored_rows]),
+        "mrr": _mean([float(r["reciprocal_rank"]) for r in scored_rows]),
+        "hit_rate": _mean([1.0 if r["hit"] else 0.0 for r in scored_rows]),
+        "evidence_hit_rate": _mean([float(r["evidence_hit_rate"]) for r in evidence_rows]),
+        "per_type": _per_type_summary(rows),
         "cases": rows,
     }
 

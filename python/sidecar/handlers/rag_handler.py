@@ -25,8 +25,18 @@ from sidecar.rag.chat_support import (
     _strip_suggestions_sentinel,
     _template_suggestions,
 )
-from sidecar.rpc_schemas import RagChatParams
+from sidecar.rpc_schemas import (
+    ChatConversationGetParams,
+    ChatConversationIdParams,
+    ChatConversationListParams,
+    ChatConversationPinParams,
+    ChatConversationRenameParams,
+    ChatMessageAppendParams,
+    RagChatParams,
+    SaveUserProfileParams,
+)
 from utils.atomic_write import atomic_write_text
+from utils.error_handler import log_exception
 from utils.logger import logger
 
 
@@ -80,7 +90,15 @@ class RagHandler(BaseHandler):
 
         from sidecar.rag.retriever import rebuild_index
 
-        workspace = params.get("workspace", config.workspace_path)
+        requested_workspace = str(params.get("workspace") or "").strip()
+        if requested_workspace:
+            from sidecar.rag.knowledge_scope import resolve_allowed_workspace
+
+            workspace = resolve_allowed_workspace(requested_workspace)
+            if not workspace:
+                return {"success": False, "message": "工作区不在允许的知识库列表中"}
+        else:
+            workspace = config.workspace_path
 
         if not self._rag_build_lock.acquire(blocking=False):
             return {"success": False, "message": "索引构建正在进行中"}
@@ -435,6 +453,41 @@ class RagHandler(BaseHandler):
             }
         )
 
+    def _record_answer_trace(
+        self,
+        *,
+        question: str,
+        answer: str,
+        raw_answer: str,
+        citations: list,
+        suggestions: list[str] | None,
+        trace_ctx: dict,
+    ) -> str | None:
+        try:
+            workspace = self.config.workspace_path
+            if not workspace:
+                return None
+            from sidecar.rag.answer_trace import record_answer_trace
+
+            trace = record_answer_trace(
+                workspace,
+                question=question,
+                answer=answer,
+                raw_answer=raw_answer,
+                citations=citations,
+                suggestions=suggestions,
+                question_shape=str(trace_ctx.get("question_shape") or ""),
+                intent=str(trace_ctx.get("intent") or ""),
+                retrieval_debug=trace_ctx.get("retrieval_debug"),
+                context_text=str(trace_ctx.get("context_text") or ""),
+                critic_applied=bool(trace_ctx.get("critic_applied")),
+                model=str(getattr(self.config, "model_name", "") or ""),
+            )
+            return str(trace.get("trace_id") or "") if isinstance(trace, dict) else None
+        except Exception as e:
+            log_exception("[rag] answer trace hook failed", e, level="warning", logger=logger)
+            return None
+
     def _finish_chat(
         self,
         question: str,
@@ -443,6 +496,8 @@ class RagHandler(BaseHandler):
         *,
         answer_prefix: str = "",
         suggestions: list[str] | None = None,
+        trace_ctx: dict | None = None,
+        raw_answer: str | None = None,
     ) -> dict:
         if suggestions is None:
             display_answer, parsed_suggestions = RagHandler._strip_suggestions_sentinel(answer)
@@ -459,6 +514,20 @@ class RagHandler(BaseHandler):
         full_answer = f"{answer_prefix}{display_answer}" if answer_prefix else display_answer
         RagHandler._clear_error_reset()
 
+        trace_id = ""
+        if trace_ctx is not None:
+            trace_id = (
+                self._record_answer_trace(
+                    question=question,
+                    answer=full_answer,
+                    raw_answer=raw_answer if raw_answer is not None else answer,
+                    citations=citations or [],
+                    suggestions=suggestions,
+                    trace_ctx=trace_ctx,
+                )
+                or ""
+            )
+
         self._send_response(
             {
                 "id": "event",
@@ -468,10 +537,11 @@ class RagHandler(BaseHandler):
                     "suggestions": suggestions,
                     "citations": citations or [],
                     "citation_quality": self._citation_quality(citations),
+                    "trace_id": trace_id,
                 },
             }
         )
-        return {"success": True, "answer": full_answer, "suggestions": suggestions}
+        return {"success": True, "answer": full_answer, "suggestions": suggestions, "trace_id": trace_id}
 
     def _answer_without_retrieval(
         self,
@@ -517,6 +587,14 @@ class RagHandler(BaseHandler):
         from sidecar import chat_store
 
         return chat_store.rename_conversation(workspace, params)
+
+    def _chat_conversation_pin(self, params):
+        workspace, err = self._require_workspace()
+        if err:
+            return err
+        from sidecar import chat_store
+
+        return chat_store.set_conversation_pinned(workspace, params)
 
     def _chat_conversation_delete(self, params):
         workspace, err = self._require_workspace()
@@ -618,14 +696,85 @@ class RagHandler(BaseHandler):
         except Exception as e:
             return {"success": False, "message": str(e)}
 
+    def _answer_feedback_submit(self, params):
+        workspace, err = self._require_workspace()
+        if err:
+            return err
+        from sidecar.rag.answer_feedback import submit_feedback
+
+        return submit_feedback(workspace, params)
+
+    def _answer_feedback_list(self, params):
+        workspace, err = self._require_workspace()
+        if err:
+            return err
+        from sidecar.rag.answer_feedback import list_feedback
+
+        return list_feedback(
+            workspace,
+            trace_id=str(params.get("trace_id") or ""),
+            limit=int(params.get("limit") or 200),
+        )
+
+    def _answer_repair_propose(self, params):
+        workspace, err = self._require_workspace()
+        if err:
+            return err
+        from sidecar.rag.answer_repair import run_repair_proposals
+
+        try:
+            min_support = max(1, int(params.get("min_support") or 2))
+            max_clusters = max(1, min(int(params.get("max_clusters") or 5), 20))
+        except (TypeError, ValueError):
+            return {"success": False, "message": "参数无效"}
+        dry_run = bool(params.get("dry_run"))
+        result = run_repair_proposals(
+            workspace,
+            min_support=min_support,
+            max_clusters=max_clusters,
+            dry_run=dry_run,
+        )
+        return {"success": not result["errors"], "message": "; ".join(result["errors"]), "dry_run": dry_run, **result}
+
+    def _answer_repair_list(self, params):
+        workspace, err = self._require_workspace()
+        if err:
+            return err
+        from sidecar.rag.answer_repair import list_proposals
+
+        return {"success": True, "proposals": list_proposals(workspace)}
+
+    def _answer_repair_decide(self, params):
+        workspace, err = self._require_workspace()
+        if err:
+            return err
+        from sidecar.rag.answer_repair import update_proposal_status
+
+        return update_proposal_status(
+            workspace,
+            str(params.get("proposal_id") or ""),
+            str(params.get("status") or ""),
+            str(params.get("note") or ""),
+        )
+
     def register_routes(self, router):
         router.register("rag_rebuild_index", self._rag_rebuild_index)
         router.register("rag_chat", self._rag_chat, params_model=RagChatParams)
         router.register("rag_index_status", self._rag_index_status)
-        router.register("chat_conversation_list", self._chat_conversation_list)
-        router.register("chat_conversation_get", self._chat_conversation_get)
-        router.register("chat_conversation_rename", self._chat_conversation_rename)
-        router.register("chat_conversation_delete", self._chat_conversation_delete)
-        router.register("chat_message_append", self._chat_message_append)
+        router.register("answer_feedback_submit", self._answer_feedback_submit)
+        router.register("answer_feedback_list", self._answer_feedback_list)
+        router.register("answer_repair_propose", self._answer_repair_propose, slow=True)
+        router.register("answer_repair_list", self._answer_repair_list)
+        router.register("answer_repair_decide", self._answer_repair_decide)
+        router.register("chat_conversation_list", self._chat_conversation_list, params_model=ChatConversationListParams)
+        router.register("chat_conversation_get", self._chat_conversation_get, params_model=ChatConversationGetParams)
+        router.register(
+            "chat_conversation_rename", self._chat_conversation_rename, params_model=ChatConversationRenameParams
+        )
+        router.register("chat_conversation_pin", self._chat_conversation_pin, params_model=ChatConversationPinParams)
+        router.register(
+            "chat_conversation_delete", self._chat_conversation_delete, params_model=ChatConversationIdParams
+        )
+        router.register("chat_message_append", self._chat_message_append, params_model=ChatMessageAppendParams)
         router.register("get_user_profile", self._get_user_profile)
-        router.register("save_user_profile", self._save_user_profile)
+        router.register("save_user_profile", self._save_user_profile, params_model=SaveUserProfileParams)

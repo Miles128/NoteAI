@@ -148,6 +148,8 @@ function renderPendingList(items: PendingViewItem[], listEl: HTMLElement) {
             html += renderPendingInfoItem(item, idx, 'cascade');
         } else if (item.type === 'convert_fail') {
             html += renderPendingInfoItem(item, idx, 'convert');
+        } else if (item.type === 'semantic_materialize_fail') {
+            html += renderPendingInfoItem(item, idx, 'semantic_materialize');
         } else if (item.type === 'ingest') {
             html += renderPendingInfoItem(item, idx, 'ingest');
         } else if (item.type === 'merge_candidate') {
@@ -166,7 +168,8 @@ function renderPendingSummary(summary: Record<string, number>) {
     if (!el) return;
     var rows: Array<[string, string]> = [
         ['ingest', 'pending.typeIngest'], ['cascade_fail', 'pending.typeCascade'],
-        ['convert_fail', 'pending.typeConvert'], ['topic', 'pending.typeTopic'],
+        ['convert_fail', 'pending.typeConvert'], ['semantic_materialize_fail', 'pending.typeSemanticMaterialize'],
+        ['topic', 'pending.typeTopic'],
         ['lint', 'pending.typeLint'],
         ['merge_candidate', 'pending.typeMergeCandidate'],
         ['topic_merge_candidate', 'pending.typeTopicMergeCandidate'],
@@ -205,7 +208,7 @@ function renderPendingTopicItem(item: PendingViewItem, idx: number) {
 }
 
 function renderPendingInfoItem(item: PendingViewItem, idx: number, kind: string) {
-    var labelKey = kind === 'lint' ? 'pending.typeLint' : (kind === 'cascade' ? 'pending.typeCascade' : (kind === 'ingest' ? 'pending.typeIngest' : (kind === 'merge_candidate' ? 'pending.typeMergeCandidate' : (kind === 'topic_merge_candidate' ? 'pending.typeTopicMergeCandidate' : (kind === 'entity_quality' ? 'pending.typeEntityQuality' : 'pending.typeConvert')))));
+    var labelKey = kind === 'lint' ? 'pending.typeLint' : (kind === 'cascade' ? 'pending.typeCascade' : (kind === 'ingest' ? 'pending.typeIngest' : (kind === 'merge_candidate' ? 'pending.typeMergeCandidate' : (kind === 'topic_merge_candidate' ? 'pending.typeTopicMergeCandidate' : (kind === 'entity_quality' ? 'pending.typeEntityQuality' : (kind === 'semantic_materialize' ? 'pending.typeSemanticMaterialize' : 'pending.typeConvert'))))));
     var title = item.message || item.topic || item.file || item.file_path || item.error || '';
     var detail = item.file_path || item.file || item.topic || item.error || '';
     if (kind === 'merge_candidate') {
@@ -219,7 +222,11 @@ function renderPendingInfoItem(item: PendingViewItem, idx: number, kind: string)
     }
     if (kind === 'cascade' && item.error) detail = item.error;
     if (kind === 'convert' && item.error) detail = (item.file || '') + (item.file && item.error ? ' · ' : '') + item.error;
-    var html = '<div class="pending-item pending-item-info" data-pending-idx="' + idx + '" data-topic="' + encodeURIComponent(item.topic || '') + '" data-topics="' + encodeURIComponent(JSON.stringify(item.topics || [])) + '" data-current-topic="' + encodeURIComponent(item.current_topic || '') + '" data-file="' + encodeURIComponent(item.file || item.file_path || '') + '" data-files="' + encodeURIComponent(JSON.stringify(item.files || [])) + '" data-related-file="' + encodeURIComponent(item.related_file || '') + '" data-suggested-title="' + encodeURIComponent(item.suggested_title || '') + '" data-suggested-name="' + encodeURIComponent(item.suggested_name || '') + '" data-action-kind="' + window.escapeAttr(item.action || '') + '">';
+    if (kind === 'semantic_materialize') {
+        var targetLabel = [item.target_kind || '', item.target_id || ''].filter(Boolean).join(' · ');
+        detail = targetLabel + (targetLabel && item.error ? ' · ' : '') + (item.error || '');
+    }
+    var html = '<div class="pending-item pending-item-info" data-pending-idx="' + idx + '" data-target-kind="' + encodeURIComponent(item.target_kind || '') + '" data-target-id="' + encodeURIComponent(item.target_id || '') + '" data-topic="' + encodeURIComponent(item.topic || '') + '" data-topics="' + encodeURIComponent(JSON.stringify(item.topics || [])) + '" data-current-topic="' + encodeURIComponent(item.current_topic || '') + '" data-file="' + encodeURIComponent(item.file || item.file_path || '') + '" data-files="' + encodeURIComponent(JSON.stringify(item.files || [])) + '" data-related-file="' + encodeURIComponent(item.related_file || '') + '" data-suggested-title="' + encodeURIComponent(item.suggested_title || '') + '" data-suggested-name="' + encodeURIComponent(item.suggested_name || '') + '" data-action-kind="' + window.escapeAttr(item.action || '') + '">';
     html += '<span class="pending-item-type type-' + kind + '">' + window.t(labelKey) + '</span>';
     html += '<div class="pending-item-title">' + window.escapeHtml(title || window.t('pending.itemNeedsReview')) + '</div>';
     if (item.suggestion) {
@@ -241,7 +248,7 @@ function renderPendingInfoItem(item: PendingViewItem, idx: number, kind: string)
             html += '</div>';
         }
     }
-    if (item.action === 'retry_cascade' || item.action === 'retry_convert' || item.action === 'retry_ingest' || item.action === 'refresh_survey') {
+    if (item.action === 'retry_cascade' || item.action === 'retry_convert' || item.action === 'retry_ingest' || item.action === 'refresh_survey' || item.action === 'retry_semantic_materialize') {
         var retryLabel = item.action === 'refresh_survey' ? window.t('pending.rewriteSurvey') : window.t('pending.retryItem');
         var aiAttr = (item.action === 'retry_cascade' || item.action === 'refresh_survey') ? ' data-ai-feature="compile"' : '';
         html += '<div class="pending-item-actions"><button data-action="retry-item"' + aiAttr + '>' + retryLabel + '</button>';
@@ -286,6 +293,8 @@ function _findPendingItem(el: Element): PendingItemInfo | null {
         topics: JSON.parse(decodeURIComponent(item.getAttribute('data-topics') || '%5B%5D')),
         suggestedTitle: decodeURIComponent(item.getAttribute('data-suggested-title') || ''),
         suggestedName: decodeURIComponent(item.getAttribute('data-suggested-name') || ''),
+        targetKind: decodeURIComponent(item.getAttribute('data-target-kind') || ''),
+        targetId: decodeURIComponent(item.getAttribute('data-target-id') || ''),
         actionKind: item.getAttribute('data-action-kind') || ''
     };
 }
@@ -461,6 +470,7 @@ function retryPendingItem(info: PendingItemInfo) {
     var request: Promise<{ success?: boolean; message?: string }>;
     if (info.actionKind === 'retry_cascade' || info.actionKind === 'refresh_survey') request = window.api.retryCascadeTopic(info.topic);
     else if (info.actionKind === 'retry_convert') request = window.api.retryConvertFile(info.filePath);
+    else if (info.actionKind === 'retry_semantic_materialize') request = window.api.retrySemanticMaterialize(info.targetKind, info.targetId);
     else if (info.actionKind === 'retry_ingest') request = window.api.retryIngest({ mode: 'full' });
     else return;
     window.updateStatus(window.t('pending.retryStarted'));
@@ -480,6 +490,7 @@ function dismissPendingItem(info: PendingItemInfo) {
     var request: Promise<{ success?: boolean; message?: string }>;
     if (info.actionKind === 'retry_cascade') request = window.api.dismissCascadeFailure(info.topic);
     else if (info.actionKind === 'retry_convert') request = window.api.dismissConvertFailure(info.filePath);
+    else if (info.actionKind === 'retry_semantic_materialize') request = window.api.dismissSemanticMaterializeFailure(info.targetKind, info.targetId);
     else return;
     request.then(function() { loadPendingItems(); refreshPendingBtnState(); }).catch(function() { loadPendingItems(); });
 }
@@ -530,7 +541,7 @@ function updatePendingCount() {
 function refreshPendingBtnState() {
     if (!window.api || !window.api.getAllPending) return;
     window.api.getAllPending().then(function(result) {
-        var count = (result && result.count) ? result.count : 0;
+        var count = (result && typeof result.count === 'number') ? result.count : 0;
         var btn = document.getElementById('titlebar-pending-btn');
         if (btn) {
             var badge = btn.querySelector('.pending-badge');
@@ -538,7 +549,7 @@ function refreshPendingBtnState() {
                 btn.classList.add('has-pending');
                 btn.title = window.t('pending.todoBadge', { count: count });
                 if (badge) {
-                    badge.textContent = count > 99 ? '99+' : count;
+                    badge.textContent = count > 99 ? '99+' : String(count);
                     (badge as HTMLElement).style.display = '';
                 }
             } else {

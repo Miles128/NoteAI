@@ -20,7 +20,27 @@ sys.path.insert(0, str(ROOT / "python"))
 
 from config import config  # noqa: E402
 from config.workspace_state import workspace_manager  # noqa: E402
-from scripts.demo_seed import DEMO_QUESTIONS  # noqa: E402
+
+
+def _load_marker(workspace: Path) -> dict[str, Any]:
+    marker_path = workspace / ".noteai" / "demo_workspace.json"
+    try:
+        data = json.loads(marker_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _load_demo_questions(workspace: Path) -> list[dict[str, Any]]:
+    """优先读 demo 标记里的推荐问题（跟随 pack），缺失时回退到默认 pack。"""
+    questions = _load_marker(workspace).get("questions")
+    if isinstance(questions, list):
+        usable = [item for item in questions if isinstance(item, dict) and str(item.get("question") or "").strip()]
+        if usable:
+            return usable
+    from scripts.demo_seed import DEMO_QUESTIONS
+
+    return list(DEMO_QUESTIONS)
 
 
 @dataclass
@@ -59,6 +79,9 @@ def _check_workspace(workspace: Path, report: VerifyReport) -> bool:
             report.fail("工作区目录", f"缺少 {folder}/")
             return False
     report.ok("工作区目录", str(workspace))
+    pack_name = str(_load_marker(workspace).get("pack") or "")
+    if pack_name:
+        report.ok("演示 pack", pack_name)
 
     from sidecar.schema_manager import needs_schema_setup
     from sidecar.workspace_rules import needs_workspace_rules_setup
@@ -153,7 +176,13 @@ def _max_path_depth(edges: list[dict[str, Any]]) -> int:
     return max_depth
 
 
-def _check_semantic(workspace: Path, report: VerifyReport) -> None:
+def _check_semantic(
+    workspace: Path,
+    report: VerifyReport,
+    *,
+    min_objects: int = 10,
+    min_relations: int = 8,
+) -> None:
     from sidecar.semantic.extractor import PROMPT_VERSION
     from sidecar.semantic.graph_data import get_semantic_graph_data
     from sidecar.semantic.store import SemanticStore
@@ -211,12 +240,12 @@ def _check_semantic(workspace: Path, report: VerifyReport) -> None:
     else:
         report.ok("语义库-提示词版本", f"v{prompt_version}")
 
-    if entity_count + concept_count < 10:
-        report.fail("语义库-对象", f"实体 {entity_count} / 概念 {concept_count}，对象过少")
+    if entity_count + concept_count < int(min_objects):
+        report.fail("语义库-对象", f"实体 {entity_count} / 概念 {concept_count}，对象过少（下限 {min_objects}）")
     else:
         report.ok("语义库-对象", f"实体 {entity_count}，概念 {concept_count}")
-    if relation_total < 8:
-        report.fail("语义库-关系", f"类型化关系仅 {relation_total} 条，图谱会过于稀疏")
+    if relation_total < int(min_relations):
+        report.fail("语义库-关系", f"类型化关系仅 {relation_total} 条，图谱会过于稀疏（下限 {min_relations}）")
     else:
         report.ok(
             "语义库-关系",
@@ -294,7 +323,8 @@ def _check_retrieval(workspace: Path, report: VerifyReport, *, all_questions: bo
 
     config.workspace_path = str(workspace)
     degrade_stats.reset()
-    questions = DEMO_QUESTIONS if all_questions else DEMO_QUESTIONS[:1]
+    demo_questions = _load_demo_questions(workspace)
+    questions = demo_questions if all_questions else demo_questions[:1]
     for item in questions:
         question = str(item["question"]).strip()
         try:
@@ -328,6 +358,8 @@ def verify_workspace(
     skip_models: bool = False,
     skip_retrieval: bool = False,
     all_questions: bool = False,
+    min_objects: int = 10,
+    min_relations: int = 8,
 ) -> VerifyReport:
     workspace_path = Path(workspace).expanduser().resolve()
     config.workspace_path = str(workspace_path)
@@ -336,7 +368,7 @@ def verify_workspace(
         return report
     _check_config(report)
     _check_rag_index(workspace_path, report)
-    _check_semantic(workspace_path, report)
+    _check_semantic(workspace_path, report, min_objects=min_objects, min_relations=min_relations)
     if not skip_models:
         _check_models(report)
     if not skip_retrieval:
@@ -358,6 +390,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--skip-models", action="store_true", help="跳过本地模型加载与检索")
     parser.add_argument("--skip-retrieval", action="store_true", help="跳过端到端检索")
     parser.add_argument("--all-questions", action="store_true", help="遍历全部演示问题做检索")
+    parser.add_argument("--min-objects", type=int, default=10, help="语义库实体+概念数量下限（默认 10）")
+    parser.add_argument("--min-relations", type=int, default=8, help="语义库类型化关系数量下限（默认 8）")
     args = parser.parse_args(argv)
 
     workspace = args.workspace or _default_workspace()
@@ -370,6 +404,8 @@ def main(argv: list[str] | None = None) -> int:
         skip_models=args.skip_models,
         skip_retrieval=args.skip_retrieval,
         all_questions=args.all_questions,
+        min_objects=args.min_objects,
+        min_relations=args.min_relations,
     )
     for level, name, detail in report.checks:
         suffix = f"：{detail}" if detail else ""

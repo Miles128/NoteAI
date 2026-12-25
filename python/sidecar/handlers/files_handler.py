@@ -7,7 +7,12 @@ from pathlib import Path
 
 from config.settings import ABSTRACT_FOLDER, NOTES_FOLDER, RAW_FOLDER
 from sidecar.handlers.base import BaseHandler
-from sidecar.rpc_schemas import MoveFileParams, SaveFileContentParams
+from sidecar.rpc_schemas import (
+    CreateNoteFromDraftParams,
+    FilePathParams,
+    MoveFileParams,
+    SaveFileContentParams,
+)
 from utils.atomic_write import atomic_write_text
 from utils.logger import logger
 from utils.topic.assigner import sync_wiki_with_files
@@ -189,7 +194,17 @@ class FilesHandler(BaseHandler):
 
     def _read_file_raw(self, params):
         path = params.get("path", "")
-        full_path = self._resolve_path(path)
+        workspace_override = str(params.get("workspace") or "").strip()
+        if workspace_override:
+            from sidecar.paths import resolve_path_in_workspace
+            from sidecar.rag.knowledge_scope import resolve_allowed_workspace
+
+            allowed = resolve_allowed_workspace(workspace_override)
+            if not allowed:
+                return {"success": False, "message": "知识库未授权"}
+            full_path = resolve_path_in_workspace(allowed, path)
+        else:
+            full_path = self._resolve_path(path)
         if not full_path:
             return {"success": False, "message": "路径无效"}
         try:
@@ -459,11 +474,11 @@ class FilesHandler(BaseHandler):
         }
 
     def register_routes(self, router):
-        router.register("get_file_preview", self._get_file_preview)
+        router.register("get_file_preview", self._get_file_preview, params_model=FilePathParams)
         router.register("read_preview_raw_slice", self._read_preview_raw_slice)
         router.register("save_file_content", self._save_file_content, params_model=SaveFileContentParams)
-        router.register("create_note_from_draft", self._create_note_from_draft)
-        router.register("read_file_raw", self._read_file_raw)
-        router.register("reveal_in_finder", self._reveal_in_finder)
-        router.register("delete_file", self._delete_file)
+        router.register("create_note_from_draft", self._create_note_from_draft, params_model=CreateNoteFromDraftParams)
+        router.register("read_file_raw", self._read_file_raw, params_model=FilePathParams)
+        router.register("reveal_in_finder", self._reveal_in_finder, params_model=FilePathParams)
+        router.register("delete_file", self._delete_file, params_model=FilePathParams)
         router.register("move_file", self._move_file, params_model=MoveFileParams)

@@ -82,6 +82,8 @@ class UiConfigPatchParams(_RpcParamsModel):
     cli_agent_id: str | None = None
     rag_enabled: bool | str | int | None = None
     rag_web_search_enabled: bool | str | int | None = None
+    answer_eval_critic_enabled: bool | str | int | None = None
+    answer_eval_judge_model: str | None = None
     rag_hyde_enabled: bool | str | int | None = None
     rag_hyde_threshold: float | None = None
     rag_rerank_enabled: bool | str | int | None = None
@@ -91,3 +93,125 @@ class UiConfigPatchParams(_RpcParamsModel):
     rag_onnx_threads: int | None = None
     locale: str | None = None
     theme_preference: str | None = None
+
+
+# ---- I1 phase 2: high-risk method entry schemas ----
+
+
+class FilePathParams(_RpcParamsModel):
+    path: NonBlankStr
+
+
+class LlmRewriteApplyParams(_RpcParamsModel):
+    file_path: NonBlankStr
+    rewritten_text: NonBlankStr
+
+
+class ChatConversationListParams(_RpcParamsModel):
+    limit: int | None = None
+    offset: int | None = None
+
+
+class ChatConversationGetParams(_RpcParamsModel):
+    id: NonBlankStr
+    limit: int | None = None
+    before_seq: int | None = None
+
+
+class ChatConversationIdParams(_RpcParamsModel):
+    id: NonBlankStr
+
+
+class ChatConversationRenameParams(_RpcParamsModel):
+    id: NonBlankStr
+    title: NonBlankStr
+
+
+class ChatConversationPinParams(_RpcParamsModel):
+    id: NonBlankStr
+    pinned: bool | None = None
+
+
+class ChatMessageAppendParams(_RpcParamsModel):
+    role: NonBlankStr
+    conversation_id: str | None = None
+    content: str | None = None
+
+
+class CreateNoteFromDraftParams(_RpcParamsModel):
+    title: str = ""
+    topic: str = ""
+    content: str
+    archive_qa: bool | str | int | None = None
+    qa_citations: list[Any] | None = None
+
+
+class ImportFilesParams(_RpcParamsModel):
+    files: list[str]
+
+
+class StartWebDownloadParams(_RpcParamsModel):
+    urls: list[str]
+    ai_assist: bool | str | int | None = None
+    include_images: bool | str | int | None = None
+
+
+class SaveApiConfigParams(_RpcParamsModel):
+    api_key: str | None = None
+    api_base: str | None = None
+    model_name: str | None = None
+    temperature: float | str | None = None
+    max_tokens: int | str | None = None
+    max_context_tokens: int | str | None = None
+    disable_thinking: bool | str | int | None = None
+    clear_api_key: bool | str | int | None = None
+
+
+class TestApiConfigParams(_RpcParamsModel):
+    api_key: str | None = None
+    api_base: str | None = None
+    model_name: str | None = None
+
+
+class SaveUserProfileParams(_RpcParamsModel):
+    profile_md: str | None = None
+
+
+class ResolveTopicParams(_RpcParamsModel):
+    file_path: NonBlankStr
+    topic: NonBlankStr
+
+
+class DeleteTopicParams(_RpcParamsModel):
+    topic_name: NonBlankStr
+
+
+class KeepNoteInTopicParams(_RpcParamsModel):
+    file_path: NonBlankStr
+    current_topic: str = ""
+    suggested_topic: str = ""
+
+
+class EntityAliasParams(_RpcParamsModel):
+    id: NonBlankStr
+    alias: NonBlankStr
+
+
+class SemanticRelationStatusParams(_RpcParamsModel):
+    relation_id: NonBlankStr
+    status: NonBlankStr
+
+
+class MergeSemanticEntitiesParams(_RpcParamsModel):
+    source_id: NonBlankStr
+    target_id: NonBlankStr
+    confirmed: bool = False
+
+
+class SemanticMaterializeRetryParams(_RpcParamsModel):
+    target_kind: NonBlankStr
+    target_id: str = ""
+
+
+class ConversationIdParams(_RpcParamsModel):
+    id: NonBlankStr

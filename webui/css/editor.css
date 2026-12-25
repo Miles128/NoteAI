@@ -32,6 +32,16 @@
     border-bottom: 1px solid var(--chrome-border);
     background: var(--article-bg);
     overflow-x: auto;
+    width: 100%;
+    height: var(--column-header-height);
+    min-height: var(--column-header-height);
+    max-height: var(--column-header-height);
+    padding-top: 0;
+    padding-bottom: 0;
+    padding-left: var(--column-header-padding-x);
+    padding-right: var(--column-header-padding-x);
+    box-sizing: border-box;
+    flex-shrink: 0;
 }
 
 .tiptap-toolbar .tiptap-spacer {

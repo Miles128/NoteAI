@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 
 from sidecar.handlers.base import BaseHandler
+from sidecar.rag.knowledge_scope import sanitize_extra_workspaces
 from sidecar.rag.rag_config import (
     DEFAULT_DENSE_WEIGHT,
     DEFAULT_HYDE_THRESHOLD,
@@ -10,7 +11,7 @@ from sidecar.rag.rag_config import (
     MAX_TOP_K,
     MIN_TOP_K,
 )
-from sidecar.rpc_schemas import UiConfigPatchParams
+from sidecar.rpc_schemas import SaveApiConfigParams, TestApiConfigParams, UiConfigPatchParams
 from utils.keyring_store import delete_api_key
 from utils.llm_utils import is_valid_api_base_url, test_api_connection
 from utils.logger import logger
@@ -19,8 +20,8 @@ from utils.logger import logger
 class ConfigHandler(BaseHandler):
     def register_routes(self, router):
         router.register("get_api_config", self._get_api_config)
-        router.register("save_api_config", self._save_api_config, slow=True)
-        router.register("test_api_config", self._test_api_config, slow=True)
+        router.register("save_api_config", self._save_api_config, slow=True, params_model=SaveApiConfigParams)
+        router.register("test_api_config", self._test_api_config, slow=True, params_model=TestApiConfigParams)
         router.register("get_ui_config", self._get_ui_config)
         router.register("save_ui_config", self._save_ui_config, params_model=UiConfigPatchParams)
         router.register("get_project_rules", self._get_project_rules)
@@ -193,6 +194,12 @@ class ConfigHandler(BaseHandler):
             "cli_agent_id": self.config.cli_agent_id,
             "rag_enabled": self.config.rag_enabled,
             "rag_web_search_enabled": self.config.rag_web_search_enabled,
+            "rag_extra_workspaces": sanitize_extra_workspaces(
+                getattr(self.config, "rag_extra_workspaces", []),
+                self.config.workspace_path,
+            ),
+            "answer_eval_critic_enabled": self.config.answer_eval_critic_enabled,
+            "answer_eval_judge_model": self.config.answer_eval_judge_model,
             "rag_hyde_enabled": self.config.rag_hyde_enabled,
             "rag_hyde_threshold": self.config.rag_hyde_threshold,
             "rag_rerank_enabled": self.config.rag_rerank_enabled,
@@ -302,6 +309,15 @@ class ConfigHandler(BaseHandler):
                 self.config.rag_enabled = bool(params["rag_enabled"])
             if "rag_web_search_enabled" in params:
                 self.config.rag_web_search_enabled = self._coerce_bool(params["rag_web_search_enabled"], False)
+            if "rag_extra_workspaces" in params:
+                self.config.rag_extra_workspaces = sanitize_extra_workspaces(
+                    params["rag_extra_workspaces"],
+                    self.config.workspace_path,
+                )
+            if "answer_eval_critic_enabled" in params:
+                self.config.answer_eval_critic_enabled = self._coerce_bool(params["answer_eval_critic_enabled"], False)
+            if "answer_eval_judge_model" in params:
+                self.config.answer_eval_judge_model = str(params["answer_eval_judge_model"] or "").strip()[:120]
             if "rag_hyde_enabled" in params:
                 self.config.rag_hyde_enabled = self._coerce_bool(params["rag_hyde_enabled"], True)
             if "rag_hyde_threshold" in params:
@@ -334,6 +350,7 @@ class ConfigHandler(BaseHandler):
             return {"success": False, "message": save_msg}
         rag_keys = (
             "rag_hyde_enabled",
+            "rag_extra_workspaces",
             "rag_hyde_threshold",
             "rag_rerank_enabled",
             "rag_rerank_skip_score",
@@ -362,7 +379,14 @@ class ConfigHandler(BaseHandler):
                     reset_reranker()
                 except Exception:
                     pass
-        return {"success": True, "message": "UI 配置已保存"}
+        return {
+            "success": True,
+            "message": "UI 配置已保存",
+            "rag_extra_workspaces": sanitize_extra_workspaces(
+                getattr(self.config, "rag_extra_workspaces", []),
+                self.config.workspace_path,
+            ),
+        }
 
     def _get_project_rules(self, params):
         workspace = self.config.workspace_path

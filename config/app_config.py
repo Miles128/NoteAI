@@ -82,16 +82,20 @@ class AppConfig:
     rag_hyde_enabled: bool = True
     # 问答联网 AI 搜索：默认关闭（保护提问隐私），由用户在设置中显式开启后补充公开网页证据。
     rag_web_search_enabled: bool = False
+    # 附加只读知识库（工作区绝对路径列表）：知识问答同时检索并引用这些工作区的
+    # Notes/、已发布书籍章节与语义库；不会写入或修改这些工作区。
+    rag_extra_workspaces: list[str] = field(default_factory=list)
     # 常规问答客户端联网抓取的总时间预算（秒，从并行发起时计）：默认 3.5s，超时放弃网页增强并取消后台剩余抓取。
     rag_web_search_timeout_seconds: float = 3.5
+    # 回答阶段在线 critic 自修复：默认关闭；开启后仅对确定性检查失败的最终答案做一次局部重写，超时/低置信放行原答案。
+    answer_eval_critic_enabled: bool = False
+    # 回答阶段 LLM judge 模型覆盖（留空跟随主模型；建议与回答模型解耦以便校准）。
+    answer_eval_judge_model: str = ""
     rag_hyde_threshold: float = 0.33
     rag_rerank_enabled: bool = True
     rag_rerank_skip_score: float = 0.75
     rag_dense_weight: float = 0.7
     rag_top_k: int = 5
-    # 对象层 v2：结构化对象独立成「【结构化知识】」O 段，不再占用 [n] 原文编号。
-    # 关闭后回退为把对象描述混入「【可引用原文】」的旧行为。
-    rag_semantic_objects_v2: bool = True
     # 图谱扩展召回：用语义库一跳关系反查邻居对象所在文档，作为补充候选进候选池。
     # 默认关闭；需先编译语义库（schema 版本匹配）才会产生候选。
     rag_semantic_expand: bool = False

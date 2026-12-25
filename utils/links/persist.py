@@ -12,8 +12,8 @@ from config import config
 from utils.logger import logger
 
 
-def _get_links_path() -> Path | None:
-    ws = config.workspace_path
+def _get_links_path(workspace: str | None = None) -> Path | None:
+    ws = workspace or config.workspace_path
     if not ws:
         return None
     return Path(ws) / ".links.json"
@@ -121,8 +121,8 @@ def _dedupe_links(links: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
-def load_links() -> dict[str, Any]:
-    path = _get_links_path()
+def load_links(workspace: str | None = None) -> dict[str, Any]:
+    path = _get_links_path(workspace)
     if not path or not path.exists():
         return {"links": []}
     try:
@@ -140,12 +140,12 @@ def load_links() -> dict[str, Any]:
             f"[link_indexer] 归一链接索引: 去重/自引用 {dedupe_changes} 条，自动确认/忽略 README {normalized_changes} 条"
         )
         data["links"] = normalized
-        save_links(data)
+        save_links(data, workspace=workspace)
     return data
 
 
-def save_links(data: dict[str, Any]) -> bool:
-    path = _get_links_path()
+def save_links(data: dict[str, Any], workspace: str | None = None) -> bool:
+    path = _get_links_path(workspace)
     if not path:
         return False
     try:

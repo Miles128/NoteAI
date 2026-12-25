@@ -8,13 +8,14 @@ from sidecar.convert_failures import (
     record_convert_batch_results,
 )
 from sidecar.handlers.base import BaseHandler
+from sidecar.rpc_schemas import ImportFilesParams, StartWebDownloadParams
 from utils.logger import logger
 
 
 class TransferHandler(BaseHandler):
     def register_routes(self, router):
-        router.register("start_web_download", self._start_web_download)
-        router.register("import_files", self._import_files)
+        router.register("start_web_download", self._start_web_download, params_model=StartWebDownloadParams)
+        router.register("import_files", self._import_files, params_model=ImportFilesParams)
         router.register("auto_convert_pending", self._auto_convert_pending)
         router.register("retry_convert_file", self._retry_convert_file)
         router.register("dismiss_convert_failure", self._dismiss_convert_failure)
@@ -79,11 +80,8 @@ class TransferHandler(BaseHandler):
         if not files:
             return {"success": False, "message": "未选择文件"}
 
-        raw_dir = Path(workspace) / RAW_FOLDER
-        raw_dir.mkdir(parents=True, exist_ok=True)
-
         supported_exts = set(self.file_converter.get_supported_formats())
-        copied = []
+        sources: list[str] = []
         skipped = []
         for src in files:
             src_path = Path(src)
@@ -94,35 +92,62 @@ class TransferHandler(BaseHandler):
             if ext not in supported_exts:
                 skipped.append({"file": src, "reason": f"不支持的格式: {ext}"})
                 continue
-            try:
-                dst = raw_dir / src_path.name
-                if dst.exists():
-                    stem = src_path.stem
-                    counter = 1
-                    while dst.exists():
-                        dst = raw_dir / f"{stem}_{counter}{src_path.suffix}"
-                        counter += 1
-                shutil.copy2(str(src_path), str(dst))
-                copied.append(str(dst))
-            except Exception as e:
-                skipped.append({"file": src, "reason": str(e)})
+            sources.append(str(src_path))
 
-        if not copied:
+        if not sources:
             return {"success": False, "message": "没有可导入的文件", "skipped": skipped}
 
+        # 先占位任务锁再做复制：任务忙碌时不留 Raw/ 副本副作用。
         if not self._start_task(
             "file_import",
             self._do_file_import,
-            args=(copied, workspace, skipped),
+            args=(sources, workspace, skipped),
             kind="conversion",
             label="File import",
         ):
             return {"success": False, "message": "导入任务正在进行中，请稍后"}
 
-        return {"success": True, "message": "导入已开始", "file_count": len(copied)}
+        return {"success": True, "message": "导入已开始", "file_count": len(sources)}
 
-    def _do_file_import(self, copied, workspace, skipped):
+    def _do_file_import(self, sources, workspace, skipped):
         try:
+            raw_dir = Path(workspace) / RAW_FOLDER
+            raw_dir.mkdir(parents=True, exist_ok=True)
+            copied: list[str] = []
+            skipped = list(skipped)
+            for src in sources:
+                src_path = Path(src)
+                if not src_path.exists():
+                    skipped.append({"file": src, "reason": "文件不存在"})
+                    continue
+                try:
+                    dst = raw_dir / src_path.name
+                    if dst.exists():
+                        stem = src_path.stem
+                        counter = 1
+                        while dst.exists():
+                            dst = raw_dir / f"{stem}_{counter}{src_path.suffix}"
+                            counter += 1
+                    shutil.copy2(str(src_path), str(dst))
+                    copied.append(str(dst))
+                except Exception as e:
+                    skipped.append({"file": src, "reason": str(e)})
+            if not copied:
+                self._send_response(
+                    {
+                        "id": "event",
+                        "result": {
+                            "type": "file_import_complete",
+                            "data": {
+                                "success": False,
+                                "imported": 0,
+                                "failed": len(skipped),
+                                "skipped": skipped,
+                            },
+                        },
+                    }
+                )
+                return
             total = len(copied)
             for i, _f in enumerate(copied):
                 self._send_progress("import-progress", (i + 1) / total, f"正在转换 {i + 1}/{total}")

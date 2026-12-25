@@ -2,6 +2,8 @@
 
 Link suggestions are auto-confirmed by background maintenance when pending_auto_enabled
 and are never emitted as Inbox items; link review remains in the semantic workbench links tab.
+Semantic materialization failures (``materialize_documents`` best-effort) enter the inbox
+as ``semantic_materialize_fail`` so they stay visible and retryable.
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ _PRIORITY = {
     "ingest": 0,
     "cascade_fail": 1,
     "convert_fail": 1,
+    "semantic_materialize_fail": 1,
     "lint": 2,
     "merge_candidate": 2,
     "topic_merge_candidate": 2,
@@ -330,6 +333,25 @@ def collect_pending_items(workspace: str | None = None) -> list[dict]:
                 "ts": fail.get("ts", 0),
                 "action": "retry_convert",
                 "suggestion": "自动重试未成功，建议检查源文件是否完整后手动重试，或忽略",
+            }
+        )
+
+    from sidecar.semantic_materialize_failures import load_semantic_materialize_failures
+
+    for fail in load_semantic_materialize_failures(ws):
+        kind = (fail.get("kind") or "").strip()
+        if not kind:
+            continue
+        target_id = (fail.get("target_id") or "").strip()
+        items.append(
+            {
+                "type": "semantic_materialize_fail",
+                "target_kind": kind,
+                "target_id": target_id,
+                "error": fail.get("error", ""),
+                "ts": fail.get("ts", 0),
+                "action": "retry_semantic_materialize",
+                "suggestion": "语义派生页物化失败（上一版页面已保留），建议检查后手动重试，或忽略",
             }
         )
 

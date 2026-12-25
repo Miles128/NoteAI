@@ -31,21 +31,6 @@
     color: var(--primary);
 }
 
-.modal-overlay {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    background: var(--overlay-bg);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 100000;
-    padding: 16px;
-    box-sizing: border-box;
-}
-
 .modal-dialog {
     background: var(--modal-bg);
     border-radius: 12px;
@@ -71,14 +56,6 @@
     backdrop-filter: none;
 }
 
-.modal-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 18px 20px 14px;
-    border-bottom: 1px solid var(--chrome-border);
-}
-
 .modal-header h3 {
     font-size: 16px;
     font-weight: 600;
@@ -100,12 +77,6 @@
     background: var(--surface-hover);
 }
 
-.modal-body {
-    padding: 16px 20px;
-    min-height: 0;
-    overflow-y: auto;
-}
-
 .modal-desc {
     font-size: 13px;
     color: var(--text-muted);
@@ -115,16 +86,6 @@
 .modal-body .form-textarea {
     min-height: 200px;
     resize: vertical;
-}
-
-.modal-footer {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-    padding: 12px 20px 16px;
-    flex-shrink: 0;
-    border-top: 1px solid var(--chrome-border);
-    background: var(--modal-bg);
 }
 
 .btn-secondary {
@@ -938,6 +899,12 @@
     position: relative;
     z-index: 30;
     background: var(--bg);
+    /* 跨列顶栏公共几何（原 layout.css 统一顶栏规则归位）：宽度满栏、固定高度、无纵向内边距 */
+    width: 100%;
+    height: var(--column-header-height);
+    max-height: var(--column-header-height);
+    box-sizing: border-box;
+    flex-shrink: 0;
     min-height: 42px;
     padding: 0 12px;
 }
@@ -2084,10 +2051,6 @@
     text-overflow: ellipsis;
 }
 
-.semantic-detail-section {
-    margin-top: 14px;
-}
-
 .semantic-detail-section[hidden] {
     display: none !important;
 }
@@ -2869,4 +2832,51 @@
 .schema-wizard-footer .right {
     display: flex;
     gap: 8px;
+}
+
+/* 模态框基础样式（原 tree.css 重复定义归位，保持原级联优先级：位于组件规则之后） */
+.modal-overlay {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: var(--overlay-bg);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 2000;
+    padding: 16px;
+    box-sizing: border-box;
+}
+
+.modal-overlay.active {
+    display: flex;
+}
+
+.modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+}
+
+.modal-body {
+    padding: 20px;
+    min-height: 0;
+    overflow-y: auto;
+    max-height: 60vh;
+}
+
+.modal-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 16px 20px;
+    flex-shrink: 0;
+    border-top: 1px solid var(--border);
+    background: var(--modal-bg);
 }

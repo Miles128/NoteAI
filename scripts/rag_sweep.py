@@ -223,6 +223,7 @@ def _run_config(
         if warmup and cases:
             retrieve_fn(str(cases[0].get("question") or ""))
         for _ in range(max(1, int(latency_runs))):
+
             def timed(question: str) -> Any:
                 start = time.perf_counter()
                 payload = retrieve_fn(question)
@@ -290,7 +291,9 @@ def run_sweep(
             cache_clear=cache_clear,
         )
         if usd_per_1m_input is not None:
-            row["est_cost_per_1k_usd"] = round(row["avg_context_tokens"] / 1_000_000 * float(usd_per_1m_input) * 1000, 4)
+            row["est_cost_per_1k_usd"] = round(
+                row["avg_context_tokens"] / 1_000_000 * float(usd_per_1m_input) * 1000, 4
+            )
         else:
             row["est_cost_per_1k_usd"] = None
         rows.append(row)
@@ -400,9 +403,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--hyde", choices=["current", "on", "off", "both"], default="current")
     parser.add_argument("--latency-runs", type=int, default=3, help="每个组合重复跑几遍取延迟分位（默认 3）")
     parser.add_argument("--no-warmup", action="store_true", help="不先预热一次（默认预热，避免冷加载污染延迟）")
-    parser.add_argument("--usd-per-1m-input", type=float, default=None, help="输入 token 单价（美元/百万），用于估算成本")
+    parser.add_argument(
+        "--usd-per-1m-input", type=float, default=None, help="输入 token 单价（美元/百万），用于估算成本"
+    )
     parser.add_argument("--max-p95-ms", type=float, default=None, help="选型约束：P95 检索延迟上限（毫秒）")
-    parser.add_argument("--max-cost-increase", type=float, default=0.2, help="选型约束：上下文 token 相对基线的增幅上限")
+    parser.add_argument(
+        "--max-cost-increase", type=float, default=0.2, help="选型约束：上下文 token 相对基线的增幅上限"
+    )
     parser.add_argument("--json-out", default="", help="把完整扫描报告写入 JSON")
     args = parser.parse_args(argv)
 

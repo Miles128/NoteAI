@@ -193,7 +193,7 @@ def compute_review_stats(
         excluded = {"missing_judge": 0, "missing_human": 0}
         for row in review_rows:
             case_id = str(row.get("case_id") or "")
-            judge_scores = ((key_cases.get(case_id) or {}).get("scores") or {})
+            judge_scores = (key_cases.get(case_id) or {}).get("scores") or {}
             judge_value = judge_scores.get(dim)
             human_value = _rater_score(row, rater, dim)
             if judge_value is None or isinstance(judge_value, bool):
@@ -319,9 +319,7 @@ def main(argv: list[str] | None = None) -> int:
         out.write_text(json.dumps(stats, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     if args.min_kappa > 0:
         below = [
-            dim
-            for dim, item in stats["dimensions"].items()
-            if item["sample_count"] and item["kappa"] < args.min_kappa
+            dim for dim, item in stats["dimensions"].items() if item["sample_count"] and item["kappa"] < args.min_kappa
         ]
         if below:
             print(f"[FAIL] κ 低于 {args.min_kappa:.3f} 的维度：{', '.join(below)}", file=sys.stderr)

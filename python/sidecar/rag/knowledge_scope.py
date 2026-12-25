@@ -25,9 +25,7 @@ def sanitize_extra_workspaces(raw: object, active: str | None = None) -> list[st
     """Return existing, de-duplicated, non-active workspace paths (order preserved)."""
     if not isinstance(raw, (list, tuple)):
         return []
-    active_norm = normalize_workspace_path(
-        active if active is not None else getattr(config, "workspace_path", "")
-    )
+    active_norm = normalize_workspace_path(active if active is not None else getattr(config, "workspace_path", ""))
     out: list[str] = []
     seen: set[str] = set()
     for item in raw:

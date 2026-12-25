@@ -63,7 +63,9 @@ class TestStrataAndSelection:
         first = script.select_stratified(cases, per_stratum=2, seed=7)
         second = script.select_stratified(cases, per_stratum=2, seed=7)
         assert [c["trace_id"] for c in first] == [c["trace_id"] for c in second]
-        counts = {name: sum(1 for c in first if c["trace_id"].startswith(name[0])) for name in ("pass", "borderline", "fail")}
+        counts = {
+            name: sum(1 for c in first if c["trace_id"].startswith(name[0])) for name in ("pass", "borderline", "fail")
+        }
         assert counts["pass"] == 2 and counts["fail"] == 2 and counts["borderline"] == 2
         assert all(c["trace_id"] != "err" for c in first)
 

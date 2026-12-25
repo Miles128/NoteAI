@@ -96,7 +96,9 @@ def test_retrieve_fans_out_over_workspaces_and_tags_results(
     def fake_hybrid(workspace, **_kw):
         calls.append(workspace)
         if workspace == ws_b_norm:
-            return [{"id": "b1", "content": "beta evidence", "file_path": "Notes/b.md", "file_name": "b.md", "score": 0.42}]
+            return [
+                {"id": "b1", "content": "beta evidence", "file_path": "Notes/b.md", "file_name": "b.md", "score": 0.42}
+            ]
         return [
             {"id": "a1", "content": "alpha one", "file_path": "Notes/a.md", "file_name": "a.md", "score": 0.9},
             {"id": "a2", "content": "alpha two", "file_path": "Notes/a2.md", "file_name": "a2.md", "score": 0.85},
@@ -147,9 +149,7 @@ def test_retrieve_single_workspace_when_no_extras(tmp_path: Path, monkeypatch, _
     assert out["results"][0]["workspace"] == ws_norm
 
 
-def test_retrieve_skips_extra_workspace_without_index(
-    tmp_path: Path, monkeypatch, _restore_workspace_settings
-) -> None:
+def test_retrieve_skips_extra_workspace_without_index(tmp_path: Path, monkeypatch, _restore_workspace_settings) -> None:
     from sidecar.rag import retriever
 
     ws_a = _mk_ws(tmp_path, "alpha")

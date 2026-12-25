@@ -314,9 +314,7 @@ def retrieve(
 
     from sidecar.rag.qa_archive import filter_qa_archive
 
-    cached = _get_cached(
-        query, topics, tags, current_file, doc_kinds, include_qa_archive, workspace_list
-    )
+    cached = _get_cached(query, topics, tags, current_file, doc_kinds, include_qa_archive, workspace_list)
     if cached is not None:
         cached_results, cached_debug = cached
         if isinstance(cached_debug, dict) and cached_debug:
@@ -373,9 +371,7 @@ def retrieve(
     if skipped:
         debug["skipped_workspaces"] = skipped
     debug["raw_hits"] = sum(len(rows) for rows in per_workspace.values())
-    dynamic_top_k = select_dynamic_top_k(
-        query, [row for ws in workspace_list for row in per_workspace.get(ws, [])]
-    )
+    dynamic_top_k = select_dynamic_top_k(query, [row for ws in workspace_list for row in per_workspace.get(ws, [])])
 
     kept: list[dict] = []
     for ws in workspace_list:

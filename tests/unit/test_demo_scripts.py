@@ -155,7 +155,9 @@ def test_tech_pack_is_valid_and_optional_meta_passthrough(tmp_path: Path, monkey
             "doc_type": "macro",
         }
     ]
-    module.SURVEYS = {"利率": "## 核心结论\n\n- 实际利率是金价的关键变量。\n\n## 延伸阅读\n\n- 详见：实际利率与金价.md\n"}
+    module.SURVEYS = {
+        "利率": "## 核心结论\n\n- 实际利率是金价的关键变量。\n\n## 延伸阅读\n\n- 详见：实际利率与金价.md\n"
+    }
     module.QUESTIONS = [
         {"question": "实际利率如何影响金价？", "expected_paths": ["Notes/宏观/利率/实际利率与金价.md"], "shape": "讲解"}
     ]

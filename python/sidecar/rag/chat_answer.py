@@ -759,9 +759,7 @@ def answer_with_rag(
             web_cancel = threading.Event()
             web_future = _start_web_search(question, deadline=web_deadline, cancel_event=web_cancel)
 
-    topic_overview = _collect_topic_overview(
-        retrieval_debug, question, question_shape, workspaces=workspaces
-    )
+    topic_overview = _collect_topic_overview(retrieval_debug, question, question_shape, workspaces=workspaces)
     blocks = build_rag_context_blocks(
         search_results,
         object_items,

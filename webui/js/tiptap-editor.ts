@@ -566,11 +566,9 @@
         updateToolbarState: function() {
             if (!this.editor) return;
             var self = this;
-            var unsupported: { [key: string]: boolean } = { taskList: true, link: true, image: true };
             document.querySelectorAll('#tiptap-toolbar .tiptap-btn[data-action]').forEach(function(btn: any) {
                 var action = btn.dataset.action;
                 var level = parseInt(btn.dataset.level || '0', 10);
-                btn.disabled = !!unsupported[action as string];
                 btn.classList.remove('active');
                 if (action === 'bold' && self.editor.isActive('bold')) btn.classList.add('active');
                 if (action === 'italic' && self.editor.isActive('italic')) btn.classList.add('active');

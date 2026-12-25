@@ -45,23 +45,23 @@
 | `--card-shadow` | `none` | 卡片阴影 |
 | `--glass-blur` | `none` | 玻璃模糊 |
 
-### 2.2 Light（`[data-theme="light"]`）
+### 2.2 Light（青瓷 · 冷绿灰浅色）
 
 | 变量 | 值 | 用途 |
 |------|----|------|
-| `--bg` | `#ffffff` | 主背景 / 文章背景（`--article-bg: #ffffff`） |
-| `--sidebar-bg` | `#f7f8f8` | 侧栏背景 |
-| `--surface` | `#f2f3f4` | 面板 / 控件底 |
-| `--surface-hover` | `rgba(20,24,28,0.045)` | 悬浮底 |
-| `--surface-active` | `rgba(20,24,28,0.07)` | 激活底 |
-| `--text` | `#1f2328` | 主文本 |
-| `--text-secondary` | `#42474d` | 次级文本 |
-| `--text-muted` | `#6b7076` | 辅助文本 |
-| `--primary` | `#2f6feb` | 默认强调色（蓝） |
-| `--primary-dark` | `#2559c9` | 深色态 |
-| `--primary-light` | `rgba(47,111,235,0.08)` | 强调浅底 |
-| `--primary-hover` | `rgba(47,111,235,0.14)` | 强调悬浮底 |
-| `--border` | `rgba(20,24,28,0.09)` | 边框 |
+| `--bg` | `#f0f3f0` | 主背景 / 正文区 |
+| `--sidebar-bg` | `#e8eeea` | 侧栏背景 |
+| `--surface` | `#ffffff` | 卡片 / 面板 / 控件底 |
+| `--surface-hover` | `rgba(24,32,28,0.045)` | 悬浮底 |
+| `--surface-active` | `rgba(24,32,28,0.07)` | 激活底 |
+| `--text` | `#18201c` | 主文本 |
+| `--text-secondary` | `#414b45` | 次级文本 |
+| `--text-muted` | `#758077` | 辅助文本 |
+| `--primary` | `#3f6f5e` | 默认强调色（青绿） |
+| `--primary-dark` | `#2f5849` | 按下/悬停深色 |
+| `--primary-light` | `rgba(63,111,94,0.10)` | 强调浅底 |
+| `--primary-hover` | `rgba(63,111,94,0.16)` | 强调悬浮底 |
+| `--border` | `rgba(24,32,28,0.09)` | 边框 |
 | `--on-primary` | `#ffffff` | 主色按钮文字 |
 
 ### 2.3 Paper（`[data-theme="paper"]` · 暖纸色 + 暖赤陶强调色）

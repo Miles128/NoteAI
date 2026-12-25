@@ -1,14 +1,15 @@
 /**
- * view-mode.ts —— 顶部栏「笔记 / 图形 / 对话」三态切换。
+ * view-mode.ts —— 顶部栏「工作台 / 笔记 / 图谱 / 问答」四态分段图标切换。
  *
- * 三态互斥：
- * - notes：仅笔记主界面（关闭图形与对话面板）；
+ * 四态互斥：
+ * - home：工作台（隐藏正文与图谱，显示首页工作台）；
+ * - notes：笔记主界面（关闭图形与对话面板）；
  * - graph：图形面板（关闭对话面板）；
  * - chat：整页对话（右侧区域全部让给对话面板，隐藏笔记列与正文）。
  */
 (function() { 'use strict';
 
-type ViewMode = 'notes' | 'graph' | 'chat';
+type ViewMode = 'home' | 'notes' | 'graph' | 'chat';
 
 function isGraphOpen(): boolean {
     var panel = document.getElementById('graph-panel');
@@ -20,9 +21,18 @@ function isChatOpen(): boolean {
     return !!panel && panel.classList.contains('ai-panel-visible');
 }
 
+function isHomeOpen(): boolean {
+    var home = document.getElementById('home-dashboard');
+    var contentPanel = document.getElementById('content-panel');
+    if (!home || home.style.display === 'none') return false;
+    if (contentPanel && contentPanel.style.display === 'none') return false;
+    return true;
+}
+
 function currentMode(): ViewMode {
     if (isGraphOpen()) return 'graph';
     if (isChatOpen()) return 'chat';
+    if (isHomeOpen()) return 'home';
     return 'notes';
 }
 
@@ -43,24 +53,67 @@ function closeGraphIfOpen(): void {
     }
 }
 
+function closeChatIfOpen(): void {
+    if (!isChatOpen()) return;
+    if (window.AssistantModule && typeof window.AssistantModule.closePage === 'function') {
+        window.AssistantModule.closePage();
+    }
+    if (isChatOpen() && window.AssistantModule && window.AssistantModule.close) {
+        window.AssistantModule.close();
+    }
+}
+
+function showHome(): void {
+    closeChatIfOpen();
+    closeGraphIfOpen();
+    if (window.HomeDashboardModule && typeof window.HomeDashboardModule.show === 'function') {
+        window.HomeDashboardModule.show();
+    } else {
+        var contentPanel = document.getElementById('content-panel');
+        var home = document.getElementById('home-dashboard');
+        var content = document.getElementById('content-area');
+        var preview = document.getElementById('preview-panel');
+        if (contentPanel) contentPanel.style.display = 'flex';
+        if (home) home.style.display = '';
+        if (content) content.style.display = 'none';
+        if (preview) preview.style.display = 'none';
+    }
+}
+
 function switchMode(mode: string): void {
-    var target: ViewMode = mode === 'graph' || mode === 'chat' ? mode : 'notes';
+    var target: ViewMode = (mode === 'graph' || mode === 'chat' || mode === 'home') ? mode : 'notes';
 
     if (target === 'chat' && window.AIGate && !window.AIGate.guard('chat')) return;
 
+    if (target === 'home') {
+        showHome();
+        sync();
+        return;
+    }
+
     if (target === 'notes') {
-        if (isChatOpen() && window.AssistantModule && window.AssistantModule.close) {
-            window.AssistantModule.close();
-        }
+        closeChatIfOpen();
         closeGraphIfOpen();
+        var preview = document.getElementById('preview-panel');
+        var home = document.getElementById('home-dashboard');
+        var content = document.getElementById('content-area');
+        var contentPanel = document.getElementById('content-panel');
+        if (home) home.style.display = 'none';
+        if (window.AppState && window.AppState.selectedFilePath) {
+            if (preview) preview.style.display = 'flex';
+            if (contentPanel) contentPanel.style.display = 'none';
+            if (content) content.style.display = 'none';
+        } else {
+            if (preview) preview.style.display = 'none';
+            if (contentPanel) contentPanel.style.display = 'flex';
+            if (content) content.style.display = '';
+        }
         sync();
         return;
     }
 
     if (target === 'graph') {
-        if (isChatOpen() && window.AssistantModule && window.AssistantModule.close) {
-            window.AssistantModule.close();
-        }
+        closeChatIfOpen();
         if (!isGraphOpen() && typeof window.toggleGraphPanel === 'function') {
             window.toggleGraphPanel();
         }
@@ -83,8 +136,25 @@ function observePanelState(): void {
     var observer = new MutationObserver(function() { sync(); });
     var graphPanel = document.getElementById('graph-panel');
     var aiPanel = document.getElementById('ai-panel');
+    var home = document.getElementById('home-dashboard');
+    var contentArea = document.getElementById('content-area');
     if (graphPanel) observer.observe(graphPanel, { attributes: true, attributeFilter: ['style'] });
     if (aiPanel) observer.observe(aiPanel, { attributes: true, attributeFilter: ['class'] });
+    if (home) observer.observe(home, { attributes: true, attributeFilter: ['style'] });
+    if (contentArea) observer.observe(contentArea, { attributes: true, attributeFilter: ['style'] });
+}
+
+function bindNavButtons(): void {
+    document.querySelectorAll('#view-mode-switch [data-view-mode]').forEach(function(el) {
+        var btn = el as HTMLElement;
+        if (btn.dataset.viewModeBound === '1') return;
+        btn.dataset.viewModeBound = '1';
+        btn.addEventListener('click', function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            switchMode(btn.getAttribute('data-view-mode') || 'notes');
+        });
+    });
 }
 
 var api = {
@@ -92,11 +162,13 @@ var api = {
     sync: sync,
     switchMode: switchMode,
     closeGraphIfOpen: closeGraphIfOpen,
+    showHome: showHome,
 };
 
 window.ViewMode = api;
 window.switchViewMode = switchMode;
 
+bindNavButtons();
 observePanelState();
 sync();
 

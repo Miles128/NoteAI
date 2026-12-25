@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>方案示意 · 图谱</title>
+<link rel="stylesheet" href="./mockup.css">
+</head>
+<body>
+<div class="app">
+  <aside class="rail">
+    <div class="rail-logo">拾</div>
+    <nav class="rail-nav">
+      <div class="rail-btn" title="工作台"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></div>
+      <div class="rail-btn" title="笔记"><svg viewBox="0 0 24 24"><path d="M6 4h9l3 3v13H6z"/><path d="M9 11h6M9 15h6"/></svg></div>
+      <div class="rail-btn active" title="图谱"><svg viewBox="0 0 24 24"><circle cx="6" cy="7" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="12" cy="17" r="2"/><path d="M8 7l8-1M7.2 8.8l3.8 6.4M16.7 7.8l-3.6 7.4"/></svg></div>
+      <div class="rail-btn" title="问答"><svg viewBox="0 0 24 24"><path d="M5 6h14v10H9l-4 3z"/><path d="M9 10h6M9 13h4"/></svg></div>
+      <div class="rail-btn" title="书库"><svg viewBox="0 0 24 24"><path d="M5 5h5v14H5zM12 5h3v14h-3zM17 6l3 1-3 12-2.5-.8"/></svg></div>
+    </nav>
+    <div class="rail-spacer"></div>
+    <div class="rail-btn" title="设置"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg></div>
+  </aside>
+
+  <main class="graph-main">
+    <div class="graph-label">
+      <h2>知识图谱</h2>
+      <p>84 个节点 · 132 条关系 · 仅显示核心概念</p>
+    </div>
+
+    <div class="graph-top">
+      <span class="seg on">图谱</span>
+      <span class="seg">语义</span>
+      <span class="gdiv"></span>
+      <span class="gbtn" title="搜索"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M15.5 15.5L20 20"/></svg></span>
+      <span class="gbtn" title="筛选"><svg viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></svg></span>
+      <span class="gbtn" title="适应画布"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></span>
+      <span class="gdiv"></span>
+      <span class="gbtn" title="布局"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.5"/><circle cx="5" cy="17" r="1.5"/><circle cx="19" cy="17" r="1.5"/><path d="M11 6.5L6 15.5M13 6.5l5 9"/></svg></span>
+      <span class="gbtn" title="导出"><svg viewBox="0 0 24 24"><path d="M12 15V4M8.5 7.5L12 4l3.5 3.5M5 14v5h14v-5"/></svg></span>
+    </div>
+
+    <div class="cmd-entry" style="position:absolute; top:16px; right:18px; z-index:3; min-width:0;"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M15.5 15.5L20 20"/></svg>命令 <kbd>⌘K</kbd></div>
+
+    <svg class="graph-svg" viewBox="0 0 1544 900" preserveAspectRatio="none">
+      <g>
+        <path class="edge" d="M770 320 L640 240"/><path class="edge" d="M770 320 L920 230"/><path class="edge" d="M770 320 L560 390"/>
+        <path class="edge" d="M770 320 L980 410"/><path class="edge" d="M770 320 L700 465"/><path class="edge" d="M770 320 L880 500"/>
+        <path class="edge" d="M640 240 L520 180"/><path class="edge" d="M640 240 L560 390"/><path class="edge" d="M640 240 L720 150"/>
+        <path class="edge strong" d="M920 230 L1040 170"/><path class="edge strong" d="M920 230 L1100 280"/><path class="edge" d="M920 230 L980 410"/>
+        <path class="edge" d="M560 390 L420 350"/><path class="edge" d="M560 390 L480 500"/><path class="edge" d="M560 390 L700 465"/>
+        <path class="edge" d="M980 410 L1120 410"/><path class="edge" d="M980 410 L880 500"/><path class="edge" d="M980 410 L1080 530"/>
+        <path class="edge" d="M700 465 L480 500"/><path class="edge" d="M700 465 L820 560"/><path class="edge" d="M880 500 L1080 530"/>
+        <path class="edge" d="M520 180 L420 120"/><path class="edge" d="M1040 170 L1180 120"/><path class="edge" d="M1100 280 L1250 300"/>
+        <path class="edge" d="M1120 410 L1260 430"/><path class="edge" d="M1080 530 L1220 580"/><path class="edge" d="M880 500 L820 560"/>
+        <path class="edge" d="M420 350 L300 310"/><path class="edge" d="M420 350 L380 460"/><path class="edge" d="M480 500 L380 460"/>
+        <path class="edge" d="M720 150 L620 90"/><path class="edge" d="M820 560 L960 610"/>
+      </g>
+      <g class="node accent"><circle cx="770" cy="320" r="7"/><text x="786" y="318">计算理论</text><text class="sub" x="786" y="332">6 篇笔记</text></g>
+      <g class="node"><circle cx="640" cy="240" r="4.5"/><text x="652" y="244">图灵机</text></g>
+      <g class="node solid"><circle cx="920" cy="230" r="5.5"/><text x="934" y="234">人工智能</text></g>
+      <g class="node"><circle cx="560" cy="390" r="4.5"/><text x="572" y="394">符号主义</text></g>
+      <g class="node"><circle cx="980" cy="410" r="4.5"/><text x="992" y="414">连接主义</text></g>
+      <g class="node"><circle cx="700" cy="465" r="4.5"/><text x="712" y="469">神经网络</text></g>
+      <g class="node"><circle cx="880" cy="500" r="4.5"/><text x="892" y="504">机器学习</text></g>
+      <g class="node"><circle cx="520" cy="180" r="3.5"/><text x="530" y="184">可计算性</text></g>
+      <g class="node"><circle cx="420" cy="120" r="3.5"/><text x="430" y="124">丘奇-图灵论题</text></g>
+      <g class="node"><circle cx="720" cy="150" r="3.5"/><text x="730" y="154">图灵测试</text></g>
+      <g class="node"><circle cx="620" cy="90" r="3.5"/><text x="630" y="94">计算机科学</text></g>
+      <g class="node solid"><circle cx="1040" cy="170" r="4.5"/><text x="1052" y="174">大语言模型</text></g>
+      <g class="node"><circle cx="1100" cy="280" r="4"/><text x="1112" y="284">Transformer</text></g>
+      <g class="node"><circle cx="1250" cy="300" r="3.5"/><text x="1260" y="304">注意力机制</text></g>
+      <g class="node"><circle cx="1180" cy="120" r="3.5"/><text x="1190" y="124">DeepSeek</text></g>
+      <g class="node"><circle cx="1120" cy="410" r="4"/><text x="1132" y="414">Agent</text></g>
+      <g class="node"><circle cx="1260" cy="430" r="3.5"/><text x="1270" y="434">RAG</text></g>
+      <g class="node"><circle cx="1080" cy="530" r="4"/><text x="1092" y="534">知识图谱</text></g>
+      <g class="node"><circle cx="1220" cy="580" r="3.5"/><text x="1230" y="584">向量检索</text></g>
+      <g class="node"><circle cx="420" cy="350" r="4"/><text x="432" y="354">数理逻辑</text></g>
+      <g class="node"><circle cx="300" cy="310" r="3.5"/><text x="310" y="314">哥德尔不完备</text></g>
+      <g class="node"><circle cx="380" cy="460" r="3.5"/><text x="390" y="464">形式系统</text></g>
+      <g class="node"><circle cx="480" cy="500" r="3.5"/><text x="490" y="504">观察者悖论</text></g>
+      <g class="node"><circle cx="820" cy="560" r="3.5"/><text x="830" y="564">统计学习</text></g>
+      <g class="node"><circle cx="960" cy="610" r="3.5"/><text x="970" y="614">Mitchell 框架</text></g>
+    </svg>
+
+    <div class="zoom"><span>−</span><span>100%</span><span>+</span></div>
+
+    <div class="node-card">
+      <div class="nc-head"><span class="nc-dot"></span><span class="nc-title">计算理论</span><span class="nc-kind">概念 · 6 篇笔记</span></div>
+      <div class="nc-desc">关于可计算性、图灵机与形式系统的知识簇。连接符号主义、数理逻辑与人工智能的起源叙事。</div>
+      <div class="nc-meta"><span class="nc-chip">图灵机</span><span class="nc-chip">可计算性</span><span class="nc-chip">丘奇-图灵论题</span><span class="nc-chip">+3</span></div>
+      <div class="nc-actions">
+        <span class="nc-btn primary">打开笔记</span>
+        <span class="nc-btn">问这个节点 → 问答</span>
+        <span class="nc-btn">在语义工作台查看</span>
+      </div>
+    </div>
+  </main>
+</div>
+</body>
+</html>

@@ -321,6 +321,9 @@ window.AssistantModule = (function() {
 
         _setPageMode(true);
         _syncViewMode();
+        if (window.ChatHistoryModule && typeof window.ChatHistoryModule.refreshList === 'function') {
+            window.ChatHistoryModule.refreshList();
+        }
         _ensureMarkdownReady();
         _scrollToBottom();
         window.requestAnimationFrame(function() {

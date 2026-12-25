@@ -532,3 +532,30 @@ button.semantic-page-meta-badge {
 button.semantic-page-meta-badge:hover {
     background: rgba(183, 101, 0, 0.22);
 }
+
+
+/* v3：浅底画布上的白色文档纸页 */
+.right-area > .preview-panel {
+    background: var(--bg);
+    padding: 16px 20px 16px 16px;
+    box-sizing: border-box;
+}
+
+.right-area > .preview-panel .preview-resizer {
+    display: none;
+}
+
+.preview-panel .preview-content-wrapper,
+.preview-panel .tiptap-editor-container {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    overflow: hidden;
+    box-shadow: 0 2px 6px rgba(24, 32, 28, 0.03);
+}
+
+.preview-panel .preview-content,
+.preview-panel .tiptap-editor-content {
+    padding-left: max(44px, calc((100% - 820px) / 2));
+    padding-right: max(44px, calc((100% - 820px) / 2));
+}

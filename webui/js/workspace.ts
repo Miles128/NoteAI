@@ -28,6 +28,11 @@ async function openWorkspace() {
 function updateWorkspaceDisplay(workspacePath: any) {
     const container = document.getElementById('workspace-container');
     const nameDisplay = document.getElementById('workspace-name-display');
+    const topbarWs = document.getElementById('topbar-workspace-name');
+    if (topbarWs) {
+        topbarWs.textContent = workspacePath ? String(workspacePath).split(/[/\\]/).pop() || '' : (window.t ? window.t('common.noWorkspace') : '暂无工作区');
+        topbarWs.title = workspacePath || '';
+    }
 
     if (nameDisplay) {
         if (workspacePath) {

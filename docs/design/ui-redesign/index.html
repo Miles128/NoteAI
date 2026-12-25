@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NoteAI UI 重构 · 方案对比 v2</title>
+<style>
+  :root {
+    --paper: #f8f6f1;
+    --surface: #ffffff;
+    --ink: #1d1b18;
+    --ink-2: #4a453f;
+    --muted: #8a8379;
+    --line: rgba(29, 27, 24, 0.10);
+    --accent: #a85a3a;
+    --accent-soft: rgba(168, 90, 58, 0.10);
+    --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+    --serif: "Songti SC", "Noto Serif SC", Georgia, serif;
+    --mono: "SF Mono", ui-monospace, Menlo, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body {
+    font-family: var(--sans); color: var(--ink); background: var(--paper);
+    -webkit-font-smoothing: antialiased; padding: 36px 40px 80px;
+  }
+  a { color: var(--accent); }
+  .wrap { max-width: 1560px; margin: 0 auto; }
+
+  header { display: flex; align-items: flex-end; gap: 24px; flex-wrap: wrap; padding-bottom: 22px; border-bottom: 1px solid var(--line); }
+  .eyebrow { font-size: 11px; letter-spacing: .12em; color: var(--muted); margin-bottom: 10px; }
+  h1 { font-family: var(--serif); font-size: 30px; letter-spacing: -0.02em; line-height: 1.25; }
+  .sub { margin-top: 8px; font-size: 13px; color: var(--muted); line-height: 1.7; max-width: 820px; }
+  .controls { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+  .seg { display: flex; background: var(--surface); border: 1px solid var(--line); border-radius: 9px; padding: 3px; }
+  .seg button {
+    font: 12px var(--sans); color: var(--muted); background: transparent; border: 0;
+    padding: 6px 12px; border-radius: 6px; cursor: pointer;
+  }
+  .seg button.on { background: var(--ink); color: #fff; }
+
+  .quicknav { display: flex; gap: 18px; margin-top: 16px; font-size: 12.5px; flex-wrap: wrap; }
+  .quicknav a { color: var(--ink-2); text-decoration: none; padding-bottom: 3px; border-bottom: 1px solid transparent; }
+  .quicknav a:hover { border-color: var(--accent); color: var(--accent); }
+
+  .section { margin-top: 46px; scroll-margin-top: 24px; }
+  body.mode-old .new-only { display: none; }
+  .sec-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+  .sec-head .idx { font: 11px var(--mono); color: var(--accent); background: var(--accent-soft); padding: 3px 6px; border-radius: 4px; }
+  .sec-head h2 { font-family: var(--serif); font-size: 21px; letter-spacing: -0.01em; }
+  .sec-head p { font-size: 12px; color: var(--muted); margin-left: auto; line-height: 1.6; }
+  .sec-head p a { margin-left: 10px; text-decoration: none; border-bottom: 1px solid rgba(168,90,58,.3); }
+
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+  .pair + .pair { margin-top: 20px; }
+  body.mode-new .pair { grid-template-columns: 1fr; }
+  body.mode-new .pane.old { display: none; }
+  body.mode-old .pair { grid-template-columns: 1fr; }
+  body.mode-old .pane.new { display: none; }
+  body.mode-old .pair.new-pair { display: none; }
+
+  .pane { min-width: 0; }
+  .pane-label {
+    display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); margin-bottom: 8px;
+  }
+  .pane-label .pill {
+    font-size: 10px; letter-spacing: .08em; padding: 3px 7px; border-radius: 999px;
+    border: 1px solid var(--line); color: var(--muted);
+  }
+  .pane.new .pane-label .pill { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+  .pane-label .desc { margin-left: auto; font-size: 11px; color: var(--muted); }
+
+  .frame {
+    position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+    box-shadow: 0 2px 10px rgba(29,27,24,.04);
+  }
+  .frame iframe { position: absolute; left: 0; top: 0; width: 1600px; height: 900px; border: 0; transform-origin: 0 0; }
+  .frame img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+  .frame.text {
+    display: flex; align-items: center; justify-content: center; padding: 32px;
+    font-size: 13px; line-height: 1.8; color: var(--muted); background: var(--surface);
+  }
+
+  .note-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 44px; }
+  .note { border-top: 1px solid var(--line); padding-top: 14px; font-size: 12.5px; color: var(--ink-2); line-height: 1.75; }
+  .note b { display: block; font-size: 12px; color: var(--ink); margin-bottom: 4px; font-weight: 600; }
+  .note span { color: var(--muted); }
+  .v2 { margin-top: 22px; padding: 18px 20px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); font-size: 12.5px; line-height: 1.85; color: var(--ink-2); }
+  .v2 b { color: var(--ink); }
+  .v2 ul { margin: 8px 0 0 18px; }
+  .v2 li { margin-bottom: 3px; }
+
+  @media (max-width: 900px) {
+    body { padding: 20px 16px 60px; }
+    .pair { grid-template-columns: 1fr; }
+    .note-grid { grid-template-columns: 1fr; }
+    .controls { margin-left: 0; }
+  }
+</style>
+</head>
+<body class="mode-both">
+<div class="wrap">
+  <header>
+    <div>
+      <div class="eyebrow">NOTEAI · UI REDESIGN STUDY · v2</div>
+      <h1>整体界面优雅化与简化：现状 vs 改版</h1>
+      <p class="sub">改版示意为 1600×900 的静态 HTML（可直接打开源文件检查布局），现状使用仓库内真实截图。v2 修正：问答作为独立整页视图而非右侧面板；文件树/笔记列表单栏与双栏都做、设置可切；全新配色预设 + 外观分栏逐项调色；图谱节点默认彩色、中性灰可选；v3 最终版已取消命令面板，详见 <a href="./v3-index.html">v3-index.html</a>。</p>
+    </div>
+    <div class="controls">
+      <div class="seg" id="modeSeg">
+        <button data-mode="both" class="on">并排对比</button>
+        <button data-mode="new">只看改版</button>
+        <button data-mode="old">只看现状</button>
+      </div>
+    </div>
+  </header>
+
+  <nav class="quicknav">
+    <a href="#editor">01 笔记编辑</a>
+    <a href="#home">02 工作台首页</a>
+    <a href="#graph">03 图谱</a>
+    <a href="#qa">04 问答（整页）</a>
+    <a href="#appearance">05 设置 · 外观排版</a>
+  </nav>
+
+  <section class="section" id="editor">
+    <div class="sec-head">
+      <span class="idx">01</span>
+      <h2>笔记编辑</h2>
+      <p>去掉常驻格式工具栏与中栏列表，正文成为主角；右侧检查器只放属性/关系，按需滑出 <a href="./01-editor.html" target="_blank">单栏 HTML ↗</a><a href="./01b-editor-dual.html" target="_blank">双栏 HTML ↗</a></p>
+    </div>
+    <div class="pair">
+      <div class="pane old">
+        <div class="pane-label"><span class="pill">现状</span><span class="desc">四栏并列 · 15+ 工具按钮 · 常驻检查器</span></div>
+        <div class="frame"><img src="../../screenshots/noteai-note-preview.png" alt="现状：笔记编辑"></div>
+      </div>
+      <div class="pane new">
+        <div class="pane-label"><span class="pill">改版 · 单栏（默认）</span><span class="desc">56px 左轨 + 树内联笔记 · 选区浮条 · 标题入正文</span></div>
+        <div class="frame"><iframe src="./01-editor.html" title="改版：笔记编辑 单栏"></iframe></div>
+      </div>
+    </div>
+    <div class="pair new-pair">
+      <div class="pane new">
+        <div class="pane-label"><span class="pill">改版 · 单栏</span><span class="desc">文件树内联笔记，一列完成导航</span></div>
+        <div class="frame"><iframe src="./01-editor.html" title="改版：单栏"></iframe></div>
+      </div>
+      <div class="pane new">
+        <div class="pane-label"><span class="pill">改版 · 双栏（设置切换）</span><span class="desc">文件树 + 笔记列表并排，沿用旧习惯</span></div>
+        <div class="frame"><iframe src="./01b-editor-dual.html" title="改版：双栏"></iframe></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="home">
+    <div class="sec-head">
+      <span class="idx">02</span>
+      <h2>工作台首页</h2>
+      <p>用一句人话状态 + 三列清单取代统计卡片、流程图与卡片盒 <a href="./02-home.html" target="_blank">打开改版 HTML ↗</a></p>
+    </div>
+    <div class="pair">
+      <div class="pane old">
+        <div class="pane-label"><span class="pill">现状</span><span class="desc">统计卡 · 流程节点 · 三栏卡片</span></div>
+        <div class="frame"><img src="../../screenshots/noteai-dashboard.png" alt="现状：工作台首页"></div>
+      </div>
+      <div class="pane new">
+        <div class="pane-label"><span class="pill">改版</span><span class="desc">一句话总览 · 无卡片三列 · 状态点收敛</span></div>
+        <div class="frame"><iframe src="./02-home.html" title="改版：工作台首页"></iframe></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="graph">
+    <div class="sec-head">
+      <span class="idx">03</span>
+      <h2>图谱</h2>
+      <p>控件收进顶部浮动胶囊；节点默认彩色、中性灰进设置；节点详情卡提供「打开笔记 / 问这个节点」 <a href="./03-graph-ai.html" target="_blank">打开改版 HTML ↗</a></p>
+    </div>
+    <div class="pair">
+      <div class="pane old">
+        <div class="pane-label"><span class="pill">现状</span><span class="desc">顶栏 20+ 控件 · 图谱与右侧面板抢宽</span></div>
+        <div class="frame"><img src="../../screenshots/noteai-cli-agent.png" alt="现状：图谱"></div>
+      </div>
+      <div class="pane new">
+        <div class="pane-label"><span class="pill">改版</span><span class="desc">浮动胶囊 · 节点详情卡 · 不再常驻问答侧栏</span></div>
+        <div class="frame"><iframe src="./03-graph-ai.html" title="改版：图谱"></iframe></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section new-only" id="qa">
+    <div class="sec-head">
+      <span class="idx">04</span>
+      <h2>问答（整页）</h2>
+      <p>问答本来就是整页「对话」视图，不是右侧面板；改版把它提升为左轨一级目的地 <a href="./04-qa.html" target="_blank">打开改版 HTML ↗</a></p>
+    </div>
+    <div class="pair">
+      <div class="pane new">
+        <div class="pane-label"><span class="pill">改版 · 整页问答</span><span class="desc">知识库问答 / CLI Agent 同页切换 · 居中回答流 · 底部输入框</span></div>
+        <div class="frame"><iframe src="./04-qa.html" title="改版：整页问答"></iframe></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section new-only" id="appearance">
+    <div class="sec-head">
+      <span class="idx">05</span>
+      <h2>设置 · 外观排版</h2>
+      <p>导航布局（单栏/双栏）、配色预设与逐项调色、图谱节点配色全部收在这里 <a href="./05-settings-appearance.html" target="_blank">打开改版 HTML ↗</a></p>
+    </div>
+    <div class="pair">
+      <div class="pane new">
+        <div class="pane-label"><span class="pill">改版 · 外观排版</span><span class="desc">暖纸默认 · 4 套预设 · 颜色角色可逐项覆盖 · 图谱默认彩色</span></div>
+        <div class="frame"><iframe src="./05-settings-appearance.html" title="改版：设置外观排版"></iframe></div>
+      </div>
+    </div>
+  </section>
+
+
+
+  <div class="v2">
+    <b>v2 关键修正（对应上一轮反馈）</b>
+    <ul>
+      <li><b>问答定位</b>：现状是标题栏「对话」整页模式（<code>view-mode.ts</code> → <code>AssistantModule.ensurePageOpen()</code>），不是右侧面板。改版将问答设为左轨一级目的地整页展示；右侧检查器只承载属性/关系并按需滑出。</li>
+      <li><b>单栏 / 双栏都做</b>：新增设置项切换两种导航布局，单栏把笔记内联进文件树，双栏保留「文件树 + 笔记列表」；共用数据与操作。</li>
+      <li><b>颜色架构</b>：4 套新预设（暖纸 / 素白 / 青瓷 / 夜墨）+ 外观分栏逐项调色（画布背景、侧栏、表面、文字、弱文字、强调色等）；图谱节点默认彩色，中性灰作为设置项。</li>
+      <li><b>最常用功能直接是按钮</b>：v3 最终版取消命令面板，顶栏为图标按钮，导航改为图标分段按钮；详见 v3-index.html。</li>
+    </ul>
+  </div>
+
+  <div class="note-grid">
+    <div class="note"><b>导航收敛</b>左侧 56px 图标轨固定 5 个目的地（工作台/笔记/图谱/问答/书库）+ 设置；笔记区单双栏由设置切换。<span>见 01-editor.html / 01b-editor-dual.html</span></div>
+    <div class="note"><b>动作按需出现</b>格式工具条只在选中文字时浮现；导入、书库、收件箱、导出等低频操作在命令面板与「···」菜单都能点。<span>见 06-command-palette.html</span></div>
+    <div class="note"><b>颜色只表达状态</b>暖纸底 + 炭黑字 + 单一赤陶强调色；图谱彩色模式按实体/概念/文档区分，中性灰模式只保留选中与待确认状态色。<span>见 05-settings-appearance.html</span></div>
+  </div>
+</div>
+
+<script>
+  const seg = document.getElementById('modeSeg');
+  seg.addEventListener('click', (e) => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === btn));
+    document.body.className = 'mode-' + btn.dataset.mode;
+    scaleFrames();
+  });
+
+  function scaleFrames() {
+    document.querySelectorAll('.frame').forEach(frame => {
+      const iframe = frame.querySelector('iframe');
+      if (!iframe) return;
+      const s = frame.clientWidth / 1600;
+      iframe.style.transform = `scale(${s})`;
+    });
+  }
+  new ResizeObserver(scaleFrames).observe(document.body);
+  window.addEventListener('load', scaleFrames);
+  window.addEventListener('resize', scaleFrames);
+  scaleFrames();
+</script>
+</body>
+</html>

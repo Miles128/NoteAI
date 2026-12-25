@@ -1501,3 +1501,42 @@
     color: var(--text-muted);
     white-space: nowrap;
 }
+
+
+/* 整页问答：左侧历史对话侧边栏 */
+#ai-panel.ai-panel-page #inspector-chat-ai {
+    padding-left: 280px;
+}
+
+#ai-panel.ai-panel-page .ai-chat-list-panel,
+#ai-panel.ai-panel-page .ai-chat-list-panel[hidden] {
+    display: flex;
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    right: auto;
+    width: 280px;
+    z-index: 6;
+    border-right: 1px solid var(--ai-faint-border, var(--border));
+    background: var(--ai-panel-bg, var(--surface));
+}
+
+#ai-panel.ai-panel-page .ai-chat-list-head {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 14px 14px 10px;
+}
+
+#ai-panel.ai-panel-page .ai-chat-list-items {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 10px 10px 16px;
+}
+
+#ai-panel.ai-panel-page .ai-chat-list-close,
+#ai-panel.ai-panel-page .ai-chat-history-btn {
+    display: none;
+}

@@ -16,7 +16,7 @@ body.ui-hide-statusbar #app-statusbar {
     display: none !important;
 }
 
-/* 个性化：隐藏首页统计卡 */
-body.ui-hide-home-stats .home-stat-grid {
+/* 个性化：隐藏首页统计条 */
+body.ui-hide-home-stats .home-ledger {
     display: none !important;
 }

@@ -207,82 +207,85 @@
         <div class="right-area" id="right-area">
             <div class="content-panel" id="content-panel">
                 <div class="home-dashboard" id="home-dashboard">
-                    <div class="home-dashboard-header">
-                        <div>
-                            <span class="home-eyebrow" data-i18n="home.eyebrow"></span>
-                            <h2 data-i18n="home.title"></h2>
-                            <p data-i18n="home.subtitle"></p>
-                        </div>
-                        <div class="home-header-actions">
-                            <button type="button" class="home-refresh-btn" id="home-start-ingest-btn" data-i18n="home.checkUpdates"></button>
-                            <button type="button" class="home-refresh-btn" id="home-refresh-btn" data-i18n="home.refresh"></button>
-                        </div>
-                    </div>
-                    <div class="home-command-panel">
-                        <div class="home-command-copy">
-                            <span class="home-command-kicker" data-i18n="home.commandKicker"></span>
-                            <strong id="home-command-title" data-i18n="home.commandTitle"></strong>
-                            <span id="home-command-desc" data-i18n="home.commandDesc"></span>
-                            <div class="home-command-row">
-                                <span class="home-command-meta">
-                                    <span class="home-command-meta-dot"></span>
-                                    <span data-i18n="home.vitals.pending"></span>
-                                    <strong id="home-vital-pending">0</strong>
-                                </span>
-                                <button type="button" class="home-command-action" id="home-command-action-btn" data-home-action="refresh" data-i18n="home.actionRefresh"></button>
-                            </div>
+                    <div class="home-topline">
+                        <span class="home-page-label" data-i18n="home.title"></span>
+                        <div class="home-top-actions">
+                            <button type="button" class="home-icon-btn" id="home-refresh-btn" data-i18n-title="home.refresh" data-i18n-aria="home.refresh" aria-label="刷新" title="刷新">
+                                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M20 11a8 8 0 1 0-2.3 6.3"></path>
+                                    <path d="M20 4v7h-7"></path>
+                                </svg>
+                            </button>
+                            <button type="button" class="home-primary-btn" id="home-command-action-btn" data-home-action="check">
+                                <span id="home-command-action-label" data-i18n="home.checkUpdates"></span>
+                                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M5 12h14"></path>
+                                    <path d="m13 6 6 6-6 6"></path>
+                                </svg>
+                            </button>
                         </div>
                     </div>
-                    <div class="home-stat-grid">
-                        <div class="home-stat-tile">
-                            <span class="home-stat-label" data-i18n="home.stats.notes"></span>
-                            <span class="home-stat-value" id="home-stat-notes">0</span>
+                    <header class="home-hero">
+                        <div class="home-hero-title-row">
+                            <span class="home-hero-dot" id="home-hero-dot" data-tone="ok" aria-hidden="true"></span>
+                            <h1 id="home-command-title" data-i18n="home.commandTitle"></h1>
                         </div>
-                        <div class="home-stat-tile">
-                            <span class="home-stat-label" data-i18n="home.stats.topics"></span>
-                            <span class="home-stat-value" id="home-stat-topics">0</span>
+                        <p class="home-hero-desc" id="home-command-desc"></p>
+                    </header>
+                    <section class="home-ledger" aria-label="资料概览" data-i18n-aria="home.ledgerAria">
+                        <div class="home-metric" id="home-metric-pending">
+                            <span class="home-metric-label" data-i18n="home.stats.pending"></span>
+                            <span class="home-metric-value" id="home-vital-pending">0</span>
+                            <span class="home-metric-note" id="home-metric-pending-note"></span>
                         </div>
-                    </div>
-                    <div class="home-flow-map">
-                        <div class="home-flow-track">
-                            <div class="home-flow-node" data-home-stage="ingest">
-                                <span class="home-flow-dot"></span>
-                                <strong data-i18n="home.flow.ingest"></strong>
-                                <small id="home-flow-ingest" data-i18n="home.flow.idle"></small>
-                            </div>
-                            <div class="home-flow-node" data-home-stage="classify">
-                                <span class="home-flow-dot"></span>
-                                <strong data-i18n="home.flow.classify"></strong>
-                                <small id="home-flow-classify" data-i18n="home.flow.idle"></small>
-                            </div>
-                            <div class="home-flow-node" data-home-stage="survey">
-                                <span class="home-flow-dot"></span>
-                                <strong data-i18n="home.flow.survey"></strong>
-                                <small id="home-flow-survey" data-i18n="home.flow.idle"></small>
-                            </div>
-                            <div class="home-flow-node" data-home-stage="index">
-                                <span class="home-flow-dot"></span>
-                                <strong data-i18n="home.flow.index"></strong>
-                                <small id="home-flow-index" data-i18n="home.flow.idle"></small>
-                            </div>
+                        <div class="home-metric">
+                            <span class="home-metric-label" data-i18n="home.stats.notes"></span>
+                            <span class="home-metric-value" id="home-stat-notes">0</span>
                         </div>
-                    </div>
-                    <div class="home-section-grid">
-                        <section class="home-section home-section-activity">
-                            <div class="home-section-header">
-                                <h3 data-i18n="home.activityTitle"></h3>
-                                <button type="button" class="home-section-action" id="home-weekly-brief-btn" data-i18n="home.weeklyBrief"></button>
-                            </div>
-                            <div class="home-section-body" id="home-activity-body"></div>
-                        </section>
-                        <section class="home-section">
-                            <div class="home-section-header">
-                                <h3 data-i18n="home.pendingTitle"></h3>
-                                <button type="button" class="home-section-action" onclick="togglePendingView()" data-i18n="home.openPending"></button>
-                            </div>
-                            <div class="home-section-body" id="home-pending-body"></div>
-                        </section>
-                    </div>
+                        <div class="home-metric">
+                            <span class="home-metric-label" data-i18n="home.stats.topics"></span>
+                            <span class="home-metric-value" id="home-stat-topics">0</span>
+                        </div>
+                        <div class="home-metric" id="home-metric-changes">
+                            <span class="home-metric-label" data-i18n="home.stats.changes7d"></span>
+                            <span class="home-metric-value" id="home-stat-changes">0</span>
+                        </div>
+                    </section>
+                    <section class="home-flow" aria-label="整理链路" data-i18n-aria="home.flowAria">
+                        <div class="home-stage" data-home-stage="ingest" data-state="ready">
+                            <i class="home-stage-dot" aria-hidden="true"></i>
+                            <span class="home-stage-name" data-i18n="home.flow.ingest"></span>
+                            <span class="home-stage-state" id="home-flow-ingest"></span>
+                        </div>
+                        <div class="home-stage" data-home-stage="classify" data-state="ready">
+                            <i class="home-stage-dot" aria-hidden="true"></i>
+                            <span class="home-stage-name" data-i18n="home.flow.classify"></span>
+                            <span class="home-stage-state" id="home-flow-classify"></span>
+                        </div>
+                        <div class="home-stage" data-home-stage="survey" data-state="ready">
+                            <i class="home-stage-dot" aria-hidden="true"></i>
+                            <span class="home-stage-name" data-i18n="home.flow.survey"></span>
+                            <span class="home-stage-state" id="home-flow-survey"></span>
+                        </div>
+                        <div class="home-stage" data-home-stage="index" data-state="ready">
+                            <i class="home-stage-dot" aria-hidden="true"></i>
+                            <span class="home-stage-name" data-i18n="home.flow.index"></span>
+                            <span class="home-stage-state" id="home-flow-index"></span>
+                        </div>
+                    </section>
+                    <section class="home-activity" aria-label="最近动态" data-i18n-aria="home.activityAria">
+                        <div class="home-activity-head">
+                            <span class="home-activity-kicker" data-i18n="home.activityTitle"></span>
+                            <button type="button" class="home-activity-all" id="home-activity-all-btn" hidden>
+                                <span id="home-activity-all-label" data-i18n="home.activityViewAll"></span>
+                                <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M5 12h14"></path>
+                                    <path d="m13 6 6 6-6 6"></path>
+                                </svg>
+                            </button>
+                        </div>
+                        <div class="home-activity-body" id="home-activity-body"></div>
+                    </section>
                 </div>
                 <div class="pending-view" id="pending-view" style="display:none;">
                     <div class="pending-view-header">
@@ -1627,46 +1630,6 @@
         </div>
     </div>
     <div class="custom-tooltip" id="custom-tooltip"></div>
-
-    <div class="modal-overlay" id="weekly-brief-modal" style="display:none;">
-        <div class="modal-dialog">
-            <div class="modal-header">
-                <h3 data-i18n="weeklyBrief.title"></h3>
-                <button class="modal-close-btn" onclick="window.HomeDashboardModule && HomeDashboardModule.close()" data-i18n-title="common.close">
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M18 6 6 18"></path>
-                        <path d="m6 6 12 12"></path>
-                    </svg>
-                </button>
-            </div>
-            <div class="modal-body">
-                <p class="settings-hint" data-i18n="weeklyBrief.desc"></p>
-                <div class="form-group form-row" style="display:flex;gap:8px;align-items:flex-end">
-                    <div class="form-field flex-1">
-                        <div class="form-label" data-i18n="weeklyBrief.topicLabel"></div>
-                        <select id="weekly-brief-topic" class="form-input"><option value="" data-i18n="weeklyBrief.allTopics"></option></select>
-                    </div>
-                    <div class="form-field" style="width:110px">
-                        <div class="form-label" data-i18n="weeklyBrief.daysLabel"></div>
-                        <select id="weekly-brief-days" class="form-input">
-                            <option value="7">7</option>
-                            <option value="14">14</option>
-                            <option value="30">30</option>
-                            <option value="90">90</option>
-                        </select>
-                    </div>
-                </div>
-                <div class="weekly-brief-status" id="weekly-brief-status" hidden></div>
-                <div class="weekly-brief-content" id="weekly-brief-content" hidden></div>
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" id="weekly-brief-regenerate-btn" data-i18n="weeklyBrief.regenerate"></button>
-                <div class="right">
-                    <button type="button" class="btn btn-primary" id="weekly-brief-save-btn" data-i18n="weeklyBrief.saveAsNote"></button>
-                </div>
-            </div>
-        </div>
-    </div>
 
     <div class="modal-overlay" id="organize-rules-modal" style="display:none;">
         <div class="modal-dialog">

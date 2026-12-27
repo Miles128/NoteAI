@@ -103,6 +103,7 @@ def ingest_status() -> dict:
         "running": status == "running",
         "needs_resume": status in ("interrupted", "failed"),
         "can_retry": status in ("failed", "cancelled", "interrupted", "complete"),
+        "last_complete_at": state.get("last_complete_at") or state.get("finished_at"),
     }
 
 

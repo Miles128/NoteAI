@@ -532,9 +532,12 @@ declare global {
     interface JobInfo {
         id?: string;
         kind?: string;
+        label?: string;
         status?: string;
         progress?: number;
         message?: string;
+        error?: string;
+        metadata?: Record<string, unknown>;
     }
 
     interface PendingItem {
@@ -649,10 +652,14 @@ declare global {
     }
 
     interface IngestStatus {
+        status?: string;
+        stage?: string;
+        progress?: number;
         running?: boolean;
         needs_resume?: boolean;
         success?: boolean;
         message?: string;
+        last_complete_at?: number | string | null;
     }
 
     interface RagIndexStatus {
@@ -660,7 +667,10 @@ declare global {
         enabled?: boolean;
         built?: boolean;
         needs_rebuild?: boolean;
+        repair_required?: boolean;
         chunk_count?: number;
+        expected_chunks?: number;
+        file_count?: number;
         message?: string;
     }
 
@@ -697,6 +707,7 @@ declare global {
         params: Record<string, string | number>;
         action: string;
         actionTextKey: string;
+        tone?: 'ok' | 'running' | 'warning';
     }
 
     /** get_semantic_changes 的条目 */
@@ -1042,10 +1053,6 @@ declare global {
             countFiles?(nodes: WorkspaceTreeNode[] | null | undefined): number;
             countTopics?(nodes: WorkspaceTreeNode[] | null | undefined): number;
             openSemanticChanges?(): void;
-            generateWeeklyBrief?(): void;
-            saveWeeklyBriefAsNote?(): void;
-            showWeeklyBriefModal?(): void;
-            close?(): void;
         } | undefined;
         InspectorModule: {
             onFileSelected?(path: string | null): void;
